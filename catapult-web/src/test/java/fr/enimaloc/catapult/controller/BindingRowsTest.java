@@ -44,6 +44,14 @@ class BindingRowsTest {
     }
 
     @Test
+    void aGhostTellsWhetherTheParentGameHasABindingElsewhere() {
+        assertThat(BindingRows.of(List.of(binding("f", "WoW: Forever", "World of Warcraft", null))).getFirst()
+                .parentBound()).isFalse();
+        assertThat(BindingRows.of(List.of(binding("f", "WoW: Forever", "World of Warcraft", "elsewhere"))).getFirst()
+                .parentBound()).isTrue();
+    }
+
+    @Test
     void twoOrphanVariantsShareOneGhost() {
         var rows = BindingRows.of(List.of(binding("f", "WoW: Forever", "World of Warcraft", null),
                 binding("h", "Hearthstone", null, null), binding("c", "WoW: Classic", "World of Warcraft", null)));

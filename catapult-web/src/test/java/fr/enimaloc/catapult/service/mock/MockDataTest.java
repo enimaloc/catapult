@@ -300,6 +300,18 @@ class MockDataTest {
         }
 
         @Test
+        void editingAVariantOnTheDashboard_keepsItsParent() {
+            MockData data = session(List.of());
+            data.addBattleNetVariant();
+            String id = data.getBinding().getFirst().id();
+
+            data.setBindingCclEnabled(id, false);
+
+            assertThat(data.getBinding()).singleElement().extracting(BindingDto::parentName)
+                    .isEqualTo("World of Warcraft");
+        }
+
+        @Test
         void settingBindings_keepsAVariantsParent_evenForANewOne() {
             MockData data = session(List.of());
 

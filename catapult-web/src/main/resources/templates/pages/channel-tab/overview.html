@@ -171,7 +171,7 @@
                     <span slot="icon" class="box-art binding-box-art"></span>
                     <span class="binding-game-name" th:text="${row.ghostName()}"></span>
                     <span class="binding-platform-chips" th:text="${row.sourceType()}"></span>
-                    <span class="binding-ghost-note" th:text="#{channel.bindings.parent_missing}">Jeu de base sans association</span>
+                    <span class="binding-ghost-note" th:unless="${row.parentBound()}" th:text="#{channel.bindings.parent_missing}">Jeu de base sans association</span>
                 </mdui-list-item>
             </mdui-collapse-item>
             <th:block th:if="${row.binding() != null}" th:with="b=${row.binding()}">

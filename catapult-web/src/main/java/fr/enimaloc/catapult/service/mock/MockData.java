@@ -1159,7 +1159,7 @@ public class MockData {
         BindingDto build() {
             return new BindingDto(from.id(), from.status(), from.sourceType(), from.sourceName(), twitchGameId,
                     twitchGameName, ignored, cclEnabled, ccls, twEnabled, twOverride, tws, from.boxArtUrl(), extensions,
-                    title);
+                    title, from.parentName(), from.parentBindingId());
         }
     }
 

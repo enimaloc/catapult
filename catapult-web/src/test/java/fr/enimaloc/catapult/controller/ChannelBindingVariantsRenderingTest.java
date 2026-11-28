@@ -88,6 +88,13 @@ class ChannelBindingVariantsRenderingTest {
     }
 
     @Test
+    void aVariantWhoseParentIsOnAnotherPage_hasAGhostThatDoesNotDenyTheBinding() throws Exception {
+        String list = overview(List.of(binding("f-1", "WoW: Forever", "World of Warcraft", "w-elsewhere")));
+
+        assertThat(list).contains("binding-ghost").doesNotContain("Base game without a binding");
+    }
+
+    @Test
     void aVariantOfABoundGame_isListedUnderItsParent() throws Exception {
         String list = overview(List.of(binding("f-1", "WoW: Forever", "World of Warcraft", "w-1"),
                 binding("w-1", "World of Warcraft", null, null)));

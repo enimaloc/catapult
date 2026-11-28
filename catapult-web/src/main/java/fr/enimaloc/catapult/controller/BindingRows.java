@@ -18,15 +18,16 @@ public final class BindingRows {
 
     /**
      * A row: a binding ({@code child} when it is a variant listed under its parent), or the ghost of a parent game
-     * ({@code binding} null), which names the game and offers nothing.
+     * ({@code binding} null), which names the game and offers nothing; {@code parentBound} when the channel has a
+     * binding of that game all the same (filtered out, or on another page).
      */
-    public record Row(BindingDto binding, String ghostName, String sourceType, boolean child) {
+    public record Row(BindingDto binding, String ghostName, String sourceType, boolean child, boolean parentBound) {
         static Row of(BindingDto binding, boolean child) {
-            return new Row(binding, null, binding.sourceType(), child);
+            return new Row(binding, null, binding.sourceType(), child, false);
         }
 
-        static Row ghost(String name, String sourceType) {
-            return new Row(null, name, sourceType, false);
+        static Row ghost(BindingDto variant) {
+            return new Row(null, variant.parentName(), variant.sourceType(), false, variant.parentBindingId() != null);
         }
     }
 
@@ -54,7 +55,7 @@ public final class BindingRows {
                 // A ghost and its variants, at the place of the first of them
                 List<BindingDto> orphans = orphansByGame.remove(gameKey(binding));
                 if (orphans == null) continue;
-                rows.add(Row.ghost(binding.parentName(), binding.sourceType()));
+                rows.add(Row.ghost(binding));
                 orphans.forEach(variant -> rows.add(Row.of(variant, true)));
             }
         }
