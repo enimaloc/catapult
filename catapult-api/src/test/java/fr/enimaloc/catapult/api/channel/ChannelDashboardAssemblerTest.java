@@ -386,6 +386,49 @@ class ChannelDashboardAssemblerTest {
         }
 
         @Test
+        void aVariantNamesItsParentBinding() {
+            GameBinding wow = battleNet("WoW", "World of Warcraft");
+            GameBinding forever = battleNet("WoW:Forever", "WoW: Forever");
+            when(bindings.findByUser(eq(owner), any())).thenReturn(new PageImpl<>(List.of(wow, forever)));
+            when(bindings.findByUserAndSourceTypeAndSourceIdIn(owner, GameBinding.SourceType.BATTLENET, Set.of("WoW")))
+                    .thenReturn(List.of(wow));
+
+            var content = assembler().page(owner, owner, "streamer", 0, null, null).bindings().content();
+
+            assertThat(content).extracting(BindingDto::parentName).containsExactly(null, "World of Warcraft");
+            assertThat(content).extracting(BindingDto::parentBindingId).containsExactly(null, wow.getId().toString());
+        }
+
+        @Test
+        void aVariantWithoutParentBindingNamesTheGame() {
+            GameBinding forever = battleNet("WoW:Forever", "WoW: Forever");
+            when(bindings.findByUser(eq(owner), any())).thenReturn(new PageImpl<>(List.of(forever)));
+            when(bindings.findByUserAndSourceTypeAndSourceIdIn(eq(owner), eq(GameBinding.SourceType.BATTLENET), any()))
+                    .thenReturn(List.of());
+
+            var dto = assembler().page(owner, owner, "streamer", 0, null, null).bindings().content().getFirst();
+
+            assertThat(dto.parentName()).isEqualTo("World of Warcraft");
+            assertThat(dto.parentBindingId()).isNull();
+        }
+
+        @Test
+        void aPageWithoutVariantsAsksNoParents() {
+            when(bindings.findByUser(eq(owner), any()))
+                    .thenReturn(new PageImpl<>(List.of(binding(owner, "1", "Doom"), battleNet("WoW", "World of Warcraft"))));
+
+            assembler().page(owner, owner, "streamer", 0, null, null);
+
+            verify(bindings, never()).findByUserAndSourceTypeAndSourceIdIn(any(), any(), any());
+        }
+
+        private GameBinding battleNet(String sourceId, String name) {
+            GameBinding binding = binding(owner, sourceId, name);
+            binding.setSourceType(GameBinding.SourceType.BATTLENET);
+            return binding;
+        }
+
+        @Test
         void aPageWhoseBindingsHaveNoTwitchCategory_buildsWithoutBoxArt() {
             GameBinding incomplete = binding(owner, "1", "Incomplete");
             incomplete.setTwitchGameId(null);
