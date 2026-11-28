@@ -124,10 +124,18 @@ public class MockAdminController {
         private boolean twOverride;
         private Set<String> ccls = new HashSet<>();
         private Set<String> tws = new HashSet<>();
+        /** A game variant's parent game and its binding (blank: none), as catapult-api names them. */
+        private String parentName;
+        private String parentBindingId;
 
         BindingDto toDto() {
             return new BindingDto(id, status, sourceType, sourceName, twitchGameId, twitchGameName, ignored, cclEnabled,
-                    Set.copyOf(ccls), twEnabled, twOverride, Set.copyOf(tws));
+                    Set.copyOf(ccls), twEnabled, twOverride, Set.copyOf(tws), null, List.of(), null,
+                    blankToNull(parentName), blankToNull(parentBindingId));
+        }
+
+        private static String blankToNull(String value) {
+            return value == null || value.isBlank() ? null : value.trim();
         }
     }
 
@@ -201,6 +209,7 @@ public class MockAdminController {
      */
     @PostMapping("/mock/admin")
     public String apply(@ModelAttribute AdminForm form, @RequestParam(defaultValue = "false") boolean addBinding,
+                        @RequestParam(defaultValue = "false") boolean addVariant,
                         @RequestParam(defaultValue = "false") boolean addModerated, HttpSession session,
                         RedirectAttributes redirect) {
         MockData data = mockApiService.getData();
@@ -272,6 +281,9 @@ public class MockAdminController {
         }
         if (addBinding) {
             data.addBinding();
+        }
+        if (addVariant) {
+            data.addBattleNetVariant();
         }
         if (addModerated) {
             data.addModeratedChannel();

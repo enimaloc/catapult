@@ -160,6 +160,10 @@
                     <mdui-text-field variant="outlined" th:name="|${p}.twitchGameId|" label="ID de la catégorie Twitch" th:value="${b.twitchGameId()}"></mdui-text-field>
                     <mdui-text-field variant="outlined" th:name="|${p}.twitchGameName|" label="Catégorie Twitch" th:value="${b.twitchGameName()}"></mdui-text-field>
                 </div>
+                <div class="mock-row">
+                    <mdui-text-field variant="outlined" th:name="|${p}.parentName|" label="Jeu parent (variante)" th:value="${b.parentName()}"></mdui-text-field>
+                    <mdui-text-field variant="outlined" th:name="|${p}.parentBindingId|" label="ID de l'association parente" th:value="${b.parentBindingId()}"></mdui-text-field>
+                </div>
                 <div class="mock-switches">
                     <label><mdui-switch th:name="|${p}.ignored|" th:checked="${b.ignored()}"></mdui-switch> Ignorée</label>
                     <label><mdui-switch th:name="|${p}.cclEnabled|" th:checked="${b.cclEnabled()}"></mdui-switch> CCL actifs</label>
@@ -182,6 +186,7 @@
             </div>
             <div>
                 <mdui-button variant="tonal" icon="add" type="submit" formaction="/mock/admin?addBinding=true">Ajouter une association</mdui-button>
+                <mdui-button variant="tonal" icon="account_tree" type="submit" formaction="/mock/admin?addVariant=true">Ajouter une variante WoW: Forever</mdui-button>
             </div>
         </section>
 

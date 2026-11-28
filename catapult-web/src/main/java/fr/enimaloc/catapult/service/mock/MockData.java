@@ -1012,7 +1012,8 @@ public class MockData {
         binding = bindings.stream()
                 .map(b -> b.id() != null && !b.id().isBlank() ? b : new BindingDto(UUID.randomUUID().toString(), b.status(),
                         b.sourceType(), b.sourceName(), b.twitchGameId(), b.twitchGameName(), b.ignored(), b.cclEnabled(),
-                        b.ccls(), b.twEnabled(), b.twOverride(), b.tws()))
+                        b.ccls(), b.twEnabled(), b.twOverride(), b.tws(), b.boxArtUrl(), b.extensions(), b.title(),
+                        b.parentName(), b.parentBindingId()))
                 .toList();
     }
 
@@ -1033,6 +1034,19 @@ public class MockData {
     private boolean hasChannelNamed(String username) {
         return channelDto.twitchUsername().equals(username)
                 || moderatedChannels.stream().anyMatch(c -> c.twitchUsername().equals(username));
+    }
+
+    /**
+     * Adds the WoW: Forever variant of World of Warcraft, as catapult-api lists a Battle.net variant: under the
+     * channel's World of Warcraft binding when there is one.
+     */
+    public void addBattleNetVariant() {
+        String parentId = binding.stream()
+                .filter(b -> "BATTLENET".equals(b.sourceType()) && "World of Warcraft".equals(b.sourceName()))
+                .map(BindingDto::id).findFirst().orElse(null);
+        binding = Stream.concat(binding.stream(), Stream.of(new BindingDto(UUID.randomUUID().toString(), "MANUAL",
+                "BATTLENET", "WoW: Forever", "18122", "World of Warcraft", false, true, Set.of(), true, false, Set.of(),
+                null, List.of(), null, "World of Warcraft", parentId))).toList();
     }
 
     public void addBinding() {
