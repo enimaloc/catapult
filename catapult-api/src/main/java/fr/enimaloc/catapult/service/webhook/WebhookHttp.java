@@ -1,6 +1,7 @@
 package fr.enimaloc.catapult.service.webhook;
 
 import okhttp3.Dns;
+import okhttp3.HttpUrl;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -90,19 +91,23 @@ public class WebhookHttp {
 
     public Result post(URI uri, Map<String, String> headers, String body) {
         Request.Builder request = new Request.Builder()
-                .url(uri.toString())
                 .header("User-Agent", USER_AGENT)
                 .post(RequestBody.create(body, JSON_TYPE));
         headers.forEach(request::header);
         long start = System.nanoTime();
-        if (isIpLiteral(uri.getHost())) {
+        HttpUrl url = HttpUrl.parse(uri.toString());
+        if (url == null) {
+            return new Result(0, 0, null, null, "invalid URL", true);
+        }
+        if (isIpLiteral(url.host())) {
             // OkHttp connects to an IP literal without asking its Dns: the guard checks it here instead
             try {
-                guard.allowedAddresses(bare(uri.getHost()));
+                guard.allowedAddresses(url.host());
             } catch (BlockedAddressException e) {
                 return new Result(0, elapsedMs(start), null, null, e.getMessage(), e.permanent());
             }
         }
+        request.url(url);
         try (Response response = client.newCall(request.build()).execute()) {
             String text = response.peekBody(MAX_RESPONSE_BYTES).string();
             Duration retryAfter = response.code() == 429 ? retryAfter(text, response.header("Retry-After")) : null;
@@ -147,14 +152,9 @@ public class WebhookHttp {
         return Duration.ofMillis(Math.round(seconds * 1000));
     }
 
+    /** OkHttp's own rule for a host it connects to without its Dns: digits and dots only, or IPv6. */
     private static boolean isIpLiteral(String host) {
-        String bare = bare(host);
-        return bare.contains(":") || bare.matches("\\d{1,3}(\\.\\d{1,3}){3}");
-    }
-
-    private static String bare(String host) {
-        return host != null && host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1)
-                : host == null ? "" : host;
+        return host.contains(":") || host.matches("[\\d.]+");
     }
 
     /** The guard's refusal behind {@code e}, which OkHttp may rethrow as its own copy: null when none. */

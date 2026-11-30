@@ -41,7 +41,8 @@ class WebhookUrlGuardTest {
     @ParameterizedTest
     @ValueSource(strings = {"http://example.com/hook", "ftp://example.com/hook", "https://user@example.com/hook",
             "https://127.0.0.1/hook", "https://[::1]/hook", "https://10.1.2.3/hook", "not a url", "https:///nohost",
-            "https://example.com:0/hook"})
+            "https://example.com:0/hook", "https://127.1/hook", "https://2130706433/hook", "https://0x7f.0.0.1/hook",
+            "https://017700000001/hook", "https://8.8.8/hook"})
     void validate_refuses(String url) {
         assertThatThrownBy(() -> guard.validate(url))
                 .isInstanceOfSatisfying(ApiProblem.class, p -> assertThat(p.code()).isEqualTo(ErrorCode.WEBHOOK_URL_INVALID));

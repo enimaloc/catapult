@@ -204,4 +204,16 @@ class WebhookHttpTest {
         assertThat(result.blocked()).isTrue();
         assertThat(hit.get()).isFalse();
     }
+
+    @Test
+    void aShortNumericHostIsCheckedLikeAnyIp() {
+        WebhookHttp strict = new WebhookHttp(new WebhookUrlGuard(false, java.net.InetAddress::getAllByName),
+                Duration.ofMillis(500), Duration.ofMillis(800));
+
+        WebhookHttp.Result result = strict.post(
+                URI.create("http://127.1:" + server.getAddress().getPort() + "/ok"), Map.of(), "{}");
+
+        assertThat(result.blocked()).isTrue();
+        assertThat(hit.get()).isFalse();
+    }
 }

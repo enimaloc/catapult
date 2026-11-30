@@ -68,6 +68,9 @@ public class WebhookUrlGuard {
         if (uri.getPort() == 0 || uri.getPort() > 65535) {
             throw invalid("The URL's port is invalid");
         }
+        if (uri.getHost().matches("[\\d.]+") && !isCanonicalIpv4(uri.getHost())) {
+            throw invalid("The URL's host is a number but not an IP address written in full");
+        }
         InetAddress literal = literalAddress(uri.getHost());
         if (literal != null && blocked(literal)) {
             throw invalid("The URL points at a private address");
@@ -147,6 +150,21 @@ public class WebhookUrlGuard {
                 || (first == 192 && second == 0 && (b[2] & 0xFF) == 0) // 192.0.0.0/24
                 || (first == 198 && (second == 18 || second == 19)) // 198.18.0.0/15, benchmarking
                 || first >= 224;                                // multicast, 240.0.0.0/4, broadcast
+    }
+
+    /** Four decimal parts 0-255 without leading zeros: the only numeric host form accepted. */
+    private static boolean isCanonicalIpv4(String host) {
+        String[] parts = host.split("\\.", -1);
+        if (parts.length != 4) {
+            return false;
+        }
+        for (String part : parts) {
+            if (part.isEmpty() || part.length() > 3 || (part.length() > 1 && part.startsWith("0"))
+                    || Integer.parseInt(part) > 255) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** {@code host} as an address when it is an IP literal, null for a name (never resolved here). */
