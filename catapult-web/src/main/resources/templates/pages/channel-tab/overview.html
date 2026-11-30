@@ -163,10 +163,21 @@
     <mdui-list id="channel-bindings-list" th:data-current-game="${ch.currentGame()?.bindingId() ?: ''}">
         <mdui-collapse accordion th:if="${!ch.bindings().content().isEmpty()}"
                        th:value="${ch.currentGame()?.bindingId()}">
-            <mdui-collapse-item th:each="b : ${ch.bindings().content()}"
-                                th:attr="data-binding-id=${b.id()}"
+            <!--/* A game variant's binding under its parent game's, or under a ghost of it (BindingRows): the ghost
+                 carries no data-binding-id, the scripts that count the rows never see it. */-->
+            <th:block th:each="row : ${T(fr.enimaloc.catapult.controller.BindingRows).of(ch.bindings().content())}">
+            <mdui-collapse-item th:if="${row.binding() == null}" class="binding-ghost" disabled>
+                <mdui-list-item slot="header" nonclickable>
+                    <span slot="icon" class="box-art binding-box-art"></span>
+                    <span class="binding-game-name" th:text="${row.ghostName()}"></span>
+                    <span class="binding-platform-chips" th:text="${row.sourceType()}"></span>
+                    <span class="binding-ghost-note" th:unless="${row.parentBound()}" th:text="#{channel.bindings.parent_missing}">Jeu de base sans association</span>
+                </mdui-list-item>
+            </mdui-collapse-item>
+            <th:block th:if="${row.binding() != null}" th:with="b=${row.binding()}">
+            <mdui-collapse-item th:attr="data-binding-id=${b.id()}"
                                 th:value="${b.id()}"
-                                th:class="${ch.currentGame()?.bindingId() == b.id() ? 'is-open' : ''}">
+                                th:class="${(ch.currentGame()?.bindingId() == b.id() ? 'is-open' : '') + (row.child() ? ' binding-child' : '')}">
                 <mdui-list-item slot="header" nonclickable>
                     <!--/* Its Twitch category's box art, through the proxy (BoxArts); an empty frame when not known,
                          so that the names stay aligned. channel-bindings.js swaps it when another game is picked. */-->
@@ -285,6 +296,8 @@
                 </mdui-list-item>
                 </template>
             </mdui-collapse-item>
+            </th:block>
+            </th:block>
         </mdui-collapse>
         <!-- Always rendered (instead of created on demand) so removeBinding() only ever
              reveals an already-translated element — no translated label needs stashing

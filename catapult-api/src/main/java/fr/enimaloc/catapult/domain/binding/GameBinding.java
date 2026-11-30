@@ -120,4 +120,15 @@ public class GameBinding {
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    /**
+     * The source id of the game this binding is a variant of: a Battle.net variant is {@code <fourcc>:<key>}
+     * ({@code WoW:Forever}), its parent {@code WoW}. Null for any other binding.
+     */
+    public String parentSourceId() {
+        if (sourceType != SourceType.BATTLENET || sourceId == null) return null;
+        int colon = sourceId.indexOf(':');
+        if (colon <= 0 || colon == sourceId.length() - 1) return null;
+        return sourceId.substring(0, colon);
+    }
 }

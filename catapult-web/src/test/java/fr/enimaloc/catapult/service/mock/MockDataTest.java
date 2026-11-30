@@ -271,6 +271,58 @@ class MockDataTest {
         }
 
         @Test
+        void addsAWowForeverVariant_underTheWowBinding() {
+            BindingDto wow = new BindingDto("w-1", "AUTO", "BATTLENET", "World of Warcraft", "18122", "World of Warcraft",
+                    false, true, Set.of(), true, false, Set.of());
+            MockData data = session(List.of(wow));
+
+            data.addBattleNetVariant();
+
+            assertThat(data.getBinding()).hasSize(2).last().satisfies(b -> {
+                assertThat(b.id()).isNotBlank();
+                assertThat(b.sourceType()).isEqualTo("BATTLENET");
+                assertThat(b.sourceName()).isEqualTo("WoW: Forever");
+                assertThat(b.parentName()).isEqualTo("World of Warcraft");
+                assertThat(b.parentBindingId()).isEqualTo("w-1");
+            });
+        }
+
+        @Test
+        void addsAWowForeverVariant_withoutParentBinding_whenThereIsNoWowOne() {
+            MockData data = session(List.of());
+
+            data.addBattleNetVariant();
+
+            assertThat(data.getBinding()).singleElement().satisfies(b -> {
+                assertThat(b.parentName()).isEqualTo("World of Warcraft");
+                assertThat(b.parentBindingId()).isNull();
+            });
+        }
+
+        @Test
+        void editingAVariantOnTheDashboard_keepsItsParent() {
+            MockData data = session(List.of());
+            data.addBattleNetVariant();
+            String id = data.getBinding().getFirst().id();
+
+            data.setBindingCclEnabled(id, false);
+
+            assertThat(data.getBinding()).singleElement().extracting(BindingDto::parentName)
+                    .isEqualTo("World of Warcraft");
+        }
+
+        @Test
+        void settingBindings_keepsAVariantsParent_evenForANewOne() {
+            MockData data = session(List.of());
+
+            data.setBindings(List.of(new BindingDto(null, "AUTO", "BATTLENET", "WoW: Forever", null, null, false, true,
+                    Set.of(), true, false, Set.of(), null, List.of(), null, "World of Warcraft", "w-1")));
+
+            assertThat(data.getBinding()).singleElement().extracting(BindingDto::parentName, BindingDto::parentBindingId)
+                    .containsExactly("World of Warcraft", "w-1");
+        }
+
+        @Test
         void addsABlankBinding() {
             MockData data = session(List.of());
 

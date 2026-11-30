@@ -3068,6 +3068,35 @@ mdui-text-field[data-title-highlight].title-highlighted::part(input) {
     background-color: rgba(145, 70, 255, 0.32);
 }
 
+/* A game variant's binding (WoW: Forever), set in under its parent game's row, a line joining them */
+.binding-child {
+    position: relative;
+    margin-inline-start: 24px;
+}
+
+.binding-child::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: -14px;
+    top: 0;
+    height: 50%;
+    width: 10px;
+    border-inline-start: 2px solid var(--catapult-text-muted, rgba(127, 127, 127, 0.6));
+    border-bottom: 2px solid var(--catapult-text-muted, rgba(127, 127, 127, 0.6));
+    pointer-events: none;
+}
+
+/* The parent game of variants the page has no binding of: its name only, nothing to open */
+.binding-ghost {
+    opacity: 0.6;
+}
+
+.binding-ghost-note {
+    font-size: 0.75rem;
+    font-style: italic;
+    color: var(--catapult-text-muted, inherit);
+}
+
 /* A title field's preview: the title it would send now (title-preview.js) */
 .title-preview {
     margin: 4px 0 0;

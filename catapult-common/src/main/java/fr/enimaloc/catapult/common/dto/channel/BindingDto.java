@@ -6,7 +6,9 @@ import java.util.Set;
 /**
  * A game binding; {@code boxArtUrl} is its Twitch category's box art as Twitch names it, null when not known;
  * {@code extensions} is its Twitch extension layout (empty: it changes nothing); {@code title} is its own stream
- * title, null when it uses the channel-wide one.
+ * title, null when it uses the channel-wide one. A game variant's binding (Battle.net {@code WoW:Forever}) names its
+ * parent game in {@code parentName} (null: not a variant) and the parent's binding in {@code parentBindingId} (null: the
+ * channel has none).
  */
 public record BindingDto(
         String id,
@@ -23,8 +25,19 @@ public record BindingDto(
         Set<String> tws,
         String boxArtUrl,
         List<ExtensionSlotDto> extensions,
-        String title
+        String title,
+        String parentName,
+        String parentBindingId
 ) {
+    /** A binding that is no game variant. */
+    public BindingDto(String id, String status, String sourceType, String sourceName, String twitchGameId,
+                      String twitchGameName, boolean ignored, boolean cclEnabled, Set<String> ccls,
+                      boolean twEnabled, boolean twOverride, Set<String> tws, String boxArtUrl,
+                      List<ExtensionSlotDto> extensions, String title) {
+        this(id, status, sourceType, sourceName, twitchGameId, twitchGameName, ignored, cclEnabled, ccls,
+                twEnabled, twOverride, tws, boxArtUrl, extensions, title, null, null);
+    }
+
     /** A binding without a title of its own. */
     public BindingDto(String id, String status, String sourceType, String sourceName, String twitchGameId,
                       String twitchGameName, boolean ignored, boolean cclEnabled, Set<String> ccls,

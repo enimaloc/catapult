@@ -106,6 +106,8 @@ class MockAdminControllerTest {
             if (b.twOverride()) fields.put(p + "twOverride", "on");
             if (!b.ccls().isEmpty()) fields.put(p + "ccls", String.join(",", b.ccls()));
             if (!b.tws().isEmpty()) fields.put(p + "tws", String.join(",", b.tws()));
+            if (b.parentName() != null) fields.put(p + "parentName", b.parentName());
+            if (b.parentBindingId() != null) fields.put(p + "parentBindingId", b.parentBindingId());
         }
         List<ChannelDto> moderated = data.getModeratedChannels();
         for (int i = 0; i < moderated.size(); i++) {
@@ -283,6 +285,19 @@ class MockAdminControllerTest {
 
         mvc.perform(form("bindings[1].delete", "on"));
         assertThat(data.getBinding()).extracting(BindingDto::id).doesNotContain(second);
+    }
+
+    @Test
+    void apply_withAddVariant_appendsAWowForeverVariant_thatKeepsItsParentOnTheNextSave() throws Exception {
+        int before = data.getBinding().size();
+
+        mvc.perform(form().param("addVariant", "true")).andExpect(redirectedUrl("/mock/admin"));
+        mvc.perform(form());
+
+        assertThat(data.getBinding()).hasSize(before + 1).last().satisfies(b -> {
+            assertThat(b.sourceName()).isEqualTo("WoW: Forever");
+            assertThat(b.parentName()).isEqualTo("World of Warcraft");
+        });
     }
 
     @Test
