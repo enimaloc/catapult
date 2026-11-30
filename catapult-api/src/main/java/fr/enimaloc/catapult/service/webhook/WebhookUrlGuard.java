@@ -120,8 +120,19 @@ public class WebhookUrlGuard {
         }
         byte[] b = address.getAddress();
         if (address instanceof Inet6Address) {
-            if (isIpv4Mapped(b)) {
+            // the IPv6 forms that carry an IPv4 address: judged by it
+            if (isIpv4Mapped(b) || isIpv4Compatible(b) || isNat64WellKnown(b)) {
                 return isBlockedIpv4(new byte[]{b[12], b[13], b[14], b[15]});
+            }
+            if ((b[0] & 0xFF) == 0x20 && (b[1] & 0xFF) == 0x02) { // 2002::/16, 6to4
+                return isBlockedIpv4(new byte[]{b[2], b[3], b[4], b[5]});
+            }
+            if ((b[0] & 0xFF) == 0x20 && (b[1] & 0xFF) == 0x01 && b[2] == 0 && b[3] == 0) {
+                return true; // 2001::/32, Teredo: its IPv4 address is obfuscated, never called
+            }
+            if (b[0] == 0 && (b[1] & 0xFF) == 0x64 && (b[2] & 0xFF) == 0xFF && (b[3] & 0xFF) == 0x9B
+                    && b[4] == 0 && (b[5] & 0xFF) == 0x01) {
+                return true; // 64:ff9b:1::/48, local-use NAT64
             }
             return (b[0] & 0xFE) == 0xFC; // fc00::/7, unique local
         }
@@ -135,6 +146,29 @@ public class WebhookUrlGuard {
             }
         }
         return (b[10] & 0xFF) == 0xFF && (b[11] & 0xFF) == 0xFF;
+    }
+
+    /** ::a.b.c.d, the deprecated IPv4-compatible form (:: and ::1 are caught before). */
+    private static boolean isIpv4Compatible(byte[] b) {
+        for (int i = 0; i < 12; i++) {
+            if (b[i] != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** 64:ff9b::/96, the well-known NAT64 prefix. */
+    private static boolean isNat64WellKnown(byte[] b) {
+        if (b[0] != 0 || (b[1] & 0xFF) != 0x64 || (b[2] & 0xFF) != 0xFF || (b[3] & 0xFF) != 0x9B) {
+            return false;
+        }
+        for (int i = 4; i < 12; i++) {
+            if (b[i] != 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean isBlockedIpv4(byte[] b) {

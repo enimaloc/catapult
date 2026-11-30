@@ -25,15 +25,22 @@ class WebhookUrlGuardTest {
         }
     }
 
-    private static final Map<String, InetAddress[]> DNS = Map.of(
-            "evil.test", new InetAddress[]{ip("10.0.0.5")},
-            "mapped.test", new InetAddress[]{ip("::ffff:192.168.1.1")},
-            "metadata.test", new InetAddress[]{ip("169.254.169.254")},
-            "mixed.test", new InetAddress[]{ip("8.8.8.8"), ip("127.0.0.1")},
-            "cgnat.test", new InetAddress[]{ip("100.64.1.1")},
-            "ula.test", new InetAddress[]{ip("fd00::1")},
-            "discord.com", new InetAddress[]{ip("162.159.0.1")},
-            "localhost", new InetAddress[]{ip("127.0.0.1")});
+    private static final Map<String, InetAddress[]> DNS = Map.ofEntries(
+            Map.entry("evil.test", new InetAddress[]{ip("10.0.0.5")}),
+            Map.entry("mapped.test", new InetAddress[]{ip("::ffff:192.168.1.1")}),
+            Map.entry("metadata.test", new InetAddress[]{ip("169.254.169.254")}),
+            Map.entry("mixed.test", new InetAddress[]{ip("8.8.8.8"), ip("127.0.0.1")}),
+            Map.entry("cgnat.test", new InetAddress[]{ip("100.64.1.1")}),
+            Map.entry("ula.test", new InetAddress[]{ip("fd00::1")}),
+            Map.entry("discord.com", new InetAddress[]{ip("162.159.0.1")}),
+            Map.entry("localhost", new InetAddress[]{ip("127.0.0.1")}),
+            Map.entry("compat.test", new InetAddress[]{ip("::10.0.0.1")}),
+            Map.entry("nat64.test", new InetAddress[]{ip("64:ff9b::a00:1")}),
+            Map.entry("nat64local.test", new InetAddress[]{ip("64:ff9b:1::1")}),
+            Map.entry("sixtofour.test", new InetAddress[]{ip("2002:7f00:1::1")}),
+            Map.entry("teredo.test", new InetAddress[]{ip("2001:0:4136:e378:8000:63bf:3fff:fdd2")}),
+            Map.entry("nat64public.test", new InetAddress[]{ip("64:ff9b::808:808")}),
+            Map.entry("public6.test", new InetAddress[]{ip("2606:4700::6810:84e5")}));
 
     private final WebhookUrlGuard guard = new WebhookUrlGuard(false, DNS::get);
     private final WebhookUrlGuard devGuard = new WebhookUrlGuard(true, DNS::get);
@@ -68,7 +75,7 @@ class WebhookUrlGuardTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"evil.test", "mapped.test", "metadata.test", "mixed.test", "cgnat.test", "ula.test",
-            "localhost"})
+            "localhost", "compat.test", "nat64.test", "nat64local.test", "sixtofour.test", "teredo.test"})
     void checkResolved_blocksPrivateAddresses(String host) {
         assertThatThrownBy(() -> guard.checkResolved(URI.create("https://" + host + "/hook")))
                 .isInstanceOf(BlockedAddressException.class);
@@ -78,6 +85,12 @@ class WebhookUrlGuardTest {
     void checkResolved_allowsAPublicAddress() {
         assertThatCode(() -> guard.checkResolved(URI.create("https://discord.com/api/webhooks/1/abc")))
                 .doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"nat64public.test", "public6.test"})
+    void checkResolved_allowsPublicIpv6(String host) {
+        assertThatCode(() -> guard.checkResolved(URI.create("https://" + host + "/hook"))).doesNotThrowAnyException();
     }
 
     @Test
