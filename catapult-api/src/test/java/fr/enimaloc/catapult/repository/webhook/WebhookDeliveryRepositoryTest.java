@@ -31,6 +31,7 @@ class WebhookDeliveryRepositoryTest {
     private static final Instant NOW = Instant.parse("2026-11-30T12:00:00Z");
 
     @Autowired WebhookDeliveryRepository deliveries;
+    @Autowired WebhookRepository webhooks;
     @Autowired TestEntityManager em;
 
     private Webhook webhook;
@@ -73,11 +74,13 @@ class WebhookDeliveryRepositoryTest {
     void claimSucceedsOnceOnly() {
         WebhookDelivery row = delivery(WebhookDeliveryStatus.PENDING, NOW, null);
 
-        assertThat(deliveries.claim(row.getId())).isOne();
-        assertThat(deliveries.claim(row.getId())).isZero();
+        assertThat(deliveries.claim(row.getId(), NOW.plusSeconds(1))).isOne();
+        assertThat(deliveries.claim(row.getId(), NOW.plusSeconds(1))).isZero();
         em.clear();
-        assertThat(deliveries.findById(row.getId())).hasValueSatisfying(fresh ->
-                assertThat(fresh.getStatus()).isEqualTo(WebhookDeliveryStatus.SENDING));
+        assertThat(deliveries.findById(row.getId())).hasValueSatisfying(fresh -> {
+            assertThat(fresh.getStatus()).isEqualTo(WebhookDeliveryStatus.SENDING);
+            assertThat(fresh.getNextAttemptAt()).isEqualTo(NOW.plusSeconds(1));
+        });
     }
 
     @Test
@@ -125,5 +128,35 @@ class WebhookDeliveryRepositoryTest {
         var latest = deliveries.findTop50ByWebhookOrderByCreatedAtDesc(webhook);
         assertThat(latest).hasSize(50);
         assertThat(latest.getFirst().getCreatedAt()).isEqualTo(NOW.plusSeconds(54));
+    }
+
+    @Test
+    void disableAfterFailuresFiresOnceAtTheThreshold() {
+        for (int i = 0; i < 19; i++) {
+            webhooks.incrementFailures(webhook.getId());
+        }
+        assertThat(webhooks.disableAfterFailures(webhook.getId(), 20)).isZero();
+        webhooks.incrementFailures(webhook.getId());
+        assertThat(webhooks.disableAfterFailures(webhook.getId(), 20)).isOne();
+        assertThat(webhooks.disableAfterFailures(webhook.getId(), 20)).isZero();
+        em.clear();
+        Webhook fresh = webhooks.findById(webhook.getId()).orElseThrow();
+        assertThat(fresh.isEnabled()).isFalse();
+        assertThat(fresh.getDisabledReason()).isEqualTo(Webhook.DISABLED_FAILURES);
+        assertThat(fresh.getConsecutiveFailures()).isEqualTo(20);
+
+        webhooks.resetFailures(webhook.getId());
+        em.clear();
+        assertThat(webhooks.findById(webhook.getId()).orElseThrow().getConsecutiveFailures()).isZero();
+    }
+
+    @Test
+    void findWithWebhookFetchesTheOwner() {
+        WebhookDelivery row = delivery(WebhookDeliveryStatus.PENDING, NOW, null);
+        em.clear();
+
+        WebhookDelivery found = deliveries.findWithWebhook(row.getId()).orElseThrow();
+        em.clear();
+        assertThat(found.getWebhook().getUser().getTwitchUsername()).isEqualTo("streamer1");
     }
 }

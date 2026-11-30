@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery, UUID> {
@@ -20,12 +21,20 @@ public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery
             + "WebhookDeliveryStatus.PENDING and d.nextAttemptAt <= :now order by d.nextAttemptAt")
     List<UUID> findDueIds(@Param("now") Instant now, Pageable page);
 
-    /** Takes PENDING delivery {@code id} for this instance: 1 when it won it, 0 when another one did first. */
+    /**
+     * Takes PENDING delivery {@code id} for this instance at {@code now} (its start, for {@link #requeueStale}): 1 when
+     * it won it, 0 when another one did first.
+     */
     @Transactional
     @Modifying(clearAutomatically = true)
-    @Query("update WebhookDelivery d set d.status = fr.enimaloc.catapult.domain.webhook.WebhookDeliveryStatus.SENDING "
+    @Query("update WebhookDelivery d set d.status = fr.enimaloc.catapult.domain.webhook.WebhookDeliveryStatus.SENDING, "
+            + "d.nextAttemptAt = :now "
             + "where d.id = :id and d.status = fr.enimaloc.catapult.domain.webhook.WebhookDeliveryStatus.PENDING")
-    int claim(@Param("id") UUID id);
+    int claim(@Param("id") UUID id, @Param("now") Instant now);
+
+    /** The delivery with its webhook and the webhook's owner, read outside any transaction. */
+    @Query("select d from WebhookDelivery d join fetch d.webhook w join fetch w.user where d.id = :id")
+    Optional<WebhookDelivery> findWithWebhook(@Param("id") UUID id);
 
     /** Gives back the deliveries an instance took and never finished (it stopped while sending them). */
     @Transactional
