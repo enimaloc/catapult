@@ -1,7 +1,8 @@
 /**
  * The webhooks card of the Integrations tab. The list is read from the relay (GET /channel/{name}/webhooks) and
  * drawn here; the form creates or edits one (every event, or the picked ones; a Discord message only for Discord;
- * an empty URL on an edit keeps the saved one, never shown again). A creation or a new secret shows the secret once.
+ * an empty URL on an edit keeps the saved one, never shown again; its switch turns it on or off, back on after
+ * Catapult disabled it). A creation or a new secret shows the secret once.
  * Refusals come back as a problem whose code is translated from the card's data-label-* attributes. The card sits
  * in the tab's lazy template: it is bound once, on the render or lazy build that brings it.
  */
@@ -23,7 +24,7 @@ window.CatapultWebhooks = (function () {
             format,
             events,
             discordContent: format === "DISCORD" && content.trim() !== "" ? content : null,
-            enabled: null,
+            enabled: f.enabled ? f.enabled.checked : null,
         };
     }
 
@@ -155,6 +156,7 @@ window.CatapultWebhooks = (function () {
             f.url.value = "";
             f.url.placeholder = webhook ? (labels.labelUrlKept ?? "").replace("{0}", webhook.urlHost) : "https://";
             f.format.value = webhook?.format ?? "GENERIC";
+            if (f.enabled) f.enabled.checked = webhook?.enabled ?? true;
             const events = webhook?.events ?? [ALL];
             f["all-events"].checked = events.includes(ALL);
             form.querySelectorAll('input[name="event"]').forEach(box => { box.checked = events.includes(box.value); });

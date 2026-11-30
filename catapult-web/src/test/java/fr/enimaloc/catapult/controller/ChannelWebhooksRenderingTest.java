@@ -81,7 +81,7 @@ class ChannelWebhooksRenderingTest {
 
         assertThat(panel).contains("id=\"channel-webhooks\"", "id=\"webhook-form\"", "Webhooks", "0/2",
                 "Stream started", "Raid from a Catapult member", "value=\"raid.received_from_member\"",
-                "data-label-limit-reached=\"You&#39;ve reached the 2-webhook limit", "X-Catapult-Signature");
+                "data-label-limit-reached=\"You&#39;ve reached the 2-webhook limit", "X-Catapult-Signature", "name=\"enabled\"", "tick to turn it back on");
     }
 
     @Test

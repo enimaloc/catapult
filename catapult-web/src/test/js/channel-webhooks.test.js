@@ -35,6 +35,7 @@ function page() {
                 <input name="name">
                 <input name="url">
                 <select name="format"><option value="GENERIC">G</option><option value="DISCORD">D</option></select>
+                <label><input type="checkbox" name="enabled" checked></label>
                 <label><input type="checkbox" name="all-events" checked></label>
                 <label><input type="checkbox" name="event" value="stream.started"> <span>Début du stream</span></label>
                 <label><input type="checkbox" name="event" value="bot.enabled"> <span>Catapult activé</span></label>
@@ -68,7 +69,7 @@ describe("buildRequest", () => {
         form().elements.url.value = "https://x.test/h";
         expect(CatapultWebhooks.buildRequest(form(), false)).toEqual({
             name: "Mon serveur", url: "https://x.test/h", format: "GENERIC", events: ["*"], discordContent: null,
-            enabled: null,
+            enabled: true,
         });
     });
 
@@ -89,6 +90,30 @@ describe("buildRequest", () => {
         form().elements.format.value = "DISCORD";
         form().elements.discordContent.value = "On passe sur {{gameName}}";
         expect(CatapultWebhooks.buildRequest(form(), false).discordContent).toBe("On passe sur {{gameName}}");
+    });
+});
+
+describe("enabling", () => {
+    it("sends the switch's state", () => {
+        page();
+        form().elements.name.value = "a";
+        form().elements.enabled.checked = false;
+        expect(CatapultWebhooks.buildRequest(form(), true).enabled).toBe(false);
+    });
+
+    it("opens a disabled webhook with the switch off, so that it can be turned back on", async () => {
+        fetchMock.mockResolvedValueOnce(response(200, { ...STATE, webhooks: [{ ...STATE.webhooks[0], enabled: false,
+            disabledReason: "FAILURES" }] }));
+        page();
+        await flush();
+
+        document.querySelector(".webhook-edit").click();
+        expect(form().elements.enabled.checked).toBe(false);
+        form().elements.enabled.checked = true;
+        document.getElementById("webhook-save").click();
+        await flush();
+
+        expect(postJson).toHaveBeenCalledWith("/channel/me/webhooks/w1", expect.objectContaining({ enabled: true }));
     });
 });
 

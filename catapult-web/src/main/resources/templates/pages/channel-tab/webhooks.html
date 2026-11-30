@@ -43,6 +43,8 @@
                 <option value="DISCORD" th:text="#{channel.webhooks.format.discord}">Discord</option>
             </select>
         </label>
+        <label class="webhook-enabled"><input type="checkbox" name="enabled" checked>
+            <span th:text="#{channel.webhooks.enabled_field}">Actif (décocher pour mettre en pause)</span></label>
         <fieldset class="webhook-events">
             <legend th:text="#{channel.webhooks.events}">Événements</legend>
             <label><input type="checkbox" name="all-events" checked> <span th:text="#{channel.webhooks.events.all}">Tous, y compris les futurs</span></label>

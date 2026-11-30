@@ -3153,7 +3153,7 @@ mdui-text-field[data-title-highlight].title-highlighted::part(input) {
 .webhook-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .webhook-form { display: flex; flex-direction: column; gap: 10px; }
 .webhook-form label { display: flex; flex-direction: column; gap: 4px; }
-.webhook-form fieldset label { flex-direction: row; align-items: center; gap: 6px; }
+.webhook-form fieldset label, .webhook-form label.webhook-enabled { flex-direction: row; align-items: center; gap: 6px; }
 .webhook-form input:not([type="checkbox"]), .webhook-form select, .webhook-form textarea { width: 100%;
     box-sizing: border-box; padding: 8px; border-radius: 8px; border: 1px solid rgb(var(--mdui-color-outline));
     background: transparent; color: inherit; font: inherit; }
