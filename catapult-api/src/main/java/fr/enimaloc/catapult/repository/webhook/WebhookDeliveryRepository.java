@@ -46,6 +46,8 @@ public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery
 
     List<WebhookDelivery> findTop50ByWebhookOrderByCreatedAtDesc(Webhook webhook);
 
+    Optional<WebhookDelivery> findFirstByWebhookOrderByCreatedAtDesc(Webhook webhook);
+
     /** Deletes the finished deliveries older than {@code before}. */
     @Transactional
     @Modifying
