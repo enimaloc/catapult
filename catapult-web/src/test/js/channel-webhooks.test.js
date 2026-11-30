@@ -36,8 +36,8 @@ function page() {
                 <input name="url">
                 <select name="format"><option value="GENERIC">G</option><option value="DISCORD">D</option></select>
                 <label><input type="checkbox" name="all-events" checked></label>
-                <label><input type="checkbox" name="event" value="stream.started"></label>
-                <label><input type="checkbox" name="event" value="bot.enabled"></label>
+                <label><input type="checkbox" name="event" value="stream.started"> <span>Début du stream</span></label>
+                <label><input type="checkbox" name="event" value="bot.enabled"> <span>Catapult activé</span></label>
                 <div class="webhook-discord-only"><textarea name="discordContent"></textarea></div>
                 <mdui-button id="webhook-save"></mdui-button>
                 <mdui-button id="webhook-cancel"></mdui-button>
@@ -159,6 +159,15 @@ describe("channel-webhooks", () => {
         remove.click();
         await flush();
         expect(postJson).toHaveBeenCalledWith("/channel/me/webhooks/w1/delete", {});
+    });
+
+    it("names the test events as the form does", async () => {
+        page();
+        await flush();
+
+        const options = [...document.querySelectorAll(".webhook-test-event option")];
+        expect(options.map(o => o.textContent)).toEqual(["Début du stream", "Catapult activé"]);
+        expect(options.map(o => o.value)).toEqual(["stream.started", "bot.enabled"]);
     });
 
     it("sends a test of the picked event", async () => {

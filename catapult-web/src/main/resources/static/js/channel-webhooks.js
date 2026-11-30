@@ -55,6 +55,12 @@ window.CatapultWebhooks = (function () {
         let state = null;
         let editing = null;
 
+        /** An event's name as the form's checkbox shows it, else its public name. */
+        function eventLabel(type) {
+            const box = [...form.querySelectorAll('input[name="event"]')].find(input => input.value === type);
+            return box?.parentElement?.querySelector("span")?.textContent?.trim() || type;
+        }
+
         async function load() {
             try {
                 const answer = await fetch(base(), { headers: { Accept: "application/json" }, credentials: "same-origin" });
@@ -88,7 +94,7 @@ window.CatapultWebhooks = (function () {
             const actions = el("div", "webhook-actions");
             const testEvent = el("select", "webhook-test-event");
             for (const type of state.eventTypes) {
-                const option = el("option", null, type);
+                const option = el("option", null, eventLabel(type));
                 option.value = type;
                 testEvent.append(option);
             }
