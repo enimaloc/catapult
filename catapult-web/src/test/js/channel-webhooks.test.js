@@ -1,0 +1,191 @@
+/*
+ * The webhooks card of the Integrations tab: the list read from the relay, the form (every event or a few, a
+ * Discord message only for Discord, an empty URL keeping the saved one on an edit), the secret shown once after a
+ * creation, the refusals translated, a test and the latest deliveries.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { flush, html, load, render, response } from "./helpers.js";
+
+let fetchMock;
+let postJson;
+let showError;
+
+const STATE = {
+    webhooks: [{ id: "w1", name: "Discord", urlHost: "discord.com", format: "DISCORD", events: ["*"], enabled: true,
+        consecutiveFailures: 0 }],
+    limit: 2, premiumUi: true,
+    eventTypes: ["stream.started", "bot.enabled"],
+};
+
+function page() {
+    html(`
+        <mdui-card id="channel-webhooks" data-label-limit-reached="limit" data-label-url-invalid="badurl"
+                   data-label-invalid="invalid" data-label-unavailable="down" data-label-disabled-failures="dead"
+                   data-label-enabled="on" data-label-disabled="off" data-label-delete-confirm="sure?"
+                   data-label-test-sent="sent" data-label-copied="copied" data-label-status-succeeded="OK"
+                   data-label-status-failed="Échec" data-label-status-pending="pending"
+                   data-label-status-cancelled="cancelled" data-label-status-sending="sending"
+                   data-label-url-kept="kept {0}" data-label-all-events="Tout" data-label-test="Tester"
+                   data-label-edit="Modifier" data-label-delete="Supprimer" data-label-history="Historique"
+                   data-label-no-delivery="none">
+            <span id="webhooks-count" class="hidden"></span>
+            <div id="webhooks-list"></div>
+            <mdui-button id="webhook-add"></mdui-button>
+            <form id="webhook-form" class="hidden">
+                <input name="name">
+                <input name="url">
+                <select name="format"><option value="GENERIC">G</option><option value="DISCORD">D</option></select>
+                <label><input type="checkbox" name="all-events" checked></label>
+                <label><input type="checkbox" name="event" value="stream.started"></label>
+                <label><input type="checkbox" name="event" value="bot.enabled"></label>
+                <div class="webhook-discord-only"><textarea name="discordContent"></textarea></div>
+                <mdui-button id="webhook-save"></mdui-button>
+                <mdui-button id="webhook-cancel"></mdui-button>
+            </form>
+            <div id="webhook-secret" class="hidden"><code class="webhook-secret-value"></code>
+                <mdui-button id="webhook-secret-copy"></mdui-button></div>
+            <div id="webhook-deliveries" class="hidden"></div>
+        </mdui-card>`);
+    render();
+}
+
+beforeEach(async () => {
+    showError = vi.fn();
+    fetchMock = vi.fn(async () => response(200, STATE));
+    globalThis.fetch = fetchMock;
+    postJson = vi.fn(async () => response(204));
+    await load("channel-webhooks");
+    window.CatapultChannel = { baseUrl: () => "/channel/me", showError, refresh: vi.fn() };
+    window.CatapultCsrf = { postJson };
+});
+
+const form = () => document.getElementById("webhook-form");
+
+describe("buildRequest", () => {
+    it("sends every event as a star", () => {
+        page();
+        form().elements.name.value = "Mon serveur";
+        form().elements.url.value = "https://x.test/h";
+        expect(CatapultWebhooks.buildRequest(form(), false)).toEqual({
+            name: "Mon serveur", url: "https://x.test/h", format: "GENERIC", events: ["*"], discordContent: null,
+            enabled: null,
+        });
+    });
+
+    it("lists the picked events, keeps the URL on an empty edit and drops the message outside Discord", () => {
+        page();
+        form().elements["all-events"].checked = false;
+        form().querySelector('input[value="bot.enabled"]').checked = true;
+        form().elements.name.value = "a";
+        form().elements.discordContent.value = "hello";
+        const request = CatapultWebhooks.buildRequest(form(), true);
+        expect(request.events).toEqual(["bot.enabled"]);
+        expect(request.url).toBeNull();
+        expect(request.discordContent).toBeNull();
+    });
+
+    it("keeps the Discord message for Discord", () => {
+        page();
+        form().elements.format.value = "DISCORD";
+        form().elements.discordContent.value = "On passe sur {{gameName}}";
+        expect(CatapultWebhooks.buildRequest(form(), false).discordContent).toBe("On passe sur {{gameName}}");
+    });
+});
+
+describe("deliveryLabel", () => {
+    it("names the status with the code", () => {
+        const labels = { statusFailed: "Échec", statusSucceeded: "OK" };
+        expect(CatapultWebhooks.deliveryLabel({ status: "FAILED", statusCode: 500 }, labels)).toBe("Échec (500)");
+        expect(CatapultWebhooks.deliveryLabel({ status: "SUCCEEDED", statusCode: 204 }, labels)).toBe("OK (204)");
+        expect(CatapultWebhooks.deliveryLabel({ status: "FAILED", error: "blocked address" }, labels))
+            .toBe("Échec (blocked address)");
+    });
+});
+
+describe("channel-webhooks", () => {
+    it("lists the webhooks with the count against the limit", async () => {
+        page();
+        await flush();
+
+        expect(fetchMock).toHaveBeenCalledWith("/channel/me/webhooks", expect.anything());
+        expect(document.querySelector("#webhooks-list .webhook-row .webhook-name").textContent).toBe("Discord");
+        expect(document.querySelector("#webhooks-list .webhook-host").textContent).toBe("discord.com");
+        const count = document.getElementById("webhooks-count");
+        expect(count.textContent).toBe("1/2");
+        expect(count.classList.contains("hidden")).toBe(false);
+    });
+
+    it("shows the secret once after a creation", async () => {
+        page();
+        await flush();
+        postJson.mockResolvedValueOnce(response(201, { webhook: { ...STATE.webhooks[0], id: "w2" }, secret: "whsec_abc" }));
+
+        document.getElementById("webhook-add").click();
+        form().elements.name.value = "Serveur";
+        form().elements.url.value = "https://x.test/h";
+        document.getElementById("webhook-save").click();
+        await flush();
+
+        expect(postJson).toHaveBeenCalledWith("/channel/me/webhooks", expect.objectContaining({ name: "Serveur" }));
+        expect(document.querySelector(".webhook-secret-value").textContent).toBe("whsec_abc");
+        expect(document.getElementById("webhook-secret").classList.contains("hidden")).toBe(false);
+    });
+
+    it("translates the refusals", async () => {
+        page();
+        await flush();
+        postJson.mockResolvedValueOnce(response(409, { code: "limit_reached" }));
+        document.getElementById("webhook-add").click();
+        form().elements.name.value = "x";
+        form().elements.url.value = "https://x.test/h";
+        document.getElementById("webhook-save").click();
+        await flush();
+        expect(showError).toHaveBeenCalledWith("limit");
+
+        postJson.mockResolvedValueOnce(response(400, { code: "webhook_url_invalid" }));
+        document.getElementById("webhook-save").click();
+        await flush();
+        expect(showError).toHaveBeenCalledWith("badurl");
+    });
+
+    it("asks before deleting", async () => {
+        page();
+        await flush();
+        const remove = document.querySelector(".webhook-delete");
+
+        remove.click();
+        expect(postJson).not.toHaveBeenCalled();
+        expect(remove.textContent).toBe("sure?");
+        remove.click();
+        await flush();
+        expect(postJson).toHaveBeenCalledWith("/channel/me/webhooks/w1/delete", {});
+    });
+
+    it("sends a test of the picked event", async () => {
+        page();
+        await flush();
+        document.querySelector(".webhook-test-event").value = "bot.enabled";
+
+        document.querySelector(".webhook-test").click();
+        await flush();
+
+        expect(postJson).toHaveBeenCalledWith("/channel/me/webhooks/w1/test", { event: "bot.enabled" });
+        expect(showError).toHaveBeenCalledWith("sent");
+    });
+
+    it("shows the latest deliveries", async () => {
+        page();
+        await flush();
+        fetchMock.mockResolvedValueOnce(response(200, [{ id: "d1", event: "stream.started", status: "FAILED",
+            statusCode: 500, attempts: 4, test: false, createdAt: "2026-11-30T20:00:00Z" }]));
+
+        document.querySelector(".webhook-history").click();
+        await flush();
+
+        expect(fetchMock).toHaveBeenLastCalledWith("/channel/me/webhooks/w1/deliveries", expect.anything());
+        const deliveries = document.getElementById("webhook-deliveries");
+        expect(deliveries.classList.contains("hidden")).toBe(false);
+        expect(deliveries.textContent).toContain("Échec (500)");
+        expect(deliveries.textContent).toContain("stream.started");
+    });
+});
