@@ -1,24 +1,29 @@
 package fr.enimaloc.catapult.service.webhook;
 
+import okhttp3.Dns;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
-import java.io.InputStream;
+import java.net.Proxy;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
+import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.Map;
 
 /**
- * Posts webhook deliveries. Its own client, not the shared RestClient: that one logs bodies and learns rate limits,
- * neither wanted for members' endpoints. Never follows a redirect (it could lead to a private address), cuts slow
- * endpoints off, and reads at most {@value #MAX_RESPONSE_BYTES} bytes of a response.
+ * Posts webhook deliveries with its own client (the shared RestClient logs bodies and learns rate limits). Its DNS
+ * goes through {@link WebhookUrlGuard}, so it connects to the very addresses the guard approved (no DNS rebinding
+ * between the check and the connection), with the host name kept for TLS. No proxy, no redirect followed (one could
+ * lead to a private address), one deadline over the whole call, the response included, and at most
+ * {@value #MAX_RESPONSE_BYTES} bytes of a response read.
  */
 @Component
 public class WebhookHttp {
@@ -26,75 +31,142 @@ public class WebhookHttp {
     static final int MAX_RESPONSE_BYTES = 64 * 1024;
     static final int EXCERPT_MAX = 300;
     static final String USER_AGENT = "Catapult-Webhooks/1.0";
+    /** The longest a 429 may delay a retry: past it, the usual backoff applies. */
+    static final Duration MAX_RETRY_AFTER = Duration.ofHours(1);
 
+    private static final MediaType JSON_TYPE = MediaType.get("application/json");
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /**
-     * What happened: {@code status} 0 with an {@code error} when no response came; {@code retryAfter} what a 429
-     * asked to wait (null otherwise).
+     * What happened: {@code status} 0 with an {@code error} when no response came, {@code blocked} when the host
+     * resolves to an address never called (never retried); {@code retryAfter} what a 429 asked to wait (else null).
      */
-    public record Result(int status, long durationMs, String bodyExcerpt, Duration retryAfter, String error) {
+    public record Result(int status, long durationMs, String bodyExcerpt, Duration retryAfter, String error,
+                         boolean blocked) {
+
+        public Result(int status, long durationMs, String bodyExcerpt, Duration retryAfter, String error) {
+            this(status, durationMs, bodyExcerpt, retryAfter, error, false);
+        }
     }
 
-    private final HttpClient client;
-    private final Duration requestTimeout;
+    /** A lookup refused by the guard, as OkHttp expects a DNS failure. */
+    private static final class Refused extends UnknownHostException {
+        private final transient BlockedAddressException cause;
+
+        Refused(BlockedAddressException cause) {
+            super(cause.getMessage());
+            this.cause = cause;
+        }
+    }
+
+    private final OkHttpClient client;
+    private final WebhookUrlGuard guard;
 
     @Autowired
-    public WebhookHttp() {
-        this(Duration.ofSeconds(5), Duration.ofSeconds(5));
+    public WebhookHttp(WebhookUrlGuard guard) {
+        this(guard, Duration.ofSeconds(5), Duration.ofSeconds(10));
     }
 
-    WebhookHttp(Duration connectTimeout, Duration requestTimeout) {
-        this.client = HttpClient.newBuilder()
+    WebhookHttp(WebhookUrlGuard guard, Duration connectTimeout, Duration callTimeout) {
+        this.guard = guard;
+        Dns dns = host -> {
+            try {
+                return guard.allowedAddresses(host);
+            } catch (BlockedAddressException e) {
+                throw new Refused(e);
+            }
+        };
+        this.client = new OkHttpClient.Builder()
+                .dns(dns)
+                .proxy(Proxy.NO_PROXY)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .retryOnConnectionFailure(false)
                 .connectTimeout(connectTimeout)
-                .followRedirects(HttpClient.Redirect.NEVER)
+                .readTimeout(callTimeout)
+                .callTimeout(callTimeout)
                 .build();
-        this.requestTimeout = requestTimeout;
     }
 
     public Result post(URI uri, Map<String, String> headers, String body) {
-        HttpRequest.Builder request = HttpRequest.newBuilder(uri)
-                .timeout(requestTimeout)
-                .header("Content-Type", "application/json")
+        Request.Builder request = new Request.Builder()
+                .url(uri.toString())
                 .header("User-Agent", USER_AGENT)
-                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
+                .post(RequestBody.create(body, JSON_TYPE));
         headers.forEach(request::header);
         long start = System.nanoTime();
-        try {
-            HttpResponse<InputStream> response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
-            String text;
-            try (InputStream in = response.body()) {
-                text = new String(in.readNBytes(MAX_RESPONSE_BYTES), StandardCharsets.UTF_8);
+        if (isIpLiteral(uri.getHost())) {
+            // OkHttp connects to an IP literal without asking its Dns: the guard checks it here instead
+            try {
+                guard.allowedAddresses(bare(uri.getHost()));
+            } catch (BlockedAddressException e) {
+                return new Result(0, elapsedMs(start), null, null, e.getMessage(), e.permanent());
             }
-            long duration = elapsedMs(start);
-            Duration retryAfter = response.statusCode() == 429
-                    ? retryAfter(text, response.headers().firstValue("Retry-After").orElse(null))
-                    : null;
-            return new Result(response.statusCode(), duration, excerpt(text), retryAfter, null);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return new Result(0, elapsedMs(start), null, null, "interrupted");
+        }
+        try (Response response = client.newCall(request.build()).execute()) {
+            String text = response.peekBody(MAX_RESPONSE_BYTES).string();
+            Duration retryAfter = response.code() == 429 ? retryAfter(text, response.header("Retry-After")) : null;
+            return new Result(response.code(), elapsedMs(start), excerpt(text), retryAfter, null);
         } catch (IOException | IllegalArgumentException e) {
+            Refused refused = refused(e);
+            if (refused != null) {
+                return new Result(0, elapsedMs(start), null, null, refused.getMessage(), refused.cause.permanent());
+            }
             String message = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
             return new Result(0, elapsedMs(start), null, null, excerpt(message));
         }
     }
 
-    /** Discord's {@code retry_after} (seconds, fractional) in the body, else the standard header (seconds). */
+    /**
+     * Discord's {@code retry_after} (seconds, fractional) in the body, else the standard header (seconds); null when
+     * absent, negative or not a number, at most {@link #MAX_RETRY_AFTER}.
+     */
     private static Duration retryAfter(String body, String header) {
+        Double seconds = null;
         try {
             JsonNode node = JSON.readTree(body);
-            if (node != null && node.has("retry_after")) {
-                return Duration.ofMillis(Math.round(node.get("retry_after").asDouble() * 1000));
+            if (node != null && node.has("retry_after") && node.get("retry_after").isNumber()) {
+                seconds = node.get("retry_after").asDouble();
             }
         } catch (RuntimeException ignored) {
             // not JSON: the header decides
         }
-        if (header != null) {
+        if (seconds == null && header != null) {
             try {
-                return Duration.ofSeconds(Long.parseLong(header.trim()));
+                seconds = Double.parseDouble(header.trim());
             } catch (NumberFormatException ignored) {
                 // an HTTP date: the usual backoff decides
+            }
+        }
+        if (seconds == null || seconds.isNaN() || seconds < 0) {
+            return null;
+        }
+        if (seconds >= MAX_RETRY_AFTER.toSeconds()) {
+            return MAX_RETRY_AFTER;
+        }
+        return Duration.ofMillis(Math.round(seconds * 1000));
+    }
+
+    private static boolean isIpLiteral(String host) {
+        String bare = bare(host);
+        return bare.contains(":") || bare.matches("\\d{1,3}(\\.\\d{1,3}){3}");
+    }
+
+    private static String bare(String host) {
+        return host != null && host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1)
+                : host == null ? "" : host;
+    }
+
+    /** The guard's refusal behind {@code e}, which OkHttp may rethrow as its own copy: null when none. */
+    private static Refused refused(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof Refused refused) {
+                return refused;
+            }
+            for (Throwable suppressed : t.getSuppressed()) {
+                if (suppressed instanceof Refused refused) {
+                    return refused;
+                }
             }
         }
         return null;

@@ -18,7 +18,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 class WebhookHttpTest {
 
     HttpServer server;
-    WebhookHttp http = new WebhookHttp(Duration.ofMillis(500), Duration.ofMillis(500));
+    // dev mode: loopback allowed, as for a local receiver
+    WebhookHttp http = new WebhookHttp(new WebhookUrlGuard(true, java.net.InetAddress::getAllByName),
+            Duration.ofMillis(500), Duration.ofMillis(800));
+    AtomicReference<Boolean> hit = new AtomicReference<>(false);
     AtomicReference<String> receivedBody = new AtomicReference<>();
     AtomicReference<String> receivedSignature = new AtomicReference<>();
 
@@ -26,6 +29,7 @@ class WebhookHttpTest {
     void start() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/ok", exchange -> {
+            hit.set(true);
             receivedBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             receivedSignature.set(exchange.getRequestHeaders().getFirst("X-Catapult-Signature"));
             exchange.sendResponseHeaders(204, -1);
@@ -49,6 +53,31 @@ class WebhookHttpTest {
             byte[] body = "{\"message\":\"You are being rate limited.\",\"retry_after\":1.5,\"global\":false}"
                     .getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(429, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.createContext("/trickle", exchange -> {
+            exchange.sendResponseHeaders(200, 0);
+            try {
+                for (int i = 0; i < 30; i++) {
+                    exchange.getResponseBody().write('x');
+                    exchange.getResponseBody().flush();
+                    Thread.sleep(100);
+                }
+            } catch (InterruptedException | IOException e) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.close();
+        });
+        server.createContext("/huge-wait", exchange -> {
+            byte[] body = "{\"retry_after\":99999999}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(429, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.createContext("/negative-wait", exchange -> {
+            byte[] body = "{\"retry_after\":-5}".getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(429, body.length);
             exchange.getResponseBody().write(body);
             exchange.close();
@@ -118,5 +147,61 @@ class WebhookHttpTest {
 
         assertThat(result.status()).isZero();
         assertThat(result.error()).isNotBlank();
+    }
+
+    @Test
+    void aBodyTrickledSlowlyIsCutOffByTheTotalDeadline() {
+        long start = System.nanoTime();
+        WebhookHttp.Result result = http.post(uri("/trickle"), Map.of(), "{}");
+
+        assertThat(result.error()).isNotNull();
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(2500));
+    }
+
+    @Test
+    void retryAfterIsClampedToOneHour() {
+        assertThat(http.post(uri("/huge-wait"), Map.of(), "{}").retryAfter()).isEqualTo(Duration.ofHours(1));
+    }
+
+    @Test
+    void aNegativeRetryAfterIsIgnored() {
+        assertThat(http.post(uri("/negative-wait"), Map.of(), "{}").retryAfter()).isNull();
+    }
+
+    @Test
+    void aBlockedAddressIsNeverConnectedTo() {
+        WebhookHttp strict = new WebhookHttp(new WebhookUrlGuard(false, java.net.InetAddress::getAllByName),
+                Duration.ofMillis(500), Duration.ofMillis(800));
+
+        WebhookHttp.Result result = strict.post(uri("/ok"), Map.of(), "{}");
+
+        assertThat(result.blocked()).isTrue();
+        assertThat(result.status()).isZero();
+        assertThat(result.error()).isEqualTo("blocked address");
+        assertThat(hit.get()).isFalse();
+    }
+
+    @Test
+    void anUnknownHostIsNotBlockedForGood() {
+        WebhookHttp unresolvable = new WebhookHttp(new WebhookUrlGuard(false, host -> null),
+                Duration.ofMillis(500), Duration.ofMillis(800));
+
+        WebhookHttp.Result result = unresolvable.post(URI.create("https://nowhere.test/hook"), Map.of(), "{}");
+
+        assertThat(result.blocked()).isFalse();
+        assertThat(result.error()).isEqualTo("unknown host");
+    }
+
+    @Test
+    void aNameResolvingToAPrivateAddressIsNeverConnectedTo() {
+        WebhookHttp pinned = new WebhookHttp(new WebhookUrlGuard(false,
+                host -> new java.net.InetAddress[]{java.net.InetAddress.getByName("127.0.0.1")}),
+                Duration.ofMillis(500), Duration.ofMillis(800));
+
+        WebhookHttp.Result result = pinned.post(
+                URI.create("http://rebind.test:" + server.getAddress().getPort() + "/ok"), Map.of(), "{}");
+
+        assertThat(result.blocked()).isTrue();
+        assertThat(hit.get()).isFalse();
     }
 }

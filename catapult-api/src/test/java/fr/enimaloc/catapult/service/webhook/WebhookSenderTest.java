@@ -37,7 +37,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -53,7 +52,6 @@ class WebhookSenderTest {
     @Mock WebhookDeliveryRepository deliveries;
     @Mock WebhookRepository webhooks;
     @Mock TokenEncryptionService encryption;
-    @Mock WebhookUrlGuard urlGuard;
     @Mock WebhookHttp http;
     @Mock WebhookGate gate;
     @Mock SiteRole siteRole;
@@ -66,7 +64,7 @@ class WebhookSenderTest {
 
     @BeforeEach
     void setUp() {
-        sender = new WebhookSender(deliveries, webhooks, encryption, urlGuard, http, gate, siteRole, notifications,
+        sender = new WebhookSender(deliveries, webhooks, encryption, http, gate, siteRole, notifications,
                 activityLog, Clock.fixed(NOW, ZoneOffset.UTC));
         owner = new UserAccount();
         owner.setId(UUID.randomUUID());
@@ -245,25 +243,26 @@ class WebhookSenderTest {
     @Test
     void blockedAddressFailsWithoutRequest() {
         WebhookDelivery delivery = delivery(0, false);
-        doThrow(new BlockedAddressException("blocked address")).when(urlGuard).checkResolved(URI.create(URL));
+        when(http.post(any(), anyMap(), anyString()))
+                .thenReturn(new WebhookHttp.Result(0, 1, null, null, "blocked address", true));
 
         sender.send(delivery.getId());
 
         WebhookDelivery failed = saved();
         assertThat(failed.getStatus()).isEqualTo(WebhookDeliveryStatus.FAILED);
         assertThat(failed.getLastError()).isEqualTo("blocked address");
-        verifyNoInteractions(http);
+        assertThat(failed.getLastStatusCode()).isNull();
     }
 
     @Test
     void unknownHostRetries() {
         WebhookDelivery delivery = delivery(0, false);
-        doThrow(new BlockedAddressException("unknown host")).when(urlGuard).checkResolved(URI.create(URL));
+        when(http.post(any(), anyMap(), anyString()))
+                .thenReturn(new WebhookHttp.Result(0, 1, null, null, "unknown host", false));
 
         sender.send(delivery.getId());
 
         assertThat(saved().getStatus()).isEqualTo(WebhookDeliveryStatus.PENDING);
-        verifyNoInteractions(http);
     }
 
     @Test

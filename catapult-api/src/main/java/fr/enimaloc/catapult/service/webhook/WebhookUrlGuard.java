@@ -12,6 +12,7 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -76,20 +77,29 @@ public class WebhookUrlGuard {
 
     /** Throws {@link BlockedAddressException} when one of {@code uri}'s host addresses may not be called. */
     public void checkResolved(URI uri) {
+        allowedAddresses(uri.getHost());
+    }
+
+    /**
+     * {@code host}'s addresses, all of them callable: the very ones a delivery connects to, so that DNS cannot answer
+     * differently between this check and the connection. Throws {@link BlockedAddressException} otherwise.
+     */
+    public List<InetAddress> allowedAddresses(String host) {
         InetAddress[] addresses;
         try {
-            addresses = resolver.resolve(uri.getHost());
+            addresses = resolver.resolve(host);
         } catch (UnknownHostException e) {
             addresses = null;
         }
         if (addresses == null || addresses.length == 0) {
-            throw new BlockedAddressException("unknown host");
+            throw new BlockedAddressException(BlockedAddressException.UNKNOWN_HOST);
         }
         for (InetAddress address : addresses) {
             if (blocked(address)) {
-                throw new BlockedAddressException("blocked address");
+                throw new BlockedAddressException(BlockedAddressException.BLOCKED_ADDRESS);
             }
         }
+        return List.of(addresses);
     }
 
     private boolean blocked(InetAddress address) {

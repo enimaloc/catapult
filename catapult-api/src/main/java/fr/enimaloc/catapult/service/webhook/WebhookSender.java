@@ -46,12 +46,10 @@ public class WebhookSender {
     private static final int BATCH = 50;
     /** A delivery claimed longer ago than this was left by an instance that stopped: due again. */
     private static final Duration STALE_AFTER = Duration.ofMinutes(2);
-    private static final String UNKNOWN_HOST = "unknown host";
 
     private final WebhookDeliveryRepository deliveries;
     private final WebhookRepository webhooks;
     private final TokenEncryptionService encryption;
-    private final WebhookUrlGuard urlGuard;
     private final WebhookHttp http;
     private final WebhookGate gate;
     private final SiteRole siteRole;
@@ -61,20 +59,19 @@ public class WebhookSender {
 
     @Autowired
     public WebhookSender(WebhookDeliveryRepository deliveries, WebhookRepository webhooks,
-                         TokenEncryptionService encryption, WebhookUrlGuard urlGuard, WebhookHttp http,
+                         TokenEncryptionService encryption, WebhookHttp http,
                          WebhookGate gate, SiteRole siteRole, NotificationService notifications,
                          ActivityLogService activityLog) {
-        this(deliveries, webhooks, encryption, urlGuard, http, gate, siteRole, notifications, activityLog,
+        this(deliveries, webhooks, encryption, http, gate, siteRole, notifications, activityLog,
                 Clock.systemUTC());
     }
 
     WebhookSender(WebhookDeliveryRepository deliveries, WebhookRepository webhooks, TokenEncryptionService encryption,
-                  WebhookUrlGuard urlGuard, WebhookHttp http, WebhookGate gate, SiteRole siteRole,
+                  WebhookHttp http, WebhookGate gate, SiteRole siteRole,
                   NotificationService notifications, ActivityLogService activityLog, Clock clock) {
         this.deliveries = deliveries;
         this.webhooks = webhooks;
         this.encryption = encryption;
-        this.urlGuard = urlGuard;
         this.http = http;
         this.gate = gate;
         this.siteRole = siteRole;
@@ -124,15 +121,9 @@ public class WebhookSender {
             deliveries.save(delivery);
             return;
         }
+        // the client resolves the host through WebhookUrlGuard and connects to the addresses it approved
         URI uri = URI.create(encryption.decrypt(webhook.getUrlEnc()));
-        WebhookHttp.Result result;
-        try {
-            urlGuard.checkResolved(uri);
-            result = http.post(uri, headers(webhook, delivery, now), delivery.getBody());
-        } catch (BlockedAddressException e) {
-            // an unresolvable host may come back; a private address never becomes a public one
-            result = new WebhookHttp.Result(UNKNOWN_HOST.equals(e.getMessage()) ? 0 : -1, 0, null, null, e.getMessage());
-        }
+        WebhookHttp.Result result = http.post(uri, headers(webhook, delivery, now), delivery.getBody());
         record(delivery, webhook, owner, result, now);
     }
 
@@ -157,7 +148,8 @@ public class WebhookSender {
         delivery.setLastError(result.error() != null ? result.error() : result.status() >= 300 ? result.bodyExcerpt() : null);
         delivery.setDurationMs((int) result.durationMs());
         boolean success = result.status() >= 200 && result.status() < 300;
-        boolean retryable = result.status() == 0 || result.status() == 429 || result.status() >= 500;
+        boolean retryable = (result.status() == 0 && !result.blocked()) || result.status() == 429
+                || result.status() >= 500;
         if (success) {
             delivery.setStatus(WebhookDeliveryStatus.SUCCEEDED);
             delivery.setFinishedAt(now);
