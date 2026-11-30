@@ -56,6 +56,7 @@ class WebhookDeliveryRepositoryTest {
 
     private WebhookDelivery delivery(WebhookDeliveryStatus status, Instant nextAttemptAt, Instant finishedAt) {
         WebhookDelivery row = new WebhookDelivery();
+        row.setId(java.util.UUID.randomUUID());
         row.setWebhook(webhook);
         row.setEvent("stream.started");
         row.setBody("{}");

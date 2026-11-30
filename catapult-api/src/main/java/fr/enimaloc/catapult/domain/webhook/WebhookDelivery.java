@@ -14,8 +14,8 @@ import java.util.UUID;
 @Setter
 public class WebhookDelivery {
 
+    /** Set by the code before the body is rendered: the body carries it. */
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
