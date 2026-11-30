@@ -3003,4 +3003,65 @@ class RealApiServiceTest {
         assertThat(service.deleteFaceitNickname("enimaloc")).isEqualTo(204);
         assertThat(service.saveFaceitNickname("enimaloc", "Down")).isEqualTo(503);
     }
+
+    private static final UUID WH_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
+    private static final String WH_JSON = "{\"id\":\"" + WH_ID + "\",\"name\":\"Discord\",\"urlHost\":\"discord.com\","
+            + "\"format\":\"DISCORD\",\"events\":[\"*\"],\"enabled\":true,\"consecutiveFailures\":0}";
+    private static final fr.enimaloc.catapult.common.dto.webhook.WebhookRequest WH_REQUEST = new fr.enimaloc.catapult.common.dto.webhook.WebhookRequest("Discord",
+            "https://discord.com/api/webhooks/1/a", "DISCORD", java.util.List.of("*"), null, true);
+
+    @Test
+    void webhooks_readsTheState() {
+        respond(HttpMethod.GET, channel("streamer") + "/webhooks",
+                "{\"webhooks\":[" + WH_JSON + "],\"limit\":2,\"premiumUi\":true,\"eventTypes\":[\"stream.started\"]}");
+
+        var state = service.webhooks("streamer");
+
+        assertThat(state.limit()).isEqualTo(2);
+        assertThat(state.webhooks().getFirst().urlHost()).isEqualTo("discord.com");
+    }
+
+    @Test
+    void createWebhook_keepsTheSecret_andARefusalItsCode() {
+        String path = channel("streamer") + "/webhooks";
+        expect(HttpMethod.POST, path)
+                .andExpect(content().json("{\"name\":\"Discord\",\"format\":\"DISCORD\",\"events\":[\"*\"]}"))
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"webhook\":" + WH_JSON + ",\"secret\":\"whsec_x\"}"));
+        expect(HttpMethod.POST, path).andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body("{\"status\":400,\"detail\":\"https\",\"code\":\"webhook_url_invalid\"}"));
+
+        assertThat(service.createWebhook("streamer", WH_REQUEST).body().secret()).isEqualTo("whsec_x");
+        var refused = service.createWebhook("streamer", WH_REQUEST);
+        assertThat(refused.status()).isEqualTo(400);
+        assertThat(refused.code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.WEBHOOK_URL_INVALID);
+    }
+
+    @Test
+    void updateDeleteSecretTestAndDeliveries_goToTheInternalRoutes() {
+        String base = channel("streamer") + "/webhooks/" + WH_ID;
+        respond(HttpMethod.PUT, base, WH_JSON);
+        expectDelete(base);
+        respond(HttpMethod.POST, base + "/secret", "{\"secret\":\"whsec_y\"}");
+        expect(HttpMethod.POST, base + "/test").andExpect(content().json("{\"event\":\"stream.started\"}"))
+                .andRespond(withStatus(HttpStatus.ACCEPTED));
+        respond(HttpMethod.GET, base + "/deliveries", "[{\"id\":\"" + WH_ID + "\",\"event\":\"stream.started\","
+                + "\"test\":true,\"status\":\"SUCCEEDED\",\"attempts\":1,\"statusCode\":204,"
+                + "\"createdAt\":\"2026-11-30T20:00:00Z\"}]");
+
+        assertThat(service.updateWebhook("streamer", WH_ID, WH_REQUEST).body().name()).isEqualTo("Discord");
+        assertThat(service.deleteWebhook("streamer", WH_ID)).isEqualTo(204);
+        assertThat(service.regenerateWebhookSecret("streamer", WH_ID).body().secret()).isEqualTo("whsec_y");
+        assertThat(service.testWebhook("streamer", WH_ID, new fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest("stream.started"))).isEqualTo(202);
+        assertThat(service.webhookDeliveries("streamer", WH_ID)).singleElement()
+                .satisfies(d -> assertThat(d.statusCode()).isEqualTo(204));
+    }
+
+    @Test
+    void webhookDeliveries_refusedIsNull() {
+        expect(HttpMethod.GET, channel("streamer") + "/webhooks/" + WH_ID + "/deliveries")
+                .andRespond(withStatus(HttpStatus.FORBIDDEN));
+        assertThat(service.webhookDeliveries("streamer", WH_ID)).isNull();
+    }
 }
