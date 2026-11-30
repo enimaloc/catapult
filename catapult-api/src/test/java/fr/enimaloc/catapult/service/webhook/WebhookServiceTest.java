@@ -59,6 +59,7 @@ class WebhookServiceTest {
     @Mock WebhookUrlGuard urlGuard;
     @Mock TokenEncryptionService encryption;
     @Mock WebhookEnqueuer enqueuer;
+    @Mock fr.enimaloc.catapult.repository.account.UserAccountRepository users;
 
     WebhookService service;
     UserAccount user;
@@ -66,7 +67,7 @@ class WebhookServiceTest {
     @BeforeEach
     void setUp() {
         service = new WebhookService(webhooks, deliveries, gate, premium, premiumUi, urlGuard, encryption, enqueuer,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                users, Clock.fixed(NOW, ZoneOffset.UTC));
         user = new UserAccount();
         user.setId(UUID.randomUUID());
         user.setTwitchUsername("streamer");
@@ -285,5 +286,15 @@ class WebhookServiceTest {
         Webhook webhook = stored("Discord");
         service.delete(user, webhook.getId());
         verify(webhooks).delete(webhook);
+    }
+
+    @Test
+    void createLocksTheMemberBeforeCounting() {
+        service.create(user, request(URL));
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(users, webhooks);
+        order.verify(users).lockById(user.getId());
+        order.verify(webhooks).countByUser(user);
+        order.verify(webhooks).save(any());
     }
 }

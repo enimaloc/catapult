@@ -16,6 +16,7 @@ import fr.enimaloc.catapult.domain.webhook.WebhookFormat;
 import fr.enimaloc.catapult.event.outbound.OutboundData;
 import fr.enimaloc.catapult.event.outbound.OutboundEvent;
 import fr.enimaloc.catapult.event.outbound.OutboundEventType;
+import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.repository.webhook.WebhookDeliveryRepository;
 import fr.enimaloc.catapult.repository.webhook.WebhookRepository;
 import fr.enimaloc.catapult.security.TokenEncryptionService;
@@ -24,6 +25,7 @@ import fr.enimaloc.catapult.service.premium.PremiumUiGate;
 import fr.enimaloc.catapult.service.stream.SessionRecap;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
 import java.time.Clock;
@@ -56,18 +58,20 @@ public class WebhookService {
     private final WebhookUrlGuard urlGuard;
     private final TokenEncryptionService encryption;
     private final WebhookEnqueuer enqueuer;
+    private final UserAccountRepository users;
     private final Clock clock;
 
     @Autowired
     public WebhookService(WebhookRepository webhooks, WebhookDeliveryRepository deliveries, WebhookGate gate,
                           PremiumService premium, PremiumUiGate premiumUi, WebhookUrlGuard urlGuard,
-                          TokenEncryptionService encryption, WebhookEnqueuer enqueuer) {
-        this(webhooks, deliveries, gate, premium, premiumUi, urlGuard, encryption, enqueuer, Clock.systemUTC());
+                          TokenEncryptionService encryption, WebhookEnqueuer enqueuer, UserAccountRepository users) {
+        this(webhooks, deliveries, gate, premium, premiumUi, urlGuard, encryption, enqueuer, users, Clock.systemUTC());
     }
 
     WebhookService(WebhookRepository webhooks, WebhookDeliveryRepository deliveries, WebhookGate gate,
                    PremiumService premium, PremiumUiGate premiumUi, WebhookUrlGuard urlGuard,
-                   TokenEncryptionService encryption, WebhookEnqueuer enqueuer, Clock clock) {
+                   TokenEncryptionService encryption, WebhookEnqueuer enqueuer, UserAccountRepository users,
+                   Clock clock) {
         this.webhooks = webhooks;
         this.deliveries = deliveries;
         this.gate = gate;
@@ -76,6 +80,7 @@ public class WebhookService {
         this.urlGuard = urlGuard;
         this.encryption = encryption;
         this.enqueuer = enqueuer;
+        this.users = users;
         this.clock = clock;
     }
 
@@ -97,8 +102,11 @@ public class WebhookService {
                 EVENT_TYPES);
     }
 
+    /** In one transaction with the member's account locked, so that parallel creations cannot pass the limit. */
+    @Transactional
     public WebhookCreatedDto create(UserAccount user, WebhookRequest request) {
         gate.requireEnabled(user);
+        users.lockById(user.getId());
         OptionalInt limit = premium.webhookLimit(user);
         if (limit.isPresent() && webhooks.countByUser(user) >= limit.getAsInt()) {
             throw new ApiProblem(ErrorCode.LIMIT_REACHED, "At most " + limit.getAsInt() + " webhooks on a free account");

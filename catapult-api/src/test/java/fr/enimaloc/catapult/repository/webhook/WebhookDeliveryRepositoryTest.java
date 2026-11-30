@@ -32,6 +32,7 @@ class WebhookDeliveryRepositoryTest {
 
     @Autowired WebhookDeliveryRepository deliveries;
     @Autowired WebhookRepository webhooks;
+    @Autowired fr.enimaloc.catapult.repository.account.UserAccountRepository users;
     @Autowired TestEntityManager em;
 
     private Webhook webhook;
@@ -158,5 +159,14 @@ class WebhookDeliveryRepositoryTest {
         WebhookDelivery found = deliveries.findWithWebhook(row.getId()).orElseThrow();
         em.clear();
         assertThat(found.getWebhook().getUser().getTwitchUsername()).isEqualTo("streamer1");
+    }
+
+    @Test
+    void lockByIdReadsTheAccountForUpdate() {
+        UserAccount owner = webhook.getUser();
+        em.flush();
+
+        assertThat(users.lockById(owner.getId())).hasValueSatisfying(locked ->
+                assertThat(locked.getTwitchUsername()).isEqualTo("streamer1"));
     }
 }
