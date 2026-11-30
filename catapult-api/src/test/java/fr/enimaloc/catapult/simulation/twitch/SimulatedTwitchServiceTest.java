@@ -1,5 +1,7 @@
 package fr.enimaloc.catapult.simulation.twitch;
 
+import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
+
 import fr.enimaloc.catapult.site.SiteRoles;
 import fr.enimaloc.catapult.site.SiteRole;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -88,7 +90,7 @@ class SimulatedTwitchServiceTest {
     }
 
     /** The real EventSub handling behind the echo, over mocks, with the simulation's gate. */
-    private TwitchEventSubService eventSub(TwitchatEventDispatcher twitchat) {
+    private TwitchEventSubService eventSub(OutboundEventPublisher twitchat) {
         StaticListableBeanFactory beans = new StaticListableBeanFactory();
         beans.addBean("simulationGate", new SimulationGate(fx.registry));
         return new TwitchEventSubService(fx.tokens, fx.accounts, mock(TwitchTokenService.class),
@@ -100,7 +102,7 @@ class SimulatedTwitchServiceTest {
 
     @Test
     void catapult_change_echo_reaches_on_category_changed_by_catapult() {
-        TwitchatEventDispatcher twitchat = mock(TwitchatEventDispatcher.class);
+        OutboundEventPublisher twitchat = mock(OutboundEventPublisher.class);
         SimulatedTwitchService echoing = service(new ChannelUpdateEcho(fx.registry, fx.journal,
                 SimulationFixture.providerOf(eventSub(twitchat))));
         // The marker the real service keeps: the echo consumes it
@@ -111,8 +113,8 @@ class SimulatedTwitchServiceTest {
 
         verify(categoryChangeState).recordCatapultChangeAndReturnPrevious(alice, "33214");
         verify(twitchat, timeout(2000))
-                .onCategoryChangedByCatapult(alice, "33214", "Fortnite", "509658", "Just Chatting");
-        verify(twitchat, never()).onCategoryChangedManually(any(), any(), any(), any());
+                .categoryChangedByCatapult(alice, "33214", "Fortnite", "509658", "Just Chatting");
+        verify(twitchat, never()).categoryChangedManually(any(), any(), any(), any());
         assertThat(fx.journaledKeys()).contains(SimulatedCalls.TWITCH_EVENTSUB_CHANNEL_UPDATE.id());
     }
 
@@ -120,21 +122,21 @@ class SimulatedTwitchServiceTest {
     void no_echo_injected_when_channel_update_is_real() {
         UserAccount real = fx.real;
         fx.set(real, SimulatedCalls.TWITCH_EVENTSUB_CHANNEL_UPDATE, CallSetting.real());
-        TwitchatEventDispatcher twitchat = mock(TwitchatEventDispatcher.class);
+        OutboundEventPublisher twitchat = mock(OutboundEventPublisher.class);
         SimulatedTwitchService echoing = service(new ChannelUpdateEcho(fx.registry, fx.journal,
                 SimulationFixture.providerOf(eventSub(twitchat))));
 
         assertThat(echoing.setCategory(real, "33214", "Fortnite")).isEqualTo(ChannelUpdateOutcome.APPLIED);
 
-        verify(twitchat, after(500).never()).onCategoryChangedByCatapult(any(), any(), any(), any(), any());
-        verify(twitchat, never()).onCategoryChangedManually(any(), any(), any(), any());
+        verify(twitchat, after(500).never()).categoryChangedByCatapult(any(), any(), any(), any(), any());
+        verify(twitchat, never()).categoryChangedManually(any(), any(), any(), any());
         verify(categoryChangeState, never()).consumeIfMatches(any(), any());
         assertThat(fx.journaledKeys()).doesNotContain(SimulatedCalls.TWITCH_EVENTSUB_CHANNEL_UPDATE.id());
     }
 
     @Test
     void an_echo_in_error_or_timeout_is_dropped() {
-        TwitchatEventDispatcher twitchat = mock(TwitchatEventDispatcher.class);
+        OutboundEventPublisher twitchat = mock(OutboundEventPublisher.class);
         SimulatedTwitchService echoing = service(new ChannelUpdateEcho(fx.registry, fx.journal,
                 SimulationFixture.providerOf(eventSub(twitchat))));
         when(categoryChangeState.consumeIfMatches(any(), any()))
@@ -142,11 +144,11 @@ class SimulatedTwitchServiceTest {
 
         fx.set(alice, SimulatedCalls.TWITCH_EVENTSUB_CHANNEL_UPDATE, CallSetting.error(500));
         assertThat(echoing.setCategory(alice, "33214", "Fortnite")).isEqualTo(ChannelUpdateOutcome.APPLIED);
-        verify(twitchat, after(600).never()).onCategoryChangedByCatapult(any(), any(), any(), any(), any());
+        verify(twitchat, after(600).never()).categoryChangedByCatapult(any(), any(), any(), any(), any());
 
         fx.set(alice, SimulatedCalls.TWITCH_EVENTSUB_CHANNEL_UPDATE, CallSetting.timeout());
         assertThat(echoing.setCategory(alice, "21779", "League of Legends")).isEqualTo(ChannelUpdateOutcome.APPLIED);
-        verify(twitchat, after(600).never()).onCategoryChangedByCatapult(any(), any(), any(), any(), any());
+        verify(twitchat, after(600).never()).categoryChangedByCatapult(any(), any(), any(), any(), any());
 
         // Twitch took the change: the simulated channel follows it, only the notification is lost
         assertThat(fx.registry.data(alice.getId()).currentCategoryId()).isEqualTo("21779");
@@ -158,7 +160,7 @@ class SimulatedTwitchServiceTest {
 
     @Test
     void an_echo_waits_its_latency() {
-        TwitchatEventDispatcher twitchat = mock(TwitchatEventDispatcher.class);
+        OutboundEventPublisher twitchat = mock(OutboundEventPublisher.class);
         SimulatedTwitchService echoing = service(new ChannelUpdateEcho(fx.registry, fx.journal,
                 SimulationFixture.providerOf(eventSub(twitchat))));
         when(categoryChangeState.consumeIfMatches(alice, "33214"))
@@ -168,9 +170,9 @@ class SimulatedTwitchServiceTest {
         echoing.setCategory(alice, "33214", "Fortnite");
 
         // The DELAY (150 ms) and the latency (800 ms) both come first
-        verify(twitchat, after(500).never()).onCategoryChangedByCatapult(any(), any(), any(), any(), any());
+        verify(twitchat, after(500).never()).categoryChangedByCatapult(any(), any(), any(), any(), any());
         verify(twitchat, timeout(3000))
-                .onCategoryChangedByCatapult(alice, "33214", "Fortnite", "509658", "Just Chatting");
+                .categoryChangedByCatapult(alice, "33214", "Fortnite", "509658", "Just Chatting");
         assertThat(fx.journal.recent(alice.getId()))
                 .filteredOn(entry -> entry.key().equals(SimulatedCalls.TWITCH_EVENTSUB_CHANNEL_UPDATE.id()))
                 .singleElement().satisfies(entry -> {

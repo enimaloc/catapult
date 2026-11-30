@@ -8,7 +8,9 @@ import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatEventAction;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatWidgetSettings;
 import fr.enimaloc.catapult.domain.stream.StreamCategorySegment;
-import fr.enimaloc.catapult.event.NoGameDetectedEvent;
+import fr.enimaloc.catapult.event.outbound.OutboundData;
+import fr.enimaloc.catapult.event.outbound.OutboundEvent;
+import fr.enimaloc.catapult.event.outbound.OutboundEventType;
 import fr.enimaloc.catapult.service.ActivityLogService;
 import fr.enimaloc.catapult.service.dryrun.DryRunRegistry;
 import fr.enimaloc.catapult.service.stream.SessionRecap;
@@ -398,7 +400,8 @@ class TwitchatEventDispatcherTest {
     @Test
     void noGameDetected_dispatchesItsPayloads() {
         when(eventActionService.enabledActions(user, NO_GAME_DETECTED)).thenReturn(List.of(row("SEND_MESSAGE", "{\"message\":\"Pause\"}")));
-        dispatcher.onNoGameDetected(new NoGameDetectedEvent(this, user));
+        dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.NO_GAME_DETECTED, Instant.now(),
+                new OutboundData.None()));
         assertThat(published().eventType()).isEqualTo("NO_GAME_DETECTED");
     }
 
@@ -521,5 +524,51 @@ class TwitchatEventDispatcherTest {
         segment.setStartedAt(start);
         segment.setEndedAt(end);
         return segment;
+    }
+
+    @Test
+    void outboundCategoryChangedByCatapult_dispatchesLikeTheDirectHook() {
+        when(eventActionService.enabledActions(user, CATEGORY_CHANGED_BY_CATAPULT)).thenReturn(List.of(
+                row("SEND_MESSAGE", "{\"message\":\"{{previousGameName}} -> {{gameName}}\"}")));
+
+        dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.CATEGORY_CHANGED_BY_CATAPULT, Instant.now(),
+                new OutboundData.CategoryChange(new OutboundData.GameRef("g2", "Celeste", null, null),
+                        new OutboundData.GameRef("g1", "Hades", null, null))));
+
+        TwitchatDispatch dispatch = published();
+        assertThat(dispatch.eventType()).isEqualTo("CATEGORY_CHANGED_BY_CATAPULT");
+        assertThat(dispatch.payloads().getFirst().data().get("message")).isEqualTo("Hades -> Celeste");
+    }
+
+    @Test
+    void outboundCategoryChangedManually_dispatchesItsPayloads() {
+        when(eventActionService.enabledActions(user, CATEGORY_CHANGED_MANUALLY)).thenReturn(List.of(
+                row("SEND_MESSAGE", "{\"message\":\"{{previousGameName}} -> {{gameName}}\"}")));
+
+        dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.CATEGORY_CHANGED_MANUALLY, Instant.now(),
+                new OutboundData.CategoryChange(new OutboundData.GameRef("g2", "Celeste", null, null),
+                        new OutboundData.GameRef(null, "Hades", null, null))));
+
+        assertThat(published().payloads().getFirst().data().get("message")).isEqualTo("Hades -> Celeste");
+    }
+
+    @Test
+    void outboundRaid_usesTheRecapTextAndDisplayName() {
+        when(eventActionService.enabledActions(user, RAIDED_BY_MEMBER)).thenReturn(List.of(
+                row("SEND_MESSAGE", "{\"message\":\"{{raider}} {{sessionDuration}}\"}")));
+        SessionRecap recap = new SessionRecap(List.of(), Duration.ofMinutes(150));
+
+        dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.RAIDED_BY_MEMBER, Instant.now(),
+                new OutboundData.Raid("raider_a", "RaiderA", recap)));
+
+        assertThat(published().payloads().getFirst().data().get("message")).isEqualTo("RaiderA 2h30");
+    }
+
+    @Test
+    void outboundStreamStartedAndBotToggled_dispatch() {
+        when(eventActionService.enabledActions(user, STREAM_STARTED)).thenReturn(List.of(row("SEND_MESSAGE", "{\"message\":\"Go\"}")));
+        dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.STREAM_STARTED, Instant.now(),
+                new OutboundData.None()));
+        assertThat(published().eventType()).isEqualTo("STREAM_STARTED");
     }
 }

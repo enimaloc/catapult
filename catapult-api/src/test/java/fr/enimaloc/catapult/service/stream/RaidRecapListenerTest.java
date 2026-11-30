@@ -1,5 +1,7 @@
 package fr.enimaloc.catapult.service.stream;
 
+import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
+
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.stream.StreamCategorySegment;
 import fr.enimaloc.catapult.domain.stream.StreamSession;
@@ -35,7 +37,7 @@ class RaidRecapListenerTest {
     private final UserAccountRepository accounts = mock(UserAccountRepository.class);
     private final StreamSessionService sessions = mock(StreamSessionService.class);
     private final SessionTimelineService timeline = mock(SessionTimelineService.class);
-    private final TwitchatEventDispatcher dispatcher = mock(TwitchatEventDispatcher.class);
+    private final OutboundEventPublisher dispatcher = mock(OutboundEventPublisher.class);
     private final SiteRole siteRole = mock(SiteRole.class);
     private final RaidRecapListener listener = new RaidRecapListener(accounts, sessions, timeline, dispatcher, siteRole);
 
@@ -75,7 +77,7 @@ class RaidRecapListenerTest {
 
     private SessionRecap sentRecap() {
         ArgumentCaptor<SessionRecap> recap = ArgumentCaptor.forClass(SessionRecap.class);
-        verify(dispatcher).onRaidedByMember(eq(target), eq("RaiderA"), recap.capture());
+        verify(dispatcher).raidedByMember(eq(target), eq(raider.getTwitchUsername()), eq("RaiderA"), recap.capture());
         return recap.getValue();
     }
 
@@ -109,7 +111,7 @@ class RaidRecapListenerTest {
 
         listener.onRaid(new ChannelRaidedOutEvent(this, raider, "509658", "Raider_Display", "target-id", RAID));
 
-        verify(dispatcher).onRaidedByMember(eq(target), eq("Raider_Display"), any());
+        verify(dispatcher).raidedByMember(eq(target), eq(raider.getTwitchUsername()), eq("Raider_Display"), any());
     }
 
     @Test
@@ -169,6 +171,6 @@ class RaidRecapListenerTest {
         when(accounts.findByTwitchId(anyString())).thenThrow(new IllegalStateException("db down"));
 
         assertThatNoException().isThrownBy(() -> listener.onRaid(raid("target-id")));
-        verify(dispatcher, never()).onRaidedByMember(any(), any(), any());
+        verify(dispatcher, never()).raidedByMember(any(), any(), any(), any());
     }
 }

@@ -11,7 +11,8 @@ import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatEventAction;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType;
-import fr.enimaloc.catapult.event.NoGameDetectedEvent;
+import fr.enimaloc.catapult.event.outbound.OutboundData;
+import fr.enimaloc.catapult.event.outbound.OutboundEvent;
 import fr.enimaloc.catapult.service.ActivityLogService;
 import fr.enimaloc.catapult.service.binding.GameBindingLookup;
 import fr.enimaloc.catapult.service.binding.GameStateService;
@@ -157,10 +158,32 @@ public class TwitchatEventDispatcher {
                 "sessionDuration", SessionRecap.format(recap.total())), Map.of()));
     }
 
+    /** Every channel event reaches Twitchat through here, with the strings its payloads have always had. */
     @EventListener
-    public void onNoGameDetected(NoGameDetectedEvent event) {
-        UserAccount user = event.getUser();
-        safely(user, "onNoGameDetected", () -> dispatch(user, NO_GAME_DETECTED, Map.of(), Map.of()));
+    public void onOutboundEvent(OutboundEvent event) {
+        UserAccount user = event.user();
+        switch (event.type()) {
+            case CATEGORY_CHANGED_BY_CATAPULT -> {
+                OutboundData.CategoryChange change = (OutboundData.CategoryChange) event.data();
+                OutboundData.GameRef previous = change.previous();
+                onCategoryChangedByCatapult(user, change.game().twitchId(), change.game().name(),
+                        previous == null ? null : previous.twitchId(), previous == null ? null : previous.name());
+            }
+            case CATEGORY_CHANGED_MANUALLY -> {
+                OutboundData.CategoryChange change = (OutboundData.CategoryChange) event.data();
+                onCategoryChangedManually(user, change.game().twitchId(), change.game().name(),
+                        change.previous() == null ? null : change.previous().name());
+            }
+            case STREAM_STARTED -> onStreamStarted(user);
+            case BOT_ENABLED -> onBotToggled(user, true);
+            case BOT_DISABLED -> onBotToggled(user, false);
+            case NO_GAME_DETECTED ->
+                    safely(user, "onNoGameDetected", () -> dispatch(user, NO_GAME_DETECTED, Map.of(), Map.of()));
+            case RAIDED_BY_MEMBER -> {
+                OutboundData.Raid raid = (OutboundData.Raid) event.data();
+                onRaidedByMember(user, raid.raiderDisplayName(), raid.recap());
+            }
+        }
     }
 
     /**

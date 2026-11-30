@@ -22,7 +22,7 @@ import fr.enimaloc.catapult.service.stream.StreamSessionService;
 import fr.enimaloc.catapult.service.debug.DebugContext;
 import fr.enimaloc.catapult.service.debug.DebugRecording;
 import fr.enimaloc.catapult.service.notification.CatapultCategoryChangeStateService;
-import fr.enimaloc.catapult.service.notification.TwitchatEventDispatcher;
+import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
 import fr.enimaloc.catapult.simulation.CallKey;
 import fr.enimaloc.catapult.simulation.SimulatedCalls;
 import fr.enimaloc.catapult.simulation.SimulatedData;
@@ -65,7 +65,7 @@ public class TwitchEventSubService implements EventSubService {
     private final ApplicationEventPublisher eventPublisher;
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
-    private final TwitchatEventDispatcher twitchatEventDispatcher;
+    private final OutboundEventPublisher outboundEvents;
     private final CatapultCategoryChangeStateService categoryChangeStateService;
 
     @Value("${twitch.client-id:}")
@@ -90,7 +90,7 @@ public class TwitchEventSubService implements EventSubService {
                                  ApplicationEventPublisher eventPublisher,
                                  RestClient restClient,
                                  ObjectMapper objectMapper,
-                                 TwitchatEventDispatcher twitchatEventDispatcher,
+                                 OutboundEventPublisher outboundEvents,
                                  CatapultCategoryChangeStateService categoryChangeStateService,
                                  DebugRecording debug,
                                  ObjectProvider<SimulationGate> simulationGate,
@@ -105,7 +105,7 @@ public class TwitchEventSubService implements EventSubService {
         this.eventPublisher = eventPublisher;
         this.restClient = restClient;
         this.objectMapper = objectMapper;
-        this.twitchatEventDispatcher = twitchatEventDispatcher;
+        this.outboundEvents = outboundEvents;
         this.categoryChangeStateService = categoryChangeStateService;
         this.debug = debug;
         this.simulationGate = simulationGate;
@@ -566,10 +566,10 @@ public class TwitchEventSubService implements EventSubService {
             Optional<CatapultCategoryChangeStateService.SelfChange> selfSet =
                     categoryChangeStateService.consumeIfMatches(user, newCategoryId);
             if (selfSet.isPresent()) {
-                twitchatEventDispatcher.onCategoryChangedByCatapult(user, newCategoryId, newCategoryName,
+                outboundEvents.categoryChangedByCatapult(user, newCategoryId, newCategoryName,
                         selfSet.get().previousGameId(), previous.categoryName());
             } else {
-                twitchatEventDispatcher.onCategoryChangedManually(user, newCategoryId, newCategoryName, previous.categoryName());
+                outboundEvents.categoryChangedManually(user, newCategoryId, newCategoryName, previous.categoryName());
             }
         }
         if (!newCcls.equals(previous.cclIds())) {
