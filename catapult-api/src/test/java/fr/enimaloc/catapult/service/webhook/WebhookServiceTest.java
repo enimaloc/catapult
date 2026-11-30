@@ -301,11 +301,23 @@ class WebhookServiceTest {
     @Test
     void aSecondTestWithinTenSecondsIsRefused() {
         Webhook webhook = stored("Discord");
-        when(deliveries.existsByWebhookAndTestTrueAndCreatedAtAfter(webhook, NOW.minusSeconds(10))).thenReturn(true);
+        when(deliveries.existsByWebhookUserAndTestTrueAndCreatedAtAfter(user, NOW.minusSeconds(10))).thenReturn(true);
 
         assertThatThrownBy(() -> service.test(user, webhook.getId(), new WebhookTestRequest("stream.started")))
                 .isInstanceOfSatisfying(ApiProblem.class,
                         p -> assertThat(p.code()).isEqualTo(ErrorCode.TOO_MANY_REQUESTS));
         verify(enqueuer, never()).enqueue(any(), any(), any(boolean.class));
+    }
+
+    @Test
+    void testLocksTheMemberBeforeCheckingTheirLastTest() {
+        Webhook webhook = stored("Discord");
+
+        service.test(user, webhook.getId(), new WebhookTestRequest("stream.started"));
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(users, deliveries, enqueuer);
+        order.verify(users).lockById(user.getId());
+        order.verify(deliveries).existsByWebhookUserAndTestTrueAndCreatedAtAfter(user, NOW.minusSeconds(10));
+        order.verify(enqueuer).enqueue(eq(webhook), any(), eq(true));
     }
 }

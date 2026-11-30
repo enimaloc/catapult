@@ -47,7 +47,7 @@ import java.util.UUID;
 public class WebhookService {
 
     static final int NAME_MAX = 80;
-    /** A member's Test button makes Catapult call a URL of theirs: once per webhook in this window, no more. */
+    /** A member's Test button makes Catapult call a URL of theirs: once per member in this window, no more. */
     static final Duration TEST_INTERVAL = Duration.ofSeconds(10);
     private static final List<String> EVENT_TYPES = Arrays.stream(OutboundEventType.values())
             .map(OutboundEventType::wireName).toList();
@@ -158,14 +158,19 @@ public class WebhookService {
         return new WebhookSecretDto(secret);
     }
 
-    /** Queues a fake {@code request.event()} for the webhook, whatever its state and the member's dry run. */
+    /**
+     * Queues a fake {@code request.event()} for the webhook, whatever its state and the member's dry run; one test
+     * per member every {@link #TEST_INTERVAL}, checked with their account locked so parallel clicks cannot all pass.
+     */
+    @Transactional
     public void test(UserAccount user, UUID id, WebhookTestRequest request) {
         gate.requireEnabled(user);
+        users.lockById(user.getId());
         Webhook webhook = owned(user, id);
         OutboundEventType type = OutboundEventType.fromWire(request == null ? null : request.event())
                 .orElseThrow(() -> new ApiProblem(ErrorCode.INVALID, "Unknown event"));
         Instant now = clock.instant();
-        if (deliveries.existsByWebhookAndTestTrueAndCreatedAtAfter(webhook, now.minus(TEST_INTERVAL))) {
+        if (deliveries.existsByWebhookUserAndTestTrueAndCreatedAtAfter(user, now.minus(TEST_INTERVAL))) {
             throw new ApiProblem(ErrorCode.TOO_MANY_REQUESTS, "One test every " + TEST_INTERVAL.toSeconds() + " seconds");
         }
         enqueuer.enqueue(webhook, new OutboundEvent(user, type, now, sample(type)), true);

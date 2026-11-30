@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.repository.webhook;
 
+import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.webhook.Webhook;
 import fr.enimaloc.catapult.domain.webhook.WebhookDelivery;
 import org.springframework.data.domain.Pageable;
@@ -48,8 +49,8 @@ public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery
 
     Optional<WebhookDelivery> findFirstByWebhookOrderByCreatedAtDesc(Webhook webhook);
 
-    /** Whether a test of {@code webhook} was queued after {@code after}. */
-    boolean existsByWebhookAndTestTrueAndCreatedAtAfter(Webhook webhook, Instant after);
+    /** Whether a test of one of {@code user}'s webhooks was queued after {@code after}. */
+    boolean existsByWebhookUserAndTestTrueAndCreatedAtAfter(UserAccount user, Instant after);
 
     /** Deletes the finished deliveries older than {@code before}. */
     @Transactional

@@ -177,7 +177,8 @@ class WebhookDeliveryRepositoryTest {
         row.setCreatedAt(NOW);
         em.flush();
 
-        assertThat(deliveries.existsByWebhookAndTestTrueAndCreatedAtAfter(webhook, NOW.minusSeconds(10))).isTrue();
-        assertThat(deliveries.existsByWebhookAndTestTrueAndCreatedAtAfter(webhook, NOW.plusSeconds(1))).isFalse();
+        UserAccount owner = webhook.getUser();
+        assertThat(deliveries.existsByWebhookUserAndTestTrueAndCreatedAtAfter(owner, NOW.minusSeconds(10))).isTrue();
+        assertThat(deliveries.existsByWebhookUserAndTestTrueAndCreatedAtAfter(owner, NOW.plusSeconds(1))).isFalse();
     }
 }
