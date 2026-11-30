@@ -179,6 +179,13 @@ PUT,/api/internal/users/{userId}/custom-bindings/{customBindingId},,"{""name"":"
 POST,/api/internal/users/{userId}/custom-bindings/{customBindingId}/activate,,,401,401,403,403,PASS,403,401
 DELETE,/api/internal/users/{userId}/custom-bindings/{customBindingId},,,401,401,403,403,PASS,403,401
 PUT,/api/internal/users/{userId}/custom-bindings/{customBindingId}/schedules,,"{""known"":[],""slots"":[]}",401,401,403,403,PASS,403,401
+GET,/api/internal/users/{userId}/webhooks,,,401,401,403,403,GATED,403,401
+POST,/api/internal/users/{userId}/webhooks,,"{""name"":""matrix"",""format"":""GENERIC"",""events"":[""*""]}",401,401,403,403,GATED,403,401
+PUT,/api/internal/users/{userId}/webhooks/{webhookId},,"{""name"":""matrix"",""format"":""GENERIC"",""events"":[""*""]}",401,401,403,403,GATED,403,401
+DELETE,/api/internal/users/{userId}/webhooks/{webhookId},,,401,401,403,403,GATED,403,401
+POST,/api/internal/users/{userId}/webhooks/{webhookId}/secret,,,401,401,403,403,GATED,403,401
+POST,/api/internal/users/{userId}/webhooks/{webhookId}/test,,"{""event"":""stream.started""}",401,401,403,403,GATED,403,401
+GET,/api/internal/users/{userId}/webhooks/{webhookId}/deliveries,,,401,401,403,403,GATED,403,401
 GET,/api/internal/users/{userId}/dtdd-mapping,,,401,401,403,PASS,PASS,403,401
 POST,/api/internal/users/{userId}/game/recheck,,,401,401,403,403,PASS,403,401
 GET,/api/internal/users/{userId}/games,,,401,401,403,PASS,PASS,403,401

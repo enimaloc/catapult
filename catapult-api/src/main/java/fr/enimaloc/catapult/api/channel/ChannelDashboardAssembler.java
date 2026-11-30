@@ -131,6 +131,7 @@ public class ChannelDashboardAssembler {
     private final fr.enimaloc.catapult.service.hypixel.HypixelAccountService hypixelAccounts;
     private final fr.enimaloc.catapult.service.supercell.SupercellAccountService supercellAccounts;
     private final fr.enimaloc.catapult.service.gueststar.GuestStarConsent guestStarConsent;
+    private final fr.enimaloc.catapult.service.webhook.WebhookService webhookService;
 
     @Value("${xbox.enabled:false}")
     private boolean xboxEnabled;
@@ -195,7 +196,8 @@ public class ChannelDashboardAssembler {
                 owner ? chessAccounts.data(channel) : null,
                 owner ? osuLinks.data(channel) : null,
                 owner ? hypixelAccounts.data(channel) : null,
-                owner ? supercellAccounts.data(channel) : null);
+                owner ? supercellAccounts.data(channel) : null,
+                owner ? webhookService.stateIfEnabled(channel) : null);
     }
 
     /** The source value of the "with drops" filter. */
