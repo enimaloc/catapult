@@ -297,4 +297,15 @@ class WebhookServiceTest {
         order.verify(webhooks).countByUser(user);
         order.verify(webhooks).save(any());
     }
+
+    @Test
+    void aSecondTestWithinTenSecondsIsRefused() {
+        Webhook webhook = stored("Discord");
+        when(deliveries.existsByWebhookAndTestTrueAndCreatedAtAfter(webhook, NOW.minusSeconds(10))).thenReturn(true);
+
+        assertThatThrownBy(() -> service.test(user, webhook.getId(), new WebhookTestRequest("stream.started")))
+                .isInstanceOfSatisfying(ApiProblem.class,
+                        p -> assertThat(p.code()).isEqualTo(ErrorCode.TOO_MANY_REQUESTS));
+        verify(enqueuer, never()).enqueue(any(), any(), any(boolean.class));
+    }
 }

@@ -27,7 +27,7 @@ function page() {
                    data-label-status-cancelled="cancelled" data-label-status-sending="sending"
                    data-label-url-kept="kept {0}" data-label-all-events="Tout" data-label-test="Tester"
                    data-label-edit="Modifier" data-label-delete="Supprimer" data-label-history="Historique"
-                   data-label-no-delivery="none">
+                   data-label-no-delivery="none" data-label-too-many="slow">
             <span id="webhooks-count" class="hidden"></span>
             <div id="webhooks-list"></div>
             <mdui-button id="webhook-add"></mdui-button>
@@ -180,6 +180,17 @@ describe("channel-webhooks", () => {
 
         expect(postJson).toHaveBeenCalledWith("/channel/me/webhooks/w1/test", { event: "bot.enabled" });
         expect(showError).toHaveBeenCalledWith("sent");
+    });
+
+    it("says to wait when tests come too fast", async () => {
+        page();
+        await flush();
+        postJson.mockResolvedValueOnce(response(429, ""));
+
+        document.querySelector(".webhook-test").click();
+        await flush();
+
+        expect(showError).toHaveBeenCalledWith("slow");
     });
 
     it("shows the latest deliveries", async () => {

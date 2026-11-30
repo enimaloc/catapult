@@ -133,6 +133,7 @@ window.CatapultWebhooks = (function () {
                 const code = problem?.code;
                 CatapultChannel.showError(code === "limit_reached" ? labels.labelLimitReached
                     : code === "webhook_url_invalid" ? labels.labelUrlInvalid
+                        : answer.status === 429 ? labels.labelTooMany
                         : answer.status === 400 ? labels.labelInvalid : labels.labelUnavailable);
             } catch (e) {
                 CatapultChannel.showError(labels.labelUnavailable);

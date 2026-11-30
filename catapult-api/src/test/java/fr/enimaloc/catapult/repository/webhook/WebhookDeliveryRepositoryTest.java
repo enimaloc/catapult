@@ -169,4 +169,15 @@ class WebhookDeliveryRepositoryTest {
         assertThat(users.lockById(owner.getId())).hasValueSatisfying(locked ->
                 assertThat(locked.getTwitchUsername()).isEqualTo("streamer1"));
     }
+
+    @Test
+    void existsARecentTest() {
+        WebhookDelivery row = delivery(WebhookDeliveryStatus.SUCCEEDED, NOW, NOW);
+        row.setTest(true);
+        row.setCreatedAt(NOW);
+        em.flush();
+
+        assertThat(deliveries.existsByWebhookAndTestTrueAndCreatedAtAfter(webhook, NOW.minusSeconds(10))).isTrue();
+        assertThat(deliveries.existsByWebhookAndTestTrueAndCreatedAtAfter(webhook, NOW.plusSeconds(1))).isFalse();
+    }
 }

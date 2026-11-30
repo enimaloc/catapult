@@ -48,6 +48,9 @@ public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery
 
     Optional<WebhookDelivery> findFirstByWebhookOrderByCreatedAtDesc(Webhook webhook);
 
+    /** Whether a test of {@code webhook} was queued after {@code after}. */
+    boolean existsByWebhookAndTestTrueAndCreatedAtAfter(Webhook webhook, Instant after);
+
     /** Deletes the finished deliveries older than {@code before}. */
     @Transactional
     @Modifying

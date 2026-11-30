@@ -22,7 +22,8 @@
                     data-label-edit=#{channel.webhooks.edit},
                     data-label-delete=#{channel.webhooks.delete},
                     data-label-history=#{channel.webhooks.history},
-                    data-label-no-delivery=#{channel.webhooks.no_delivery}">
+                    data-label-no-delivery=#{channel.webhooks.no_delivery},
+                    data-label-too-many=#{channel.webhooks.error.too_many}">
     <div class="title-row">
         <h3 th:text="#{channel.webhooks.title}">Webhooks</h3>
         <span id="webhooks-count" class="webhooks-count" th:classappend="${state.limit() == null} ? 'hidden'"
