@@ -49,6 +49,8 @@ public class PremiumService {
     private final CustomBindingRepository bindings;
     private final Environment env;
     private final int freeCustomBindingLimit;
+    @Value("${catapult.premium.free-webhook-limit:2}")
+    private int freeWebhookLimit = 2;
     private final ApplicationEventPublisher publisher;
     private final Clock clock;
     // Unreadable intervals already logged, shared with the offer reads only
@@ -98,6 +100,11 @@ public class PremiumService {
     }
 
     /** The most custom bindings the account may have; empty means unlimited. */
+    /** How many webhooks the account may have: empty when unlimited (premium). */
+    public OptionalInt webhookLimit(UserAccount user) {
+        return isPremium(user) ? OptionalInt.empty() : OptionalInt.of(freeWebhookLimit);
+    }
+
     public OptionalInt customBindingLimit(UserAccount user) {
         return isPremium(user) ? OptionalInt.empty() : OptionalInt.of(freeCustomBindingLimit);
     }

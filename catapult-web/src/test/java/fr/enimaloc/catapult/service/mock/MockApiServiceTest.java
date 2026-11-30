@@ -1710,4 +1710,21 @@ class MockApiServiceTest {
         service.saveTitleSettings(username, true, "{{GAME}} {{GUEST_STARS}}");
         assertThat(service.channelSettings(username).titleGuestStars()).isEqualTo("READY");
     }
+
+    @Test
+    void webhooks_areOfferedInMock_withTheFreeLimit_andShowOnTheOwnersPage() {
+        var request = new fr.enimaloc.catapult.common.dto.webhook.WebhookRequest("Discord", "https://discord.com/api/webhooks/1/a", "DISCORD",
+                java.util.List.of("*"), null, true);
+        var created = service.createWebhook(username, request);
+        assertThat(created.status()).isEqualTo(201);
+        UUID id = created.body().webhook().id();
+
+        assertThat(service.webhooks(username).webhooks()).hasSize(1);
+        assertThat(service.channelPage(username, 0, null, null).webhooks().webhooks()).hasSize(1);
+        assertThat(service.updateWebhook(username, id, request).status()).isEqualTo(200);
+        assertThat(service.regenerateWebhookSecret(username, id).body().secret()).startsWith("whsec_");
+        assertThat(service.testWebhook(username, id, new fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest("stream.started"))).isEqualTo(202);
+        assertThat(service.webhookDeliveries(username, id)).hasSize(1);
+        assertThat(service.deleteWebhook(username, id)).isEqualTo(204);
+    }
 }

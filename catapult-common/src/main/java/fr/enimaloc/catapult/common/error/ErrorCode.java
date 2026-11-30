@@ -40,6 +40,8 @@ public enum ErrorCode {
     LIMIT_REACHED(409),
     PREMIUM_REQUIRED(403),
     INVALID(400),
+    // a webhook URL that is malformed, not https, or points at a private address
+    WEBHOOK_URL_INVALID(400),
     // a list saved whole was edited from one that changed since
     STALE(409),
 

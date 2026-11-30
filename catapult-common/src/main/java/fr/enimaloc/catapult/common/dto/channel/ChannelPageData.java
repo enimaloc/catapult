@@ -1,6 +1,7 @@
 package fr.enimaloc.catapult.common.dto.channel;
 
 import fr.enimaloc.catapult.common.dto.binding.CustomBindingsStateDto;
+import fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto;
 
 import java.util.List;
 import java.util.Map;
@@ -57,8 +58,27 @@ public record ChannelPageData(
         /** The owner's Hypixel settings; null for anyone else. The Minecraft name and UUID only. */
         HypixelData hypixel,
         /** The owner's Supercell settings; null for anyone else. The player tags and names only. */
-        SupercellData supercell
+        SupercellData supercell,
+        /** The owner's webhooks; null for anyone else, or while the webhooks experiment is closed to the channel. */
+        WebhooksStateDto webhooks
 ) {
+    /** A page without the webhooks. */
+    public ChannelPageData(ChannelUserDto channelUser, String channelUsername, boolean isOwner, boolean isLive,
+                           boolean botEnabled, GameDto currentGame, PagedBindings bindings, List<CclDto> availableCcls,
+                           Set<String> blockedCcls, List<TwDto> availableTws, Set<String> blockedTws,
+                           String filterStatus, String filterSource, SteamData steam, XboxData xbox,
+                           MinecraftData minecraft, BattleNetData battleNet, ObsData obs, TwitchatData twitchat,
+                           CustomBindingsStateDto customBindings, Map<String, DropDto> drops, AnkamaData ankama,
+                           EpicData epic, SpeedrunData speedrun, RetroAchievementsData retroAchievements,
+                           BlizzardStatsData blizzardStats, BungieAccountData bungie, RiotData riot,
+                           FaceitData faceit, ChessData chess, OsuAccountData osu, HypixelData hypixel,
+                           SupercellData supercell) {
+        this(channelUser, channelUsername, isOwner, isLive, botEnabled, currentGame, bindings, availableCcls,
+                blockedCcls, availableTws, blockedTws, filterStatus, filterSource, steam, xbox, minecraft, battleNet,
+                obs, twitchat, customBindings, drops, ankama, epic, speedrun, retroAchievements, blizzardStats, bungie,
+                riot, faceit, chess, osu, hypixel, supercell, null);
+    }
+
     /** A page without the Supercell settings. */
     public ChannelPageData(ChannelUserDto channelUser, String channelUsername, boolean isOwner, boolean isLive,
                            boolean botEnabled, GameDto currentGame, PagedBindings bindings, List<CclDto> availableCcls,

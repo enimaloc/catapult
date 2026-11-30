@@ -18,6 +18,14 @@ public interface UserAccountRepository extends JpaRepository<UserAccount, UUID> 
 
     Optional<UserAccount> findByTwitchId(String twitchId);
 
+    /**
+     * The account, locked for update until the transaction ends: serializes a member's writes that check a count
+     * before inserting (their webhooks against their limit).
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("SELECT u FROM UserAccount u WHERE u.id = :id")
+    Optional<UserAccount> lockById(@org.springframework.data.repository.query.Param("id") UUID id);
+
     List<UserAccount> findByTwitchIdIn(Collection<String> twitchIds);
 
     Optional<UserAccount> findByTwitchUsername(String twitchUsername);

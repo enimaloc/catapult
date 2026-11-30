@@ -1,5 +1,7 @@
 package fr.enimaloc.catapult.simulation;
 
+import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
+
 import fr.enimaloc.catapult.site.SiteRoles;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fr.enimaloc.catapult.domain.account.OAuthToken;
@@ -72,7 +74,7 @@ class SimulationActionsTest {
     UserAccountRepository accounts = mock(UserAccountRepository.class);
     OAuthTokenRepository tokens = mock(OAuthTokenRepository.class);
     ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
-    TwitchatEventDispatcher twitchat = mock(TwitchatEventDispatcher.class);
+    OutboundEventPublisher twitchat = mock(OutboundEventPublisher.class);
     CatapultCategoryChangeStateService selfChanges = mock(CatapultCategoryChangeStateService.class);
     SchedulerService scheduler = mock(SchedulerService.class);
     GetterConfigRepository getterConfigs = mock(GetterConfigRepository.class);
@@ -271,7 +273,7 @@ class SimulationActionsTest {
     void manual_category_change_reaches_the_twitchat_dispatcher() {
         actions.manualCategoryChange(user, "33214", "Fortnite");
 
-        verify(twitchat).onCategoryChangedManually(user, "33214", "Fortnite", "Just Chatting");
+        verify(twitchat).categoryChangedManually(user, "33214", "Fortnite", "Just Chatting");
         assertThat(registry.data(user.getId()).currentCategoryId()).isEqualTo("33214");
         assertThat(registry.data(user.getId()).currentCategoryName()).isEqualTo("Fortnite");
     }

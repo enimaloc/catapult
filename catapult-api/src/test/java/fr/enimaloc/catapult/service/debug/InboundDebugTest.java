@@ -1,5 +1,7 @@
 package fr.enimaloc.catapult.service.debug;
 
+import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
+
 import fr.enimaloc.catapult.service.enrichment.EnrichmentCache;
 import fr.enimaloc.catapult.site.SiteRoles;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -110,7 +112,7 @@ class InboundDebugTest {
     private TwitchEventSubService eventSub() {
         eventSub = new TwitchEventSubService(mock(OAuthTokenRepository.class), mock(UserAccountRepository.class),
                 mock(TwitchTokenService.class), streamState, mock(ApplicationEventPublisher.class),
-                RestClient.create(), new ObjectMapper(), mock(TwitchatEventDispatcher.class),
+                RestClient.create(), new ObjectMapper(), mock(OutboundEventPublisher.class),
                 mock(CatapultCategoryChangeStateService.class), new DebugRecording(registry, recorder),
                 SimulationGates.none(), SiteRoles.active(),
                 mock(StreamSessionService.class), mock(fr.enimaloc.catapult.service.stream.StreamCatchUp.class), null);

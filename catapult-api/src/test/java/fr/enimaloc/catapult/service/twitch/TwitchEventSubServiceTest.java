@@ -22,7 +22,7 @@ import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.service.binding.StreamStateService;
 import fr.enimaloc.catapult.service.stream.StreamSessionService;
 import fr.enimaloc.catapult.service.notification.CatapultCategoryChangeStateService;
-import fr.enimaloc.catapult.service.notification.TwitchatEventDispatcher;
+import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
 import fr.enimaloc.catapult.simulation.SimulatedCalls;
 import fr.enimaloc.catapult.simulation.SimulatedData;
 import fr.enimaloc.catapult.simulation.SimulationGate;
@@ -67,7 +67,7 @@ class TwitchEventSubServiceTest {
     @Mock private fr.enimaloc.catapult.service.stream.StreamCatchUp streamCatchUp;
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private RestClient restClient;
-    @Mock private TwitchatEventDispatcher twitchatEventDispatcher;
+    @Mock private OutboundEventPublisher outboundEvents;
     @Mock private CatapultCategoryChangeStateService categoryChangeStateService;
 
     @Mock private RestClient.RequestBodyUriSpec postUriSpec;
@@ -253,8 +253,8 @@ class TwitchEventSubServiceTest {
         service.handleMessage(user, token, firstMessage, false);
         service.handleMessage(user, token, secondMessage, false);
 
-        verify(twitchatEventDispatcher).onCategoryChangedByCatapult(user, "222", "New Game", "111", "Old Game");
-        verify(twitchatEventDispatcher, never()).onCategoryChangedManually(any(), any(), any(), any());
+        verify(outboundEvents).categoryChangedByCatapult(user, "222", "New Game", "111", "Old Game");
+        verify(outboundEvents, never()).categoryChangedManually(any(), any(), any(), any());
     }
 
     @Test
@@ -277,8 +277,8 @@ class TwitchEventSubServiceTest {
         service.handleMessage(user, token, firstMessage, false);
         service.handleMessage(user, token, secondMessage, false);
 
-        verify(twitchatEventDispatcher).onCategoryChangedManually(user, "222", "New Game", "Old Game");
-        verify(twitchatEventDispatcher, never()).onCategoryChangedByCatapult(any(), any(), any(), any(), any());
+        verify(outboundEvents).categoryChangedManually(user, "222", "New Game", "Old Game");
+        verify(outboundEvents, never()).categoryChangedByCatapult(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -706,7 +706,7 @@ class TwitchEventSubServiceTest {
         event.putArray("content_classification_labels");
         service.injectNotification(user, "channel.update", event);
 
-        verify(twitchatEventDispatcher).onCategoryChangedManually(user, "222", "New Game", "Just Chatting");
+        verify(outboundEvents).categoryChangedManually(user, "222", "New Game", "Just Chatting");
     }
 
     @Test
@@ -893,7 +893,7 @@ class TwitchEventSubServiceTest {
             });
         // A resync is not a change: no Twitchat notification, no category change event
         assertThat(events.getAllValues()).noneMatch(ChannelCategoryChangedEvent.class::isInstance);
-        verifyNoInteractions(twitchatEventDispatcher);
+        verifyNoInteractions(outboundEvents);
     }
 
     @Test

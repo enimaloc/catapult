@@ -835,6 +835,21 @@ public interface ApiService {
     ActivationOutcome activateCustomBinding(String username, UUID id);
     /** catapult-api's status (204), 502 when unreachable. */
     int deactivateCustomBinding(String username);
+
+    /** The owner's webhooks; null when catapult-api fails or refuses (experiment closed to the channel). */
+    fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto webhooks(String username);
+    /** Creates one; catapult-api's status (201, or 400/403/409) with the webhook and its secret, shown once. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookCreatedDto> createWebhook(String username, fr.enimaloc.catapult.common.dto.webhook.WebhookRequest request);
+    /** Saves an edit (a null URL keeps the saved one); catapult-api's status with the saved webhook. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookDto> updateWebhook(String username, UUID id, fr.enimaloc.catapult.common.dto.webhook.WebhookRequest request);
+    /** catapult-api's status (204), 502 when unreachable. */
+    int deleteWebhook(String username, UUID id);
+    /** A new signing secret, shown once. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookSecretDto> regenerateWebhookSecret(String username, UUID id);
+    /** Queues a test delivery; catapult-api's status (202), 502 when unreachable. */
+    int testWebhook(String username, UUID id, fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest request);
+    /** The webhook's latest deliveries, newest first; null when catapult-api fails or refuses. */
+    List<fr.enimaloc.catapult.common.dto.webhook.WebhookDeliveryDto> webhookDeliveries(String username, UUID id);
     /** Whether the logged-in member has a personal API token; null when catapult-api fails or refuses. */
     fr.enimaloc.catapult.common.dto.account.ApiTokenStatusDto apiTokenStatus();
     /** Replaces the personal API token; the body carries the new one, shown once, never logged or kept. */

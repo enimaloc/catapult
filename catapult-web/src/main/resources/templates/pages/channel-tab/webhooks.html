@@ -1,0 +1,89 @@
+<!--/*@thymesVar id="state" type="fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto"*/-->
+<!--/* The owner's webhooks (experiment webhooks): drawn and edited by channel-webhooks.js from the relay; the server
+     gives the shell, the event names and every label. */-->
+<mdui-card th:fragment="section(state)" id="channel-webhooks" class="connection-card wide webhooks-card" variant="outlined"
+           th:attr="data-label-limit-reached=#{channel.webhooks.error.limit_reached},
+                    data-label-url-invalid=#{channel.webhooks.error.url_invalid},
+                    data-label-invalid=#{channel.webhooks.error.invalid},
+                    data-label-unavailable=#{channel.webhooks.error.unavailable},
+                    data-label-disabled-failures=#{channel.webhooks.state.disabled_failures},
+                    data-label-enabled=#{channel.webhooks.state.enabled},
+                    data-label-disabled=#{channel.webhooks.state.disabled},
+                    data-label-delete-confirm=#{channel.webhooks.delete_confirm},
+                    data-label-test-sent=#{channel.webhooks.test_sent},
+                    data-label-copied=#{channel.webhooks.secret.copied},
+                    data-label-status-succeeded=#{channel.webhooks.status.succeeded},
+                    data-label-status-failed=#{channel.webhooks.status.failed},
+                    data-label-status-pending=#{channel.webhooks.status.pending},
+                    data-label-status-sending=#{channel.webhooks.status.sending},
+                    data-label-status-cancelled=#{channel.webhooks.status.cancelled},
+                    data-label-url-kept=#{channel.webhooks.url_kept},
+                    data-label-test=#{channel.webhooks.test},
+                    data-label-edit=#{channel.webhooks.edit},
+                    data-label-delete=#{channel.webhooks.delete},
+                    data-label-history=#{channel.webhooks.history},
+                    data-label-no-delivery=#{channel.webhooks.no_delivery},
+                    data-label-too-many=#{channel.webhooks.error.too_many}">
+    <div class="title-row">
+        <h3 th:text="#{channel.webhooks.title}">Webhooks</h3>
+        <span id="webhooks-count" class="webhooks-count" th:classappend="${state.limit() == null} ? 'hidden'"
+              th:text="${state.limit() != null} ? ${state.webhooks().size()} + '/' + ${state.limit()} : ''"></span>
+    </div>
+    <p class="webhooks-intro" th:text="#{channel.webhooks.intro}">Reçois les événements de ta chaîne sur Discord ou ton serveur.</p>
+
+    <div id="webhooks-list" class="webhooks-list"></div>
+    <mdui-button id="webhook-add" variant="tonal" icon="add" th:text="#{channel.webhooks.add}">Ajouter un webhook</mdui-button>
+
+    <form id="webhook-form" class="webhook-form hidden">
+        <label><span th:text="#{channel.webhooks.name}">Nom</span><input name="name" maxlength="80" required></label>
+        <label><span th:text="#{channel.webhooks.url}">URL</span><input name="url" type="url" maxlength="2048" placeholder="https://"></label>
+        <label><span th:text="#{channel.webhooks.format}">Format</span>
+            <select name="format">
+                <option value="GENERIC" th:text="#{channel.webhooks.format.generic}">Générique (JSON signé)</option>
+                <option value="DISCORD" th:text="#{channel.webhooks.format.discord}">Discord</option>
+            </select>
+        </label>
+        <label class="webhook-enabled"><input type="checkbox" name="enabled" checked>
+            <span th:text="#{channel.webhooks.enabled_field}">Actif (décocher pour mettre en pause)</span></label>
+        <fieldset class="webhook-events">
+            <legend th:text="#{channel.webhooks.events}">Événements</legend>
+            <label><input type="checkbox" name="all-events" checked> <span th:text="#{channel.webhooks.events.all}">Tous, y compris les futurs</span></label>
+            <label th:each="type : ${state.eventTypes()}"><input type="checkbox" name="event" th:value="${type}">
+                <span th:text="#{${'channel.webhooks.event.' + type}}">événement</span></label>
+        </fieldset>
+        <div class="webhook-discord-only hidden">
+            <label><span th:text="#{channel.webhooks.discord_content}">Message au-dessus de l'embed</span>
+                <textarea name="discordContent" maxlength="2000" rows="3"></textarea></label>
+            <p class="webhook-help" th:text="#{channel.webhooks.discord_content.help}">Variables : {{gameName}}…</p>
+        </div>
+        <div class="webhook-form-actions">
+            <mdui-button id="webhook-cancel" variant="text" th:text="#{channel.webhooks.cancel}">Annuler</mdui-button>
+            <mdui-button id="webhook-save" th:text="#{channel.webhooks.save}">Enregistrer</mdui-button>
+        </div>
+    </form>
+
+    <div id="webhook-secret" class="webhook-secret hidden">
+        <p th:text="#{channel.webhooks.secret.warning}">Copie ce secret maintenant : il ne sera plus affiché.</p>
+        <code class="webhook-secret-value"></code>
+        <mdui-button id="webhook-secret-copy" variant="text" icon="content_copy" th:text="#{channel.webhooks.secret.copy}">Copier</mdui-button>
+    </div>
+
+    <div id="webhook-deliveries" class="webhook-deliveries hidden"></div>
+
+    <details class="webhook-format-help">
+        <summary th:text="#{channel.webhooks.format_help.title}">Format des envois</summary>
+        <p th:text="#{channel.webhooks.format_help.events}">Événements :</p>
+        <ul><li th:each="type : ${state.eventTypes()}"><code th:text="${type}">stream.started</code></li></ul>
+        <p th:text="#{channel.webhooks.format_help.envelope}">Format Générique : un POST JSON.</p>
+        <pre><code>{"id": "…", "event": "category.changed_by_catapult", "occurredAt": "2026-11-30T20:15:00Z", "test": false,
+ "channel": {"id": "…", "login": "…"},
+ "data": {"game": {"twitchId": "…", "name": "…", "igdbId": "…", "coverUrl": "…"}, "previousGame": null}}</code></pre>
+        <p th:text="#{channel.webhooks.format_help.raid}">Raid :</p>
+        <pre><code>"data": {"raider": {"login": "…", "displayName": "…"},
+         "session": {"durationSeconds": 9000, "games": [{"name": "…", "category": "…", "durationSeconds": 5400}]}}</code></pre>
+        <p th:text="#{channel.webhooks.format_help.headers}">En-têtes :</p>
+        <pre><code>X-Catapult-Event, X-Catapult-Delivery, X-Catapult-Timestamp,
+X-Catapult-Signature: sha256=HMAC-SHA256(secret, timestamp + "." + body)</code></pre>
+        <p th:text="#{channel.webhooks.format_help.verify}">Vérifie la signature…</p>
+    </details>
+</mdui-card>

@@ -133,6 +133,8 @@ class ChannelDashboardAssemblerTest {
     private final fr.enimaloc.catapult.service.binding.CustomBindingService customBindings =
             mock(fr.enimaloc.catapult.service.binding.CustomBindingService.class);
     private final TwitchCategoryCacheRepository categoryCache = mock(TwitchCategoryCacheRepository.class);
+    private final fr.enimaloc.catapult.service.webhook.WebhookService webhookService =
+            org.mockito.Mockito.mock(fr.enimaloc.catapult.service.webhook.WebhookService.class);
     private final fr.enimaloc.catapult.service.gueststar.GuestStarConsent guestStarConsent =
             org.mockito.Mockito.mock(fr.enimaloc.catapult.service.gueststar.GuestStarConsent.class);
     private final fr.enimaloc.catapult.service.title.StreamTitleService streamTitle =
@@ -161,7 +163,7 @@ class ChannelDashboardAssemblerTest {
                         org.mockito.Mockito.mock(fr.enimaloc.catapult.service.premium.PremiumService.class)), categoryCache,
                 streamTitle, dropsGate, dropsCatalog, speedrunAccounts, raAccounts, java.util.Optional.of(blizzardAccounts),
                 bungieLinks, riotAccounts, faceitAccounts, chessAccounts, osuLinks, hypixelAccounts,
-                supercellAccounts, guestStarConsent);
+                supercellAccounts, guestStarConsent, webhookService);
         ReflectionTestUtils.setField(assembler, "xboxEnabled", xboxEnabled);
         return assembler;
     }
@@ -302,6 +304,16 @@ class ChannelDashboardAssemblerTest {
             assertThat(state.bindings()).extracting(b -> b.name()).containsExactly("Art");
 
             assertThat(assembler().page(moderator, owner, "streamer", 0, null, null).customBindings()).isNull();
+        }
+
+        @Test
+        void webhooks_areTheOwnersOnly() {
+            var state = new fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto(List.of(), 2, true,
+                    List.of("stream.started"));
+            when(webhookService.stateIfEnabled(owner)).thenReturn(state);
+
+            assertThat(assembler().page(owner, owner, "streamer", 0, null, null).webhooks()).isSameAs(state);
+            assertThat(assembler().page(moderator, owner, "streamer", 0, null, null).webhooks()).isNull();
         }
 
         @Test

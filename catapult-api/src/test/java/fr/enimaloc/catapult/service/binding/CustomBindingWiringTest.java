@@ -79,6 +79,8 @@ class CustomBindingWiringTest {
             .withBean(PremiumService.class, () -> mock(PremiumService.class))
             .withBean(ChannelEventPublisher.class, () -> mock(ChannelEventPublisher.class))
             .withBean(TwitchatEventDispatcher.class, () -> mock(TwitchatEventDispatcher.class))
+            .withBean(fr.enimaloc.catapult.event.outbound.OutboundEventPublisher.class,
+                    () -> mock(fr.enimaloc.catapult.event.outbound.OutboundEventPublisher.class))
             .withBean(IgdbService.class, () -> mock(IgdbService.class))
             .withBean(IgdbGameDetailsService.class, () -> mock(IgdbGameDetailsService.class))
             .withBean(TwResolverService.class, () -> mock(TwResolverService.class))

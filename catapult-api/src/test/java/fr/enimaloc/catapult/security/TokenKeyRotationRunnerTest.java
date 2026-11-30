@@ -204,4 +204,21 @@ class TokenKeyRotationRunnerTest {
                 String.class, user);
         assertThat(current.decrypt(refresh)).isEqualTo("osu-refresh");
     }
+
+    @Test
+    void theWebhookSecrets_moveToTheCurrentKey() {
+        assertThat(TokenKeyRotationRunner.SECRETS).contains(
+                new TokenKeyRotationRunner.Secret("webhook", "id", "url_enc"),
+                new TokenKeyRotationRunner.Secret("webhook", "id", "secret_enc"));
+        UUID user = user(null);
+        jdbc.update("INSERT INTO webhook (user_id, name, url_enc, url_host, format, secret_enc, events, enabled,"
+                + " created_at, updated_at) VALUES (?, 'Discord', ?, 'discord.com', 'DISCORD', ?, '*', true, now(), now())",
+                user, old.encrypt("https://discord.com/api/webhooks/1/abc"), old.encrypt("whsec_x"));
+
+        runner.run(null);
+
+        Map<String, Object> row = jdbc.queryForMap("SELECT url_enc, secret_enc FROM webhook WHERE user_id = ?", user);
+        assertThat(current.decrypt((String) row.get("url_enc"))).isEqualTo("https://discord.com/api/webhooks/1/abc");
+        assertThat(current.decrypt((String) row.get("secret_enc"))).isEqualTo("whsec_x");
+    }
 }

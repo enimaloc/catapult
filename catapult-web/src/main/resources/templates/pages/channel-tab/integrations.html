@@ -12,6 +12,9 @@
     </div>
 
     <div th:replace="~{pages/channel-tab/integrations :: grid('channel-connections', ${integrations})}"></div>
+
+    <div th:if="${channelPage.webhooks() != null}" class="webhooks-section"
+         th:insert="~{pages/channel-tab/webhooks :: section(${channelPage.webhooks()})}"></div>
 </template>
 </mdui-tab-panel>
 

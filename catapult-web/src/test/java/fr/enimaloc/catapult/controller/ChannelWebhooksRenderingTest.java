@@ -1,0 +1,98 @@
+package fr.enimaloc.catapult.controller;
+
+import fr.enimaloc.catapult.common.dto.binding.CustomBindingDto;
+import fr.enimaloc.catapult.common.dto.binding.CustomBindingScheduleDto;
+import fr.enimaloc.catapult.common.dto.binding.CustomBindingsStateDto;
+import fr.enimaloc.catapult.common.dto.channel.ChannelPageData;
+import fr.enimaloc.catapult.common.dto.channel.ChannelUserDto;
+import fr.enimaloc.catapult.common.dto.channel.DtddMappingStatusDto;
+import fr.enimaloc.catapult.common.dto.channel.ExtensionSlotDto;
+import fr.enimaloc.catapult.common.dto.channel.PagedBindings;
+import fr.enimaloc.catapult.common.dto.channel.TwitchExtensionsDto;
+import fr.enimaloc.catapult.common.dto.channel.UserSettingsDto;
+import fr.enimaloc.catapult.config.TwitchatCatalogConfig;
+import fr.enimaloc.catapult.security.WebSecurityConfig;
+import fr.enimaloc.catapult.service.ApiService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto;
+
+/** The webhooks card of the Integrations tab: for the owner while the experiment is open, nowhere else. */
+@WebMvcTest(controllers = {IndexController.class, SpaFragmentController.class})
+@Import({ModelFiller.class, WebSecurityConfig.class, TwitchatCatalogConfig.class})
+class ChannelWebhooksRenderingTest {
+
+    @Autowired MockMvc mvc;
+    @MockitoBean ApiService apiService;
+    @MockitoBean NavEventStreamController navEvents;
+
+    @BeforeEach
+    void stubSettingsAndDtddMapping() {
+        lenient().when(apiService.channelSettings(any())).thenReturn(new UserSettingsDto(
+                false, Set.of(), null, null, Set.of(), false, false, false,
+                null, null, Set.of(), List.of(), false, Set.of(), List.of(), null, false));
+        lenient().when(apiService.dtddMappingStatus(any())).thenReturn(new DtddMappingStatusDto(null, null, false, null));
+    }
+
+    private String integrations(boolean owner, WebhooksStateDto webhooks) throws Exception {
+        when(apiService.channelPage(any(), anyInt(), any(), any())).thenReturn(new ChannelPageData(
+                new ChannelUserDto("id-1", "twitch-1", "enimaloc", "https://example.test/avatar.png"),
+                "enimaloc", owner, true, true, null,
+                new PagedBindings(0, 1, 0, List.of()),
+                List.of(), Set.of(), List.of(), Set.of(),
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, webhooks));
+        String html = mvc.perform(get("/spa/channel/enimaloc").locale(Locale.ENGLISH))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        int start = html.indexOf("<mdui-tab-panel slot=\"panel\" value=\"integrations\"");
+        if (start < 0) return "";
+        return html.substring(start, html.indexOf("</mdui-tab-panel>", start));
+    }
+
+    @Test
+    void ownerWithTheExperimentOpen_getsTheCard() throws Exception {
+        String panel = integrations(true, new WebhooksStateDto(List.of(), 2, true,
+                List.of("stream.started", "raid.received_from_member")));
+
+        assertThat(panel).contains("id=\"channel-webhooks\"", "id=\"webhook-form\"", "Webhooks", "0/2",
+                "Stream started", "Raid from a Catapult member", "value=\"raid.received_from_member\"",
+                "data-label-limit-reached=\"You&#39;ve reached the 2-webhook limit", "X-Catapult-Signature", "name=\"enabled\"", "tick to turn it back on");
+    }
+
+    @Test
+    void withoutTheLimitShown_theCountIsHidden() throws Exception {
+        String panel = integrations(true, new WebhooksStateDto(List.of(), null, false, List.of("stream.started")));
+
+        assertThat(panel).contains("id=\"webhooks-count\" class=\"webhooks-count hidden\"");
+    }
+
+    @Test
+    void closedExperiment_hasNoCard() throws Exception {
+        assertThat(integrations(true, null)).doesNotContain("channel-webhooks");
+    }
+}

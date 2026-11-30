@@ -1,0 +1,76 @@
+package fr.enimaloc.catapult.service.mock;
+
+import fr.enimaloc.catapult.common.dto.webhook.WebhookCreatedDto;
+import fr.enimaloc.catapult.common.dto.webhook.WebhookRequest;
+import fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest;
+import fr.enimaloc.catapult.common.error.ErrorCode;
+import fr.enimaloc.catapult.service.CustomBindingSave;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class MockWebhooksTest {
+
+    private final MockWebhooks webhooks = new MockWebhooks();
+
+    private static WebhookRequest request(String name) {
+        return new WebhookRequest(name, "https://discord.com/api/webhooks/1/a", "DISCORD", List.of("*"), null, true);
+    }
+
+    @Test
+    void aThirdWebhookIsRefusedOnAFreeAccount() {
+        assertThat(webhooks.create(request("a"), false).ok()).isTrue();
+        assertThat(webhooks.create(request("b"), false).ok()).isTrue();
+
+        CustomBindingSave<WebhookCreatedDto> third = webhooks.create(request("c"), false);
+
+        assertThat(third.status()).isEqualTo(409);
+        assertThat(third.code()).isEqualTo(ErrorCode.LIMIT_REACHED);
+        assertThat(webhooks.create(request("c"), true).ok()).isTrue();
+    }
+
+    @Test
+    void theSecretIsGivenOnce_andTheUrlNeverShown() {
+        CustomBindingSave<WebhookCreatedDto> created = webhooks.create(request("a"), false);
+
+        assertThat(created.body().secret()).startsWith("whsec_");
+        assertThat(created.body().webhook().urlHost()).isEqualTo("discord.com");
+        assertThat(webhooks.state(false, true).webhooks()).hasSize(1);
+        assertThat(webhooks.state(false, true).limit()).isEqualTo(2);
+        assertThat(webhooks.state(true, true).limit()).isNull();
+    }
+
+    @Test
+    void aNonHttpsUrlIsRefused() {
+        CustomBindingSave<WebhookCreatedDto> created = webhooks.create(
+                new WebhookRequest("a", "http://example.com", "GENERIC", List.of("*"), null, true), false);
+
+        assertThat(created.code()).isEqualTo(ErrorCode.WEBHOOK_URL_INVALID);
+    }
+
+    @Test
+    void aTestShowsInTheDeliveries() {
+        var id = webhooks.create(request("a"), false).body().webhook().id();
+
+        assertThat(webhooks.test(id, new WebhookTestRequest("stream.started"))).isEqualTo(202);
+
+        assertThat(webhooks.deliveries(id)).singleElement().satisfies(delivery -> {
+            assertThat(delivery.test()).isTrue();
+            assertThat(delivery.status()).isEqualTo("SUCCEEDED");
+            assertThat(delivery.event()).isEqualTo("stream.started");
+        });
+    }
+
+    @Test
+    void updateDeleteAndRegenerate() {
+        var id = webhooks.create(request("a"), false).body().webhook().id();
+
+        assertThat(webhooks.update(id, new WebhookRequest("b", null, "DISCORD", List.of("stream.started"), null, false))
+                .body().name()).isEqualTo("b");
+        assertThat(webhooks.regenerateSecret(id).body().secret()).startsWith("whsec_");
+        assertThat(webhooks.delete(id)).isEqualTo(204);
+        assertThat(webhooks.delete(id)).isEqualTo(404);
+    }
+}
