@@ -32,6 +32,12 @@ class ErrorCodeTest {
     }
 
     @Test
+    void webhookUrlInvalidIsABadRequest() {
+        assertThat(ErrorCode.WEBHOOK_URL_INVALID.code()).isEqualTo("webhook_url_invalid");
+        assertThat(ErrorCode.WEBHOOK_URL_INVALID.status()).isEqualTo(400);
+    }
+
+    @Test
     void propertyIsCode() {
         assertThat(ErrorCode.PROPERTY).isEqualTo("code");
     }

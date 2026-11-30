@@ -1,0 +1,160 @@
+package fr.enimaloc.catapult.service.webhook;
+
+import fr.enimaloc.catapult.api.error.ApiProblem;
+import fr.enimaloc.catapult.common.error.ErrorCode;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import java.net.Inet4Address;
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.UnknownHostException;
+import java.util.Locale;
+
+/**
+ * Keeps members' webhooks from making Catapult call its own network: the URL is checked when saved (shape, https, no
+ * literal private address), and its host's addresses again before every delivery, since DNS can change in between.
+ * {@code catapult.webhooks.allow-http} (dev and mock only) also lets http and loopback through, for local receivers.
+ */
+@Component
+public class WebhookUrlGuard {
+
+    static final int MAX_LENGTH = 2048;
+
+    /** Resolves a host to all its addresses; null or an exception when it does not resolve. */
+    @FunctionalInterface
+    public interface Resolver {
+        InetAddress[] resolve(String host) throws UnknownHostException;
+    }
+
+    private final boolean allowHttp;
+    private final Resolver resolver;
+
+    @Autowired
+    public WebhookUrlGuard(@Value("${catapult.webhooks.allow-http:false}") boolean allowHttp) {
+        this(allowHttp, InetAddress::getAllByName);
+    }
+
+    WebhookUrlGuard(boolean allowHttp, Resolver resolver) {
+        this.allowHttp = allowHttp;
+        this.resolver = resolver;
+    }
+
+    /** {@code raw} as a URI, refused with {@link ErrorCode#WEBHOOK_URL_INVALID} when it may not be a webhook. */
+    public URI validate(String raw) {
+        if (raw == null || raw.isBlank() || raw.length() > MAX_LENGTH) {
+            throw invalid("The URL is empty or longer than " + MAX_LENGTH + " characters");
+        }
+        URI uri;
+        try {
+            uri = new URI(raw.strip());
+        } catch (URISyntaxException e) {
+            throw invalid("The URL is malformed");
+        }
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if (!scheme.equals("https") && !(allowHttp && scheme.equals("http"))) {
+            throw invalid("The URL must start with https://");
+        }
+        if (uri.getHost() == null || uri.getHost().isBlank()) {
+            throw invalid("The URL has no host");
+        }
+        if (uri.getRawUserInfo() != null) {
+            throw invalid("The URL may not hold a user name or password");
+        }
+        if (uri.getPort() == 0 || uri.getPort() > 65535) {
+            throw invalid("The URL's port is invalid");
+        }
+        InetAddress literal = literalAddress(uri.getHost());
+        if (literal != null && blocked(literal)) {
+            throw invalid("The URL points at a private address");
+        }
+        return uri;
+    }
+
+    /** Throws {@link BlockedAddressException} when one of {@code uri}'s host addresses may not be called. */
+    public void checkResolved(URI uri) {
+        InetAddress[] addresses;
+        try {
+            addresses = resolver.resolve(uri.getHost());
+        } catch (UnknownHostException e) {
+            addresses = null;
+        }
+        if (addresses == null || addresses.length == 0) {
+            throw new BlockedAddressException("unknown host");
+        }
+        for (InetAddress address : addresses) {
+            if (blocked(address)) {
+                throw new BlockedAddressException("blocked address");
+            }
+        }
+    }
+
+    private boolean blocked(InetAddress address) {
+        if (allowHttp && address.isLoopbackAddress()) {
+            return false;
+        }
+        return isBlocked(address);
+    }
+
+    /** Whether Catapult never calls {@code address}: anything but a public unicast address. */
+    static boolean isBlocked(InetAddress address) {
+        if (address.isLoopbackAddress() || address.isAnyLocalAddress() || address.isSiteLocalAddress()
+                || address.isLinkLocalAddress() || address.isMulticastAddress()) {
+            return true;
+        }
+        byte[] b = address.getAddress();
+        if (address instanceof Inet6Address) {
+            if (isIpv4Mapped(b)) {
+                return isBlockedIpv4(new byte[]{b[12], b[13], b[14], b[15]});
+            }
+            return (b[0] & 0xFE) == 0xFC; // fc00::/7, unique local
+        }
+        return address instanceof Inet4Address && isBlockedIpv4(b);
+    }
+
+    private static boolean isIpv4Mapped(byte[] b) {
+        for (int i = 0; i < 10; i++) {
+            if (b[i] != 0) {
+                return false;
+            }
+        }
+        return (b[10] & 0xFF) == 0xFF && (b[11] & 0xFF) == 0xFF;
+    }
+
+    private static boolean isBlockedIpv4(byte[] b) {
+        int first = b[0] & 0xFF;
+        int second = b[1] & 0xFF;
+        return first == 0                                       // 0.0.0.0/8
+                || first == 10                                  // 10.0.0.0/8
+                || first == 127                                 // loopback
+                || (first == 100 && second >= 64 && second <= 127) // 100.64.0.0/10, CGNAT
+                || (first == 169 && second == 254)              // link local, cloud metadata
+                || (first == 172 && second >= 16 && second <= 31) // 172.16.0.0/12
+                || (first == 192 && second == 168)              // 192.168.0.0/16
+                || (first == 192 && second == 0 && (b[2] & 0xFF) == 0) // 192.0.0.0/24
+                || (first == 198 && (second == 18 || second == 19)) // 198.18.0.0/15, benchmarking
+                || first >= 224;                                // multicast, 240.0.0.0/4, broadcast
+    }
+
+    /** {@code host} as an address when it is an IP literal, null for a name (never resolved here). */
+    private static InetAddress literalAddress(String host) {
+        String bare = host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
+        boolean ipv4 = bare.matches("\\d{1,3}(\\.\\d{1,3}){3}");
+        boolean ipv6 = bare.contains(":");
+        if (!ipv4 && !ipv6) {
+            return null;
+        }
+        try {
+            return InetAddress.getByName(bare);
+        } catch (UnknownHostException e) {
+            return null;
+        }
+    }
+
+    private static ApiProblem invalid(String detail) {
+        return new ApiProblem(ErrorCode.WEBHOOK_URL_INVALID, detail);
+    }
+}
