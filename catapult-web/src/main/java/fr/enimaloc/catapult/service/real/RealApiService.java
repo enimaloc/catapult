@@ -2169,6 +2169,55 @@ public class RealApiService implements ApiService {
     }
 
     @Override
+    public fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto webhooks(String username) {
+        return readChannel(username, id -> client.getResult("/api/internal/users/{userId}/webhooks",
+                fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto.class, id));
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookCreatedDto> createWebhook(String username, fr.enimaloc.catapult.common.dto.webhook.WebhookRequest request) {
+        // The answer carries the secret, shown once: ApiClient never logs a body, and nothing here keeps it.
+        return save(onChannel(username, id -> client.call(HttpMethod.POST, "/api/internal/users/{userId}/webhooks",
+                request, JsonNode.class, id), status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.webhook.WebhookCreatedDto.class);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookDto> updateWebhook(String username, UUID id, fr.enimaloc.catapult.common.dto.webhook.WebhookRequest request) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.PUT,
+                "/api/internal/users/{userId}/webhooks/{webhookId}", request, JsonNode.class, userId, id),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.webhook.WebhookDto.class);
+    }
+
+    @Override
+    public int deleteWebhook(String username, UUID id) {
+        return onChannel(username, userId -> client.delete("/api/internal/users/{userId}/webhooks/{webhookId}",
+                userId, id), status -> status);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookSecretDto> regenerateWebhookSecret(String username, UUID id) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.POST,
+                "/api/internal/users/{userId}/webhooks/{webhookId}/secret", null, JsonNode.class, userId, id),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.webhook.WebhookSecretDto.class);
+    }
+
+    @Override
+    public int testWebhook(String username, UUID id, fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest request) {
+        ApiClient.Result<Void> result = onChannel(username, userId -> client.call(HttpMethod.POST,
+                "/api/internal/users/{userId}/webhooks/{webhookId}/test", request, Void.class, userId, id),
+                status -> new ApiClient.Result<>(status, null));
+        return result.status();
+    }
+
+    @Override
+    public List<fr.enimaloc.catapult.common.dto.webhook.WebhookDeliveryDto> webhookDeliveries(String username, UUID id) {
+        fr.enimaloc.catapult.common.dto.webhook.WebhookDeliveryDto[] deliveries = readChannel(username, userId -> client.getResult(
+                "/api/internal/users/{userId}/webhooks/{webhookId}/deliveries", fr.enimaloc.catapult.common.dto.webhook.WebhookDeliveryDto[].class,
+                userId, id));
+        return deliveries == null ? null : List.of(deliveries);
+    }
+
+    @Override
     public ApiTokenStatusDto apiTokenStatus() {
         UUID me = me();
         if (me == null) return null;

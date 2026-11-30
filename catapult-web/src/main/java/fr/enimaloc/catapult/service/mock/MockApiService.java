@@ -2682,6 +2682,50 @@ public class MockApiService implements ApiService {
     }
 
     @Override
+    public fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto webhooks(String username) {
+        log.trace("webhooks({})", username);
+        MockData data = currentData();
+        return data.webhooks().state(data.isPremium(), true);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookCreatedDto> createWebhook(String username, fr.enimaloc.catapult.common.dto.webhook.WebhookRequest request) {
+        log.trace("createWebhook({})", username);
+        MockData data = currentData();
+        return data.webhooks().create(request, data.isPremium());
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookDto> updateWebhook(String username, UUID id, fr.enimaloc.catapult.common.dto.webhook.WebhookRequest request) {
+        log.trace("updateWebhook({}, {})", username, id);
+        return currentData().webhooks().update(id, request);
+    }
+
+    @Override
+    public int deleteWebhook(String username, UUID id) {
+        log.trace("deleteWebhook({}, {})", username, id);
+        return currentData().webhooks().delete(id);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookSecretDto> regenerateWebhookSecret(String username, UUID id) {
+        log.trace("regenerateWebhookSecret({}, {})", username, id);
+        return currentData().webhooks().regenerateSecret(id);
+    }
+
+    @Override
+    public int testWebhook(String username, UUID id, fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest request) {
+        log.trace("testWebhook({}, {})", username, id);
+        return currentData().webhooks().test(id, request);
+    }
+
+    @Override
+    public List<fr.enimaloc.catapult.common.dto.webhook.WebhookDeliveryDto> webhookDeliveries(String username, UUID id) {
+        log.trace("webhookDeliveries({}, {})", username, id);
+        return currentData().webhooks().deliveries(id);
+    }
+
+    @Override
     public ApiTokenStatusDto apiTokenStatus() {
         MockData current = currentData();
         return current == null ? null : current.customBindings().tokenStatus();
