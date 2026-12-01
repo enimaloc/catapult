@@ -4,6 +4,66 @@ Toutes les versions publiées de Catapult, la plus récente en premier.
 
 Ce fichier est régénéré par le bot à chaque release à partir des notes des [GitHub Releases](https://github.com/enimaloc/catapult/releases) : pour corriger une entrée, modifie les notes de la release (ou le changelog de la PR de release avant sa publication), pas ce fichier.
 
+## [v1.10.0](https://github.com/enimaloc/catapult/releases/tag/v1.10.0) - 2026-12-01
+
+### Features
+- **title:** render the guest stars variable and condition (723c6f2)
+- **guest-star:** keep the live guests of each channel (f5e276a)
+- **title:** read the guest stars behind the stream.title.guest_stars experiment (a3d0483)
+- **guest-star:** add the dedicated twitch consent for guest star (313aaa6)
+- **title:** expose the guest star consent state to the settings (57c9e1f)
+- **guest-star:** follow guest star sessions over eventsub (50cce5a)
+- **title:** update the title live when the guest stars change (ce14daa)
+- **web:** offer the guest star consent in the title settings (8719a34)
+- **mock:** cover guest stars in the title (fddc33c)
+- **title:** leave the variables out of the 140 character limit (73a479b)
+- **web:** count a title's own text against the 140 character limit (411d387)
+- **mock:** pick the guest stars on air from a list (f6b280b)
+- **simulation:** put guest stars on air from the control panel (ecac16d)
+- **title:** mention the guest stars with {{@GUEST_STARS}} (cca8dc8)
+- **auth:** ask every streamer for the guest star scope at login (17eb82b)
+- **title:** merge guest star guests in the stream title into dev (b9d89e5)
+- **bindings:** tell a game variant's binding its parent game (bf63832)
+- **web:** show a game variant's binding under its parent game (7e965ab)
+- **mock:** add a WoW: Forever variant binding (47631cf)
+- **bindings:** merge game variant sub-bindings into dev (eeabb4a)
+- **xbox:** cache Titlehub title details for a day (f70ba50)
+- **xbox:** merge Titlehub title detail cache into dev (eeb9e79)
+- **xbox:** add the realtime presence experiment and its gate (911e388)
+- **xbox:** track each member's realtime presence state (f13b158)
+- **xbox:** open a realtime activity socket per member (5a23998)
+- **xbox:** keep realtime sockets open for enrolled members (ca87353)
+- **xbox:** serve the presence from the realtime cache between changes (7b5de80)
+- **xbox:** show realtime presence frames in the member debug log (5da085d)
+- **xbox:** read a realtime presence again after ten minutes (734a988)
+- **xbox:** enroll Xbox members in the realtime experiment from the reconcile (46dd858)
+- **xbox:** merge realtime Xbox presence into dev (6db407f)
+- **twitch:** log whether Catapult or an external source changed a category (0c21216)
+- **detection:** watch for oscillating detections and record them (560eec5)
+- **detection:** hold category changes while a detection oscillates (9978b83)
+- **debug:** keep credentials in automatic oscillation recordings (04cf05d)
+- **grafana:** add a detection and resilience row (cc007fd)
+- merge the grafana detection and resilience row into dev (e80a4b9)
+
+### Fixes
+- **guest-star:** read the scopes twitch sends as an array (97697e8)
+- **title:** send one title at a time per channel (e8ff80e)
+- **title:** drop the guests once the consent or subscription is gone (16bf217)
+- **security:** treat a guest star failure without code as failed (f9b4efa)
+- **web:** highlight the guest stars variable and condition in titles (3026ab5)
+- **mock:** offer guest stars to the quick login accounts (1d267af)
+- **guest-star:** inject the guest star handler through the constructor (d60c324)
+- **web:** keep a variant's parent in the mock and word its ghost truthfully (3c112c2)
+- **xbox:** keep realtime sockets alive through a scheduler stall (444520e)
+- **xbox:** let debug mode watch the realtime presence without bypassing it (2f74f79)
+- **xbox:** write the realtime presence experiment labels in English (ba90460)
+- **detection:** end a missing game only after a five-minute grace (4484001)
+- **detection:** let the game-end grace run during an oscillation hold (8d619c0)
+- **detection:** merge flapping presence grace and oscillation watch into dev (76bdf5a)
+
+### Other
+- **mock:** drop the guest star list from the web mock admin (c0628d5)
+
 ## [v1.9.0](https://github.com/enimaloc/catapult/releases/tag/v1.9.0) - 2026-11-23
 
 ### Features

@@ -1665,8 +1665,16 @@ public class MockApiService implements ApiService {
         UUID account = currentUserId();
         if (account == null) return 401;
         // a no-op for an account the listing doesn't know yet, as catapult-api's for one out of dry run
-        int status = members.dryRunAction(account, store -> store.disable(account));
-        return status == 404 ? members.dryRun().disable(account) : status;
+        int status = members.dryRunAction(account, store -> store.disableByMember(account));
+        return status == 404 ? members.dryRun().disableByMember(account) : status;
+    }
+
+    @Override
+    public int enableMyDryRun() {
+        UUID account = currentUserId();
+        if (account == null) return 401;
+        int status = members.dryRunAction(account, store -> store.reenable(account));
+        return status == 404 ? members.dryRun().reenable(account) : status;
     }
 
     @Override

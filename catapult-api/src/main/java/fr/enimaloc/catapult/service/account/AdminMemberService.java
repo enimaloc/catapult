@@ -78,8 +78,10 @@ public class AdminMemberService {
         List<UUID> ids = found.getContent().stream().map(UserAccount::getId).toList();
         Map<UUID, MemberDebugStateDto> debug = memberDebugService.stateDtos(ids);
         Set<UUID> dryRun = dryRunService.activeAmong(ids);
+        Set<UUID> reenableable = dryRunService.reenableableAmong(ids);
         return new AdminMembersPage(found.getContent().stream()
-                .map(u -> toDto(u, debug.get(u.getId()), dryRun.contains(u.getId()))).toList(),
+                .map(u -> toDto(u, debug.get(u.getId()), dryRun.contains(u.getId()),
+                    reenableable.contains(u.getId()))).toList(),
                 liveStatus, isMockProfile, found.getNumber(), found.getTotalPages(), found.getTotalElements());
     }
 
@@ -94,14 +96,17 @@ public class AdminMemberService {
         List<UUID> ids = found.stream().map(UserAccount::getId).toList();
         Map<UUID, MemberDebugStateDto> debug = memberDebugService.stateDtos(ids);
         Set<UUID> dryRun = dryRunService.activeAmong(ids);
-        return found.stream().map(u -> toDto(u, debug.get(u.getId()), dryRun.contains(u.getId()))).toList();
+        Set<UUID> reenableable = dryRunService.reenableableAmong(ids);
+        return found.stream().map(u -> toDto(u, debug.get(u.getId()), dryRun.contains(u.getId()),
+            reenableable.contains(u.getId()))).toList();
     }
 
-    private AdminMemberDto toDto(UserAccount user, MemberDebugStateDto debug, boolean dryRun) {
+    private AdminMemberDto toDto(UserAccount user, MemberDebugStateDto debug, boolean dryRun,
+                                 boolean dryRunReenableable) {
         return new AdminMemberDto(user.getId(), user.getTwitchId(), user.getTwitchUsername(), user.getProfileImageUrl(),
                 user.getSteamId(), user.isSystemAccount(), user.isBotEnabled(),
                 user.getStatus() == null ? null : user.getStatus().name(), user.getCreatedAt(), debug,
-                premiumService.isPremium(user), user.getPremiumUntil(), dryRun);
+                premiumService.isPremium(user), user.getPremiumUntil(), dryRun, dryRunReenableable);
     }
 
     public void toggleBot(UUID id) {

@@ -198,7 +198,7 @@
 <script th:src="@{/js/visibility.js}"></script>
 <script th:src="@{/js/lazy.js}"></script>
 <script th:src="@{/js/channel-page.js}"></script>
-<script th:if="${dryRun}" th:src="@{/js/dry-run.js}"></script>
+<script th:if="${dryRun or dryRunReenable}" th:src="@{/js/dry-run.js}"></script>
 <script th:src="@{/js/channel-events.js}"></script>
 <script th:src="@{/js/channel-status.js}"></script>
 <script th:src="@{/js/game-search.js}"></script>

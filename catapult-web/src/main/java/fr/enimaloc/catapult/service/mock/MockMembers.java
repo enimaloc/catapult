@@ -126,7 +126,8 @@ public class MockMembers {
 
     public synchronized void unlinkTwitch(UUID id) {
         update(id, m -> new AdminMemberDto(m.id(), null, null, null, m.steamId(), m.systemAccount(),
-                false, "INACTIVE", m.createdAt(), m.debug(), m.premium(), m.premiumUntil(), m.dryRun()));
+                false, "INACTIVE", m.createdAt(), m.debug(), m.premium(), m.premiumUntil(),
+                m.dryRun(), m.dryRunReenableable()));
         live.remove(id);
     }
 
@@ -146,7 +147,7 @@ public class MockMembers {
         int status = action.applyAsInt(debug);
         update(id, m -> new AdminMemberDto(m.id(), m.twitchId(), m.twitchUsername(), m.profileImageUrl(), m.steamId(),
                 m.systemAccount(), m.botEnabled(), m.status(), m.createdAt(), debug.state(id), m.premium(), m.premiumUntil(),
-                m.dryRun()));
+                m.dryRun(), m.dryRunReenableable()));
         return status;
     }
 
@@ -164,13 +165,14 @@ public class MockMembers {
         int status = action.applyAsInt(dryRun);
         update(id, m -> new AdminMemberDto(m.id(), m.twitchId(), m.twitchUsername(), m.profileImageUrl(), m.steamId(),
                 m.systemAccount(), m.botEnabled(), m.status(), m.createdAt(), m.debug(), m.premium(), m.premiumUntil(),
-                dryRun.active(id)));
+                dryRun.active(id), dryRun.reenableable(id)));
         return status;
     }
 
     public synchronized void setPremium(UUID id, boolean premium, java.time.LocalDate until) {
         update(id, m -> new AdminMemberDto(m.id(), m.twitchId(), m.twitchUsername(), m.profileImageUrl(), m.steamId(),
-                m.systemAccount(), m.botEnabled(), m.status(), m.createdAt(), m.debug(), premium, until, m.dryRun()));
+                m.systemAccount(), m.botEnabled(), m.status(), m.createdAt(), m.debug(), premium, until,
+                m.dryRun(), m.dryRunReenableable()));
     }
 
     public synchronized void delete(UUID id) {
@@ -184,6 +186,7 @@ public class MockMembers {
 
     private static AdminMemberDto with(AdminMemberDto m, String steamId, boolean systemAccount, boolean botEnabled) {
         return new AdminMemberDto(m.id(), m.twitchId(), m.twitchUsername(), m.profileImageUrl(), steamId,
-                systemAccount, botEnabled, m.status(), m.createdAt(), m.debug(), m.premium(), m.premiumUntil(), m.dryRun());
+                systemAccount, botEnabled, m.status(), m.createdAt(), m.debug(), m.premium(), m.premiumUntil(),
+                m.dryRun(), m.dryRunReenableable());
     }
 }
