@@ -4,6 +4,16 @@ Toutes les versions publiées de Catapult, la plus récente en premier.
 
 Ce fichier est régénéré par le bot à chaque release à partir des notes des [GitHub Releases](https://github.com/enimaloc/catapult/releases) : pour corriger une entrée, modifie les notes de la release (ou le changelog de la PR de release avant sa publication), pas ce fichier.
 
+## [v1.11.0](https://github.com/enimaloc/catapult/releases/tag/v1.11.0) - 2026-12-01
+
+### Features
+- **dry-run:** let a member turn back on the dry run they switched off (25f5c21)
+- **web:** offer to turn the dry run back on from a discreet banner (7f57658)
+- **dry-run:** merge the member's own way back into dry run into dev (686e9fa)
+
+### Fixes
+- **dry-run:** refuse a member's turn back on with a 409, not a 403 (81ebc02)
+
 ## [v1.10.0](https://github.com/enimaloc/catapult/releases/tag/v1.10.0) - 2026-12-01
 
 ### Features
