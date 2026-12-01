@@ -912,6 +912,13 @@ public class RealApiService implements ApiService {
     }
 
     @Override
+    public int enableMyDryRun() {
+        UUID me = me();
+        if (me == null) return HttpStatus.UNAUTHORIZED.value();
+        return client.postVoid("/api/internal/users/{userId}/dry-run/enable", null, me);
+    }
+
+    @Override
     public int adminToggleMemberBot(UUID memberId) {
         return client.postVoid("/api/internal/admin/members/{id}/bot/toggle", null, memberId);
     }

@@ -103,6 +103,7 @@ GET,/api/internal/users/{userId}/debug,userId=self,,401,401,PASS,PASS,PASS,PASS,
 POST,/api/internal/users/{userId}/debug/client-exchanges,userId=self,,401,401,PASS,PASS,PASS,PASS,401
 GET,/api/internal/users/{userId}/dry-run,userId=self,,401,401,PASS,PASS,PASS,PASS,401
 POST,/api/internal/users/{userId}/dry-run/disable,userId=self,,401,401,PASS,PASS,PASS,PASS,401
+POST,/api/internal/users/{userId}/dry-run/enable,userId=self,,401,401,PASS,PASS,PASS,PASS,401
 GET,/api/internal/users/{userId}/premium,userId=self,,401,401,GATED,GATED,GATED,GATED,401
 GET,/api/internal/users/{userId}/notification-channels,userId=self,,401,401,PASS,PASS,PASS,PASS,401
 PUT,/api/internal/users/{userId}/notification-channels,userId=self,,401,401,PASS,PASS,PASS,PASS,401
@@ -157,6 +158,7 @@ GET,/api/internal/users/{userId}/debug,unmapped,,401,401,403,403,PASS,403,401
 POST,/api/internal/users/{userId}/debug/client-exchanges,unmapped,,401,401,403,403,PASS,403,401
 GET,/api/internal/users/{userId}/dry-run,unmapped,,401,401,403,403,PASS,403,401
 POST,/api/internal/users/{userId}/dry-run/disable,unmapped,,401,401,403,403,PASS,403,401
+POST,/api/internal/users/{userId}/dry-run/enable,unmapped,,401,401,403,403,PASS,403,401
 GET,/api/internal/users/{userId}/premium,unmapped,,401,401,403,403,GATED,403,401
 GET,/api/internal/users/{userId}/chat-commands/enabled,unmapped,,401,401,403,403,PASS,403,401
 POST,/api/internal/users/{userId}/chat-commands,unmapped,"{""name"":""!matrix"",""template"":""matrix"",""permission"":""VIEWERS"",""enabled"":false}",401,401,403,403,GATED,403,401

@@ -13,7 +13,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
-/** Whether the caller's own account is in dry run, and their way out of it; only an admin can put them back in. */
+/**
+ * Whether the caller's own account is in dry run, their way out of it, and their way back in after switching off the
+ * one an admin had put them in (only an admin can put them in a first time).
+ */
 @RestController
 @RequiredArgsConstructor
 public class ApiMeDryRunController {
@@ -25,7 +28,8 @@ public class ApiMeDryRunController {
     public DryRunStateDto state(@PathVariable UUID userId) {
         return dryRunService.state(userId)
                 .map(row -> new DryRunStateDto(true, row.getEnabledAt()))
-                .orElse(DryRunStateDto.OFF);
+                .orElseGet(() -> dryRunService.canReenable(userId) ? DryRunStateDto.reenableableOff()
+                    : DryRunStateDto.OFF);
     }
 
     /** No-op when not in dry run. */
@@ -33,6 +37,16 @@ public class ApiMeDryRunController {
     @PostMapping(ApiPaths.USER + "/dry-run/disable")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void disable(@PathVariable UUID userId) {
-        dryRunService.disable(userId, userId);
+        dryRunService.disableByMember(userId);
+    }
+
+    /**
+     * 409 when already on, or unless the caller switched off the dry run an admin had put them in (a state, not an
+     * access, refusal: the access matrix tells a 403 apart only as a refused caller).
+     */
+    @PreAuthorize("@authz.isSelf(#userId)")
+    @PostMapping(ApiPaths.USER + "/dry-run/enable")
+    public DryRunStateDto enable(@PathVariable UUID userId) {
+        return new DryRunStateDto(true, dryRunService.reenable(userId).getEnabledAt());
     }
 }

@@ -114,6 +114,16 @@ public class ModelFiller {
         model.addAttribute("impersonatedLogin", impersonated);
         model.addAttribute("debugCapture", impersonated == null && debugCapture());
         model.addAttribute("dryRun", dryRun());
+        model.addAttribute("dryRunReenable", dryRunReenable());
+    }
+
+    /**
+     * Whether the logged-in member, out of dry run, may switch it back on (the shell's discreet banner); never for a
+     * visitor, and false when it cannot be told.
+     */
+    private boolean dryRunReenable() {
+        DryRunMembers dryRun = dryRunMembers.getIfAvailable();
+        return ApiClient.hasSession() && dryRun != null && dryRun.isCurrentReenableable();
     }
 
     /** Whether the logged-in member is in dry run; never for a visitor, and false when it cannot be told. */
