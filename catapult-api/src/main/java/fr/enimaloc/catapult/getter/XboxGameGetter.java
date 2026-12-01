@@ -139,6 +139,10 @@ public class XboxGameGetter implements GameGetter {
                 presenceSource("rta-cache");
                 return clean.get();
             }
+            Optional<List<XboxActiveTitle>> expired = state.get().expiredPresence();
+            if (expired.isPresent()) {
+                return reread(user, session, state.get(), expired.get());
+            }
         }
         String source = state.isEmpty() ? "rest-no-rta"
             : fresh ? "rest-fresh"
@@ -148,6 +152,26 @@ public class XboxGameGetter implements GameGetter {
         Optional<List<XboxActiveTitle>> fetched = fetchActiveTitles(user, session);
         fetched.ifPresent(titles -> state.ifPresent(s -> s.storeIfUnchanged(generation, titles)));
         return fetched.orElse(List.of());
+    }
+
+    /**
+     * Reads again a presence trusted for too long. Another game replaces it; no game, or a failed read, keeps it:
+     * leaving a game always comes with an RTA event, so only that event may end it.
+     */
+    private List<XboxActiveTitle> reread(UserAccount user, XboxUserTokenService.XstsSession session,
+                                         XboxPresenceState state, List<XboxActiveTitle> cached) {
+        long generation = state.generation();
+        presenceSource("rest-expired");
+        Optional<List<XboxActiveTitle>> fetched = fetchActiveTitles(user, session);
+        if (fetched.isPresent() && !fetched.get().isEmpty()) {
+            state.storeIfUnchanged(generation, fetched.get());
+            return fetched.get();
+        }
+        if (fetched.isPresent()) {
+            state.confirmUnchanged(generation);
+        }
+        DetectionTrace.detail("keptPresence", fetched.isPresent() ? "no title over REST" : "REST read failed");
+        return cached;
     }
 
     private void presenceSource(String source) {

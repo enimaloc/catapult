@@ -511,6 +511,78 @@ class XboxGameGetterTest {
         verifyPresenceCalls(2);
     }
 
+    // --- Realtime presence older than ten minutes ---
+
+    private final java.time.Instant[] stateNow = {java.time.Instant.parse("2026-12-01T10:00:00Z")};
+
+    private XboxPresenceState expiredState() {
+        Clock clock = new Clock() {
+            @Override
+            public java.time.ZoneId getZone() {
+                return java.time.ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(java.time.ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public java.time.Instant instant() {
+                return stateNow[0];
+            }
+        };
+        XboxPresenceState state = new XboxPresenceState(clock);
+        state.markHealthy();
+        state.storeIfUnchanged(state.generation(), List.of(new XboxActiveTitle("1234", "Halo Infinite")));
+        when(realtime.stateFor(user.getId())).thenReturn(Optional.of(state));
+        titleCache.put("1234", new XboxTitleDetail("Game", Optional.of("9NP1P1WFS0LB")));
+        stateNow[0] = stateNow[0].plus(java.time.Duration.ofMinutes(10));
+        return state;
+    }
+
+    @Test
+    void expiredCacheTakesAnotherGameFromRest() {
+        expiredState();
+        doReturn(presence(Map.of("id", "5678", "name", "Forza Horizon 5", "state", "Active")),
+            titlehub("Game", "9NKX70BBCDRN")).when(responseSpec).body(Map.class);
+
+        Optional<DetectedGame> first = getter.getCurrentGame(user);
+        Optional<DetectedGame> second = getter.getCurrentGame(user);
+
+        verifyPresenceCalls(1);
+        assertThat(first).isPresent();
+        assertThat(first.get().getSourceId()).isEqualTo("9NKX70BBCDRN");
+        assertThat(second.get().getSourceId()).isEqualTo("9NKX70BBCDRN");
+        assertThat(source("rest-expired")).isEqualTo(1.0);
+    }
+
+    @Test
+    void expiredCacheKeepsTheGameWhenRestSeesNone() {
+        expiredState();
+        doReturn(Map.of("devices", List.of())).when(responseSpec).body(Map.class);
+
+        Optional<DetectedGame> first = getter.getCurrentGame(user);
+        Optional<DetectedGame> second = getter.getCurrentGame(user);
+
+        verifyPresenceCalls(1);
+        assertThat(first).isPresent();
+        assertThat(first.get().getSourceId()).isEqualTo("9NP1P1WFS0LB");
+        assertThat(second).isPresent();
+    }
+
+    @Test
+    void expiredCacheKeepsTheGameWhenRestFails() {
+        XboxPresenceState state = expiredState();
+        doThrow(new RestClientException("boom")).when(responseSpec).body(Map.class);
+
+        Optional<DetectedGame> result = getter.getCurrentGame(user);
+
+        assertThat(result).isPresent();
+        assertThat(result.get().getSourceId()).isEqualTo("9NP1P1WFS0LB");
+        assertThat(state.expiredPresence()).isPresent();
+    }
+
     // --- Detection trace ---
 
     @Test
