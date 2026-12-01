@@ -163,7 +163,7 @@ public class XboxRealtimePresence {
         return !SimulationGate.isFictitious(user)
             && !SimulationGate.blocks(simulationGate, user.getId(), SimulatedCalls.XBOX_PRESENCE)
             && tokens.findByUserAndProvider(user, OAuthToken.Provider.XBOX).isPresent()
-            && gate.isEnabledReadOnly(user);
+            && gate.evaluate(user);
     }
 
     private void keepOpen(UserAccount user, Member member, Instant now) {

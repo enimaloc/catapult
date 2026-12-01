@@ -81,7 +81,7 @@ class XboxRealtimePresenceTest {
         user.setTwitchId(twitchId);
         eligible.put(user.getId(), user);
         when(tokens.findByUserAndProvider(user, OAuthToken.Provider.XBOX)).thenReturn(Optional.of(new OAuthToken()));
-        when(gate.isEnabledReadOnly(user)).thenReturn(true);
+        when(gate.evaluate(user)).thenReturn(true);
         when(tokenService.getToken(user)).thenReturn(Optional.of(new XboxUserTokenService.XstsSession("t", "h", "1")));
         return user;
     }
@@ -112,7 +112,7 @@ class XboxRealtimePresenceTest {
     @Test
     void skipsMembersOutsideTheGate() {
         UserAccount a = member("1");
-        when(gate.isEnabledReadOnly(a)).thenReturn(false);
+        when(gate.evaluate(a)).thenReturn(false);
 
         manager.reconcile();
 
@@ -148,7 +148,7 @@ class XboxRealtimePresenceTest {
 
         switch (how) {
             case "bot-off" -> eligible.remove(a.getId());
-            case "gate-closed" -> when(gate.isEnabledReadOnly(a)).thenReturn(false);
+            case "gate-closed" -> when(gate.evaluate(a)).thenReturn(false);
             default -> when(tokens.findByUserAndProvider(a, OAuthToken.Provider.XBOX)).thenReturn(Optional.empty());
         }
         manager.reconcile();

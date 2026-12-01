@@ -7,7 +7,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Whether a member's Xbox presence goes through the realtime socket: Xbox turned on AND experiment
- * {@value #EXPERIMENT_KEY} rolled out for them. Only read from background paths, so it never assigns.
+ * {@value #EXPERIMENT_KEY} rolled out for them.
  */
 @Service
 public class XboxRealtimeGate {
@@ -23,8 +23,11 @@ public class XboxRealtimeGate {
         this.xboxEnabled = xboxEnabled;
     }
 
-    /** Read-only: an unassigned member stays out until a page visit or an admin override assigns them. */
-    public boolean isEnabledReadOnly(UserAccount user) {
-        return xboxEnabled && experimentService.isRolledOut(user, EXPERIMENT_KEY);
+    /**
+     * Whether the member is in the experiment's enabled variant, assigning them by its rules when they are not yet:
+     * no page asks for this experiment, so the reconcile is where members get enrolled.
+     */
+    public boolean evaluate(UserAccount user) {
+        return xboxEnabled && experimentService.evaluateGate(user, EXPERIMENT_KEY);
     }
 }

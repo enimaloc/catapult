@@ -8,9 +8,7 @@ import fr.enimaloc.catapult.service.experiment.ExperimentService;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -35,31 +33,16 @@ class XboxRealtimeGateTest {
     }
 
     @Test
-    void disabledWhenXboxOff() {
-        XboxRealtimeGate gate = new XboxRealtimeGate(experiments, false);
+    void evaluateAssignsThroughTheExperiment() {
+        when(experiments.evaluateGate(user, "xbox.realtime-presence")).thenReturn(true);
 
-        assertThat(gate.isEnabledReadOnly(user)).isFalse();
+        assertThat(new XboxRealtimeGate(experiments, true).evaluate(user)).isTrue();
+        verify(experiments).evaluateGate(user, "xbox.realtime-presence");
+    }
+
+    @Test
+    void evaluateIsFalseWithoutXbox() {
+        assertThat(new XboxRealtimeGate(experiments, false).evaluate(user)).isFalse();
         verifyNoInteractions(experiments);
-    }
-
-    @Test
-    void enabledWhenRolledOut() {
-        when(experiments.isRolledOut(user, "xbox.realtime-presence")).thenReturn(true);
-
-        assertThat(new XboxRealtimeGate(experiments, true).isEnabledReadOnly(user)).isTrue();
-    }
-
-    @Test
-    void disabledWhenNotRolledOut() {
-        when(experiments.isRolledOut(user, "xbox.realtime-presence")).thenReturn(false);
-
-        assertThat(new XboxRealtimeGate(experiments, true).isEnabledReadOnly(user)).isFalse();
-    }
-
-    @Test
-    void neverAssigns() {
-        new XboxRealtimeGate(experiments, true).isEnabledReadOnly(user);
-
-        verify(experiments, never()).evaluateGate(any(), any());
     }
 }
