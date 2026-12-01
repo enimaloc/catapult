@@ -33,6 +33,23 @@ public class XboxRtaConnection {
 
     public enum CloseCause { REMOTE_CLOSE, ERROR, IDLE, ACK_ERROR, ACK_TIMEOUT }
 
+    /** Sees each text frame sent and received (never the {@code Authorization} header), for the debug log. */
+    public interface FrameTap {
+        FrameTap NONE = new FrameTap() {
+            @Override
+            public void sent(String text) {
+            }
+
+            @Override
+            public void received(String text) {
+            }
+        };
+
+        void sent(String text);
+
+        void received(String text);
+    }
+
     /** Opens a socket on {@code uri} with the {@code Authorization} header. */
     @FunctionalInterface
     public interface Opener {
@@ -51,6 +68,7 @@ public class XboxRtaConnection {
     private final ScheduledExecutorService scheduler;
     private final Duration pingInterval;
     private final Consumer<CloseCause> onClosed;
+    private final FrameTap tap;
 
     private final AtomicBoolean started = new AtomicBoolean();
     private final AtomicBoolean closed = new AtomicBoolean();
@@ -61,6 +79,12 @@ public class XboxRtaConnection {
 
     public XboxRtaConnection(XboxPresenceState state, Opener opener, ScheduledExecutorService scheduler,
                              Duration pingInterval, Consumer<CloseCause> onClosed) {
+        this(state, opener, scheduler, pingInterval, onClosed, FrameTap.NONE);
+    }
+
+    public XboxRtaConnection(XboxPresenceState state, Opener opener, ScheduledExecutorService scheduler,
+                             Duration pingInterval, Consumer<CloseCause> onClosed, FrameTap tap) {
+        this.tap = tap;
         this.state = state;
         this.opener = opener;
         this.scheduler = scheduler;
@@ -91,7 +115,9 @@ public class XboxRtaConnection {
                 ws.abort();
                 return;
             }
-            ws.sendText(RtaFrames.subscribe(SUBSCRIPTION_SEQUENCE, RtaFrames.presenceResource(session.xuid())), true)
+            String subscription = RtaFrames.subscribe(SUBSCRIPTION_SEQUENCE, RtaFrames.presenceResource(session.xuid()));
+            tapSafely(() -> tap.sent(subscription));
+            ws.sendText(subscription, true)
                 .whenComplete((sent, sendError) -> {
                     if (sendError != null) {
                         end(CloseCause.ERROR);
@@ -151,6 +177,15 @@ public class XboxRtaConnection {
         }
     }
 
+    /** The debug log never holds up nor breaks the socket. */
+    private static void tapSafely(Runnable call) {
+        try {
+            call.run();
+        } catch (RuntimeException e) {
+            log.debug("RTA frame tap failed: {}", e.toString());
+        }
+    }
+
     /** The socket ended by itself: reported once, unless {@link #close()} came first. */
     private void end(CloseCause cause) {
         if (closed.compareAndSet(false, true)) {
@@ -188,6 +223,7 @@ public class XboxRtaConnection {
                 String text = buffer.toString();
                 buffer.setLength(0);
                 if (!closed.get()) {
+                    tapSafely(() -> tap.received(text));
                     handle(text);
                 }
             }

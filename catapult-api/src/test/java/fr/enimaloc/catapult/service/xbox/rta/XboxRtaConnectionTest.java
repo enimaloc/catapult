@@ -214,4 +214,34 @@ class XboxRtaConnectionTest {
         assertThat(state.healthy()).isTrue();
         verify(socket, never()).abort();
     }
+
+    @Test
+    void framesGoThroughTheTap() {
+        List<String> sent = new ArrayList<>();
+        List<String> received = new ArrayList<>();
+        XboxRtaConnection.FrameTap tap = new XboxRtaConnection.FrameTap() {
+            @Override
+            public void sent(String text) {
+                sent.add(text);
+            }
+
+            @Override
+            public void received(String text) {
+                received.add(text);
+            }
+        };
+        XboxRtaConnection tapped = new XboxRtaConnection(state, (uri, auth, l) -> {
+            listener = l;
+            return CompletableFuture.completedFuture(socket);
+        }, scheduler, Duration.ofSeconds(60), closes::add, tap);
+
+        tapped.start(SESSION);
+        listener.onOpen(socket);
+        receive("[1,1,0,0,{}]");
+        receive("[3,0,\"Scarlett:true\"]");
+
+        assertThat(sent).containsExactly(RtaFrames.subscribe(1, RtaFrames.presenceResource("123")));
+        assertThat(received).containsExactly("[1,1,0,0,{}]", "[3,0,\"Scarlett:true\"]");
+        assertThat(String.join("", sent)).doesNotContain("tok");
+    }
 }

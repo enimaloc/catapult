@@ -2,8 +2,12 @@ package fr.enimaloc.catapult.service.xbox.rta;
 
 import fr.enimaloc.catapult.domain.account.OAuthToken;
 import fr.enimaloc.catapult.domain.account.UserAccount;
+import fr.enimaloc.catapult.domain.debug.DebugExchange.Direction;
 import fr.enimaloc.catapult.repository.account.OAuthTokenRepository;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
+import fr.enimaloc.catapult.service.debug.DebugExchangeRecorder;
+import fr.enimaloc.catapult.service.debug.DebugMemberRegistry;
+import fr.enimaloc.catapult.service.debug.RawExchange;
 import fr.enimaloc.catapult.service.xbox.XboxUserTokenService;
 import fr.enimaloc.catapult.simulation.SimulatedCalls;
 import fr.enimaloc.catapult.simulation.SimulationGate;
@@ -21,6 +25,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -31,7 +36,6 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -57,6 +61,8 @@ public class XboxRealtimePresence {
     private final SiteRole siteRole;
     private final ObjectProvider<SimulationGate> simulationGate;
     private final MeterRegistry meterRegistry;
+    private final DebugMemberRegistry debugMembers;
+    private final DebugExchangeRecorder debugRecorder;
     private final Clock clock;
 
     private final Map<UUID, Member> members = new ConcurrentHashMap<>();
@@ -68,20 +74,29 @@ public class XboxRealtimePresence {
     private final HttpClient httpClient = HttpClient.newHttpClient();
 
     /** Builds a member's socket; tests swap in mocks. */
-    BiFunction<XboxPresenceState, Consumer<XboxRtaConnection.CloseCause>, XboxRtaConnection> connectionFactory =
-        (state, onClosed) -> new XboxRtaConnection(state, XboxRtaConnection.Opener.http(httpClient), pings,
-            PING_INTERVAL, onClosed);
+    interface ConnectionFactory {
+        XboxRtaConnection create(XboxPresenceState state, Consumer<XboxRtaConnection.CloseCause> onClosed,
+                                 XboxRtaConnection.FrameTap tap);
+    }
+
+    ConnectionFactory connectionFactory = (state, onClosed, tap) -> new XboxRtaConnection(state,
+        XboxRtaConnection.Opener.http(httpClient), pings, PING_INTERVAL, onClosed, tap);
 
     @Autowired
     public XboxRealtimePresence(UserAccountRepository users, OAuthTokenRepository tokens,
                                 XboxUserTokenService tokenService, XboxRealtimeGate gate, SiteRole siteRole,
-                                ObjectProvider<SimulationGate> simulationGate, MeterRegistry meterRegistry) {
-        this(users, tokens, tokenService, gate, siteRole, simulationGate, meterRegistry, Clock.systemUTC());
+                                ObjectProvider<SimulationGate> simulationGate, MeterRegistry meterRegistry,
+                                DebugMemberRegistry debugMembers, DebugExchangeRecorder debugRecorder) {
+        this(users, tokens, tokenService, gate, siteRole, simulationGate, meterRegistry, debugMembers, debugRecorder,
+            Clock.systemUTC());
     }
 
     XboxRealtimePresence(UserAccountRepository users, OAuthTokenRepository tokens,
                          XboxUserTokenService tokenService, XboxRealtimeGate gate, SiteRole siteRole,
-                         ObjectProvider<SimulationGate> simulationGate, MeterRegistry meterRegistry, Clock clock) {
+                         ObjectProvider<SimulationGate> simulationGate, MeterRegistry meterRegistry,
+                         DebugMemberRegistry debugMembers, DebugExchangeRecorder debugRecorder, Clock clock) {
+        this.debugMembers = debugMembers;
+        this.debugRecorder = debugRecorder;
         this.users = users;
         this.tokens = tokens;
         this.tokenService = tokenService;
@@ -171,7 +186,8 @@ public class XboxRealtimePresence {
             return;
         }
         XboxRtaConnection[] self = new XboxRtaConnection[1];
-        XboxRtaConnection connection = connectionFactory.apply(member.state, cause -> onClosed(member, self[0], cause));
+        XboxRtaConnection connection = connectionFactory.create(member.state,
+            cause -> onClosed(member, self[0], cause), debugTap(user.getId()));
         self[0] = connection;
         member.connection = connection;
         member.retryAt = null;
@@ -188,6 +204,32 @@ public class XboxRealtimePresence {
                 member.scheduleRetry(clock.instant());
             }
         }
+    }
+
+    /** Records the member's frames in their debug log while they are in debug mode. */
+    private XboxRtaConnection.FrameTap debugTap(UUID userId) {
+        return new XboxRtaConnection.FrameTap() {
+            @Override
+            public void sent(String text) {
+                record(Direction.OUT, "rta.subscribe", text);
+            }
+
+            @Override
+            public void received(String text) {
+                record(Direction.IN, "rta.frame", text);
+            }
+
+            private void record(Direction direction, String operation, String text) {
+                if (debugMembers.modeOf(userId).isEmpty()) {
+                    return;
+                }
+                byte[] body = text.getBytes(StandardCharsets.UTF_8);
+                RawExchange raw = new RawExchange(clock.instant(), "WS", XboxRtaConnection.RTA_URI, null,
+                    direction == Direction.OUT ? body : null, null, null, direction == Direction.IN ? body : null,
+                    null, 0);
+                debugRecorder.record(userId, direction, raw, operation, false, "xbox");
+            }
+        };
     }
 
     private void countReconnect(String cause) {

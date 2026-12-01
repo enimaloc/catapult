@@ -4,6 +4,10 @@ import fr.enimaloc.catapult.domain.account.OAuthToken;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.repository.account.OAuthTokenRepository;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
+import fr.enimaloc.catapult.service.debug.DebugExchangeRecorder;
+import fr.enimaloc.catapult.service.debug.DebugMemberRegistry;
+import fr.enimaloc.catapult.domain.debug.DebugExchange.Direction;
+import fr.enimaloc.catapult.service.debug.RawExchange;
 import fr.enimaloc.catapult.simulation.SimulationGate;
 import fr.enimaloc.catapult.site.SiteRole;
 import fr.enimaloc.catapult.site.SiteRoleChangedEvent;
@@ -44,6 +48,8 @@ class XboxRealtimePresenceTest {
     private final XboxRealtimeGate gate = mock(XboxRealtimeGate.class);
     private final SiteRole siteRole = mock(SiteRole.class);
     private final ObjectProvider<SimulationGate> simulation = mock(ObjectProvider.class);
+    private final DebugMemberRegistry debugMembers = mock(DebugMemberRegistry.class);
+    private final DebugExchangeRecorder debugRecorder = mock(DebugExchangeRecorder.class);
     private final MutableClock clock = new MutableClock(Instant.parse("2026-12-01T10:00:00Z"));
 
     /** Every connection the manager built, with the onClosed it was given. */
@@ -52,7 +58,8 @@ class XboxRealtimePresenceTest {
 
     private XboxRealtimePresence manager;
 
-    private record Built(XboxPresenceState state, XboxRtaConnection connection, Consumer<XboxRtaConnection.CloseCause> onClosed) {}
+    private record Built(XboxPresenceState state, XboxRtaConnection connection,
+                         Consumer<XboxRtaConnection.CloseCause> onClosed, XboxRtaConnection.FrameTap tap) {}
 
     @BeforeEach
     void setup() {
@@ -60,10 +67,10 @@ class XboxRealtimePresenceTest {
         when(users.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE)).thenAnswer(i -> List.copyOf(eligible.values()));
         when(tokenService.expiryOf(any())).thenReturn(Optional.empty());
         manager = new XboxRealtimePresence(users, tokens, tokenService, gate, siteRole, simulation,
-            new SimpleMeterRegistry(), clock);
-        manager.connectionFactory = (state, onClosed) -> {
+            new SimpleMeterRegistry(), debugMembers, debugRecorder, clock);
+        manager.connectionFactory = (state, onClosed, tap) -> {
             XboxRtaConnection connection = mock(XboxRtaConnection.class);
-            built.add(new Built(state, connection, onClosed));
+            built.add(new Built(state, connection, onClosed, tap));
             return connection;
         };
     }
@@ -224,6 +231,29 @@ class XboxRealtimePresenceTest {
 
         verify(first).close();
         assertThat(built).hasSize(2);
+    }
+
+    @Test
+    void debuggedMemberFramesAreRecorded() {
+        UserAccount a = member("1");
+        manager.reconcile();
+        XboxRtaConnection.FrameTap tap = built.getFirst().tap();
+
+        tap.received("[3,0,\"Scarlett:true\"]");
+        verify(debugRecorder, never()).record(any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any());
+
+        when(debugMembers.modeOf(a.getId())).thenReturn(Optional.of(new DebugMemberRegistry.DebugMode(a.getId(), false)));
+        tap.sent("[1,1,\"http://x\"]");
+        tap.received("[3,0,\"Scarlett:true\"]");
+
+        org.mockito.ArgumentCaptor<RawExchange> raw = org.mockito.ArgumentCaptor.forClass(RawExchange.class);
+        verify(debugRecorder).record(org.mockito.ArgumentMatchers.eq(a.getId()), org.mockito.ArgumentMatchers.eq(Direction.OUT),
+            raw.capture(), org.mockito.ArgumentMatchers.eq("rta.subscribe"), org.mockito.ArgumentMatchers.eq(false),
+            org.mockito.ArgumentMatchers.eq("xbox"));
+        assertThat(raw.getValue().requestHeaders()).isNull();
+        verify(debugRecorder).record(org.mockito.ArgumentMatchers.eq(a.getId()), org.mockito.ArgumentMatchers.eq(Direction.IN),
+            any(), org.mockito.ArgumentMatchers.eq("rta.frame"), org.mockito.ArgumentMatchers.eq(false),
+            org.mockito.ArgumentMatchers.eq("xbox"));
     }
 
     private static final class MutableClock extends Clock {
