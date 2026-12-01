@@ -466,14 +466,13 @@ class XboxGameGetterTest {
     }
 
     @Test
-    void debugTraceBypassesCache() {
+    void debugTraceStillServesTheCache() {
         cleanState();
-        doReturn(presence(HALO)).when(responseSpec).body(Map.class);
 
         JsonNode entry = TraceProbe.entryAfter(user, () -> getter.getCurrentGame(user));
 
-        verifyPresenceCalls(1);
-        assertThat(entry.at("/details/presenceSource").asString()).isEqualTo("rest-fresh");
+        verify(restClient, never()).get();
+        assertThat(entry.at("/details/presenceSource").asString()).isEqualTo("rta-cache");
     }
 
     @Test

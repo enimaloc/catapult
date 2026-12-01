@@ -126,13 +126,13 @@ public class XboxGameGetter implements GameGetter {
 
     /**
      * The member's active titles: from their realtime presence state when its socket is healthy and signalled no
-     * change since the last read, else over REST. A fresh detection (asked for, traced for debug, or in dry run)
+     * change since the last read, else over REST. A fresh detection (asked for, or in dry run)
      * always reads over REST. A REST answer is stored in the state; a failed one is not, so it is asked again.
      */
     private List<XboxActiveTitle> activeTitles(UserAccount user, XboxUserTokenService.XstsSession session) {
         Optional<XboxPresenceState> state = realtimePresence.flatMap(realtime -> realtime.stateFor(user.getId()));
-        boolean fresh = FreshDetection.required() || DetectionTrace.active()
-            || (dryRuns != null && dryRuns.isActive(user.getId()));
+        // Debug mode only watches: it reads the presence the same way as without it
+        boolean fresh = FreshDetection.required() || (dryRuns != null && dryRuns.isActive(user.getId()));
         if (state.isPresent() && !fresh) {
             Optional<List<XboxActiveTitle>> clean = state.get().cleanPresence();
             if (clean.isPresent()) {
