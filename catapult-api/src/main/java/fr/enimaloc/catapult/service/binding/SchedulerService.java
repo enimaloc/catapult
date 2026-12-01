@@ -38,6 +38,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletableFuture;
@@ -79,6 +80,8 @@ public class SchedulerService implements SchedulingConfigurer {
      * (Steam dropping Deadlock about 2.5 min in every 3). A manual check ends it at once.
      */
     private final Map<UUID, Instant> missingSince = new ConcurrentHashMap<>();
+    /** The users whose oscillating detection is held: nothing it answers is applied until it settles. */
+    private final Set<UUID> heldUsers = ConcurrentHashMap.newKeySet();
 
     /**
      * Guards the prefetch→process→clear cycle so a manual {@link #triggerManualCheck}
@@ -243,8 +246,13 @@ public class SchedulerService implements SchedulingConfigurer {
             return;
         }
         frozenChains.remove(user.getId());
-        if (oscillationWatch != null && !manual) {
-            oscillationWatch.observe(user, detected, now);
+        if (oscillationWatch != null && !manual && oscillationWatch.observe(user, detected, now)) {
+            hold(user, detected);
+            return;
+        }
+        if (heldUsers.remove(user.getId())) {
+            activityLogService.addEntry(user.getId(), "INFO",
+                "Game detection is stable again: category changes resume");
         }
         boolean firstSinceStart = gameStateService.markObserved(user);
 
@@ -284,6 +292,24 @@ public class SchedulerService implements SchedulingConfigurer {
                 DetectionTrace.outcome("nothing", null);
             }
         }
+    }
+
+    /**
+     * Applies nothing of an oscillating detection: the channel keeps its category, and a game missing now gets a
+     * fresh grace once the detection resumes. The member's activity log says so once per episode.
+     */
+    private void hold(UserAccount user, Optional<DetectedGame> detected) {
+        missingSince.remove(user.getId());
+        if (heldUsers.add(user.getId())) {
+            activityLogService.addEntry(user.getId(), "WARN", "Game detection keeps flipping: category changes are"
+                + " paused until it has been stable for a few minutes");
+        }
+        if (DetectionTrace.active()) {
+            DetectionTrace.outcome("held", DetectionTrace.details("answer", detected.map(SchedulerService::traced)
+                .orElse(null)));
+        }
+        log.debug("Detection held for user {}: oscillating", user.getId());
+        meterRegistry.counter("catapult.scheduler.detection.held").increment();
     }
 
     /**

@@ -30,6 +30,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * debug mode is switched on (secrets masked, no browser replay) so the platform exchanges and the detection trace
  * are kept. Recording stops {@value #RECORD_KEY} minutes after the last change of the episode, and after
  * {@value #MAX_RECORD_KEY} minutes at most. A debug mode an admin switched on is never touched.
+ * <p>
+ * The provider cannot be trusted while it lasts, so the detection is held: {@link #observe} tells the scheduler to
+ * apply nothing until the answer has stayed the same for {@value #RESUME_AFTER_KEY} minutes.
  */
 @Slf4j
 @Component
@@ -38,6 +41,7 @@ public class DetectionOscillationWatch {
     public static final String MIN_CHANGES_KEY = "app.detection.oscillation.min-changes";
     public static final String RECORD_KEY = "app.detection.oscillation.record-minutes";
     public static final String MAX_RECORD_KEY = "app.detection.oscillation.max-record-minutes";
+    public static final String RESUME_AFTER_KEY = "app.detection.oscillation.resume-after-minutes";
     static final String METRIC = "catapult.detection.oscillations";
 
     private final Environment env;
@@ -65,8 +69,11 @@ public class DetectionOscillationWatch {
 
     private record Recording(Instant startedAt, Instant until) {}
 
-    /** Notes the answer of one detection cycle of {@code user}, dated {@code now}. */
-    public void observe(UserAccount user, Optional<DetectedGame> detected, Instant now) {
+    /**
+     * Notes the answer of one detection cycle of {@code user}, dated {@code now}. True when it must not be applied:
+     * the member is oscillating and the answer changed less than {@value #RESUME_AFTER_KEY} minutes ago.
+     */
+    public boolean observe(UserAccount user, Optional<DetectedGame> detected, Instant now) {
         String answer = detected.map(DetectionOscillationWatch::identity).orElse("");
         Track track = tracks.computeIfAbsent(user.getId(), id -> new Track());
         synchronized (track) {
@@ -86,9 +93,13 @@ public class DetectionOscillationWatch {
                 track.oscillating = false;
                 log.info("Detection of user {} ({}) is stable again", user.getId(), channel(user));
             }
-            if (track.oscillating) {
-                extendRecording(user.getId(), now);
+            if (!track.oscillating) {
+                return false;
             }
+            extendRecording(user.getId(), now);
+            Instant lastChange = track.changes.peekLast();
+            return lastChange != null
+                && now.isBefore(lastChange.plus(Duration.ofMinutes(setting(RESUME_AFTER_KEY, 5))));
         }
     }
 

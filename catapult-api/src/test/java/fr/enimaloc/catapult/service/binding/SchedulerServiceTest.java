@@ -226,6 +226,48 @@ class SchedulerServiceTest {
     }
 
     @Test
+    void aHeldDetection_appliesNothing_thenResumes() {
+        UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());
+        when(userAccountRepository.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE)).thenReturn(List.of(u1));
+        when(gameGetterChain.resolve(any())).thenReturn(Optional.of(DOOM));
+        when(gameStateService.hasChanged(u1, DOOM)).thenReturn(true);
+        DetectionOscillationWatch watch = mock(DetectionOscillationWatch.class);
+        when(watch.observe(eq(u1), any(), any())).thenReturn(true, true, false);
+        SchedulerService service = new SchedulerService(
+            userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
+            Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(),
+            PollCadences.always(), activityLog, null, null, watch);
+
+        service.poll();
+        service.poll();
+        verify(gameStateService, never()).updateState(any(), any());
+        verifyNoInteractions(eventPublisher);
+        verify(activityLog).addEntry(eq(u1.getId()), eq("WARN"), any());
+
+        service.poll();
+        verify(gameStateService).updateState(u1, DOOM);
+        verify(eventPublisher).publishEvent(any(GameDetectedEvent.class));
+        verify(activityLog).addEntry(eq(u1.getId()), eq("INFO"), any());
+    }
+
+    @Test
+    void aManualCheck_isNeverHeld() {
+        UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());
+        when(gameGetterChain.resolve(any())).thenReturn(Optional.empty());
+        when(gameStateService.getLastKnownGame(any())).thenReturn(Optional.of(DOOM));
+        DetectionOscillationWatch watch = mock(DetectionOscillationWatch.class);
+        SchedulerService service = new SchedulerService(
+            userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
+            Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(),
+            PollCadences.always(), activityLog, null, null, watch);
+
+        service.triggerManualCheck(u1);
+
+        verifyNoInteractions(watch);
+        verify(eventPublisher).publishEvent(any(NoGameDetectedEvent.class));
+    }
+
+    @Test
     void aManualCheckWithoutTheGame_endsItAtOnce() {
         UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());
         when(gameGetterChain.resolve(any())).thenReturn(Optional.empty());

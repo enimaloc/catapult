@@ -68,6 +68,24 @@ class DetectionOscillationWatchTest {
     }
 
     @Test
+    void anOscillatingDetection_isHeld_untilStableForFiveMinutes() {
+        deadlockBlinking(30);
+        // last change: Deadlock gone again at poll 55; the answer then stays "nothing"
+        Instant lastChange = T0.plusSeconds(30L * 55);
+
+        for (int i = 5; i < 10; i++) {
+            assertThat(watch.observe(raoul, Optional.empty(), lastChange.plusSeconds(30L * i))).isTrue();
+        }
+        assertThat(watch.observe(raoul, Optional.empty(), lastChange.plusSeconds(300))).isFalse();
+    }
+
+    @Test
+    void aStableDetection_isNeverHeld() {
+        assertThat(watch.observe(raoul, DEADLOCK, T0)).isFalse();
+        assertThat(watch.observe(raoul, Optional.empty(), T0.plusSeconds(30))).isFalse();
+    }
+
+    @Test
     void aStableSession_withAFewGameChanges_isNotAnOscillation() {
         Optional<DetectedGame> other = Optional.of(new DetectedGame("2567870", GameBinding.SourceType.STEAM, "X"));
         List<Optional<DetectedGame>> answers = List.of(Optional.empty(), DEADLOCK, DEADLOCK, Optional.empty(),
