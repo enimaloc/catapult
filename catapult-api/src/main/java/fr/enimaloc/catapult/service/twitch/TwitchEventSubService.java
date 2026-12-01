@@ -565,6 +565,10 @@ public class TwitchEventSubService implements EventSubService {
             // only records the marker, so one logical change yields exactly one notification.
             Optional<CatapultCategoryChangeStateService.SelfChange> selfSet =
                     categoryChangeStateService.consumeIfMatches(user, newCategoryId);
+            // Twitch does not say who changed it: anything Catapult did not set is external (streamer, mod, other bot)
+            log.info("Twitch category changed for user {} — {} ({}) -> {} ({}), by {}", user.getId(),
+                previous.categoryName(), previous.categoryId(), newCategoryName, newCategoryId,
+                selfSet.isPresent() ? "Catapult" : "an external source");
             if (selfSet.isPresent()) {
                 twitchatEventDispatcher.onCategoryChangedByCatapult(user, newCategoryId, newCategoryName,
                         selfSet.get().previousGameId(), previous.categoryName());

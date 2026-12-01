@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -78,6 +79,32 @@ public class MemberDebugService {
             sessions.save(s);
         });
         afterCommit(() -> registry.deactivate(userId));
+    }
+
+    /**
+     * Switches the mode on without an admin (no {@code enabledBy}), secrets kept and no browser replay: the
+     * detection asks it to keep what a platform answers while the member's detection oscillates. Empty when the
+     * mode is already on, an admin's included.
+     */
+    @Transactional
+    public Optional<MemberDebugSession> enableAutomatically(UUID userId) {
+        if (sessions.findById(userId).filter(MemberDebugSession::isActive).isPresent()) {
+            return Optional.empty();
+        }
+        return Optional.of(enable(userId, true, 0.0, null));
+    }
+
+    /** Switches off a mode {@link #enableAutomatically} switched on; one an admin switched on is left alone. */
+    @Transactional
+    public void disableAutomatic(UUID userId) {
+        if (sessions.findById(userId).filter(s -> s.isActive() && s.getEnabledBy() == null).isPresent()) {
+            disable(userId);
+        }
+    }
+
+    /** The active modes no admin switched on. */
+    public List<MemberDebugSession> automaticSessions() {
+        return sessions.findByActiveTrue().stream().filter(s -> s.getEnabledBy() == null).toList();
     }
 
     /** Deletes every recorded exchange of the member; the mode itself is left as is. */
