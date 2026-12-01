@@ -58,10 +58,10 @@ class MockDryRunStore {
         return 204;
     }
 
-    /** The member's own way back in: 403 without the right, 409 when already on. */
+    /** The member's own way back in: 409 without the right, as when already on. */
     synchronized int reenable(UUID member) {
         if (since.containsKey(member)) return 409;
-        if (!reenableable.remove(member)) return 403;
+        if (!reenableable.remove(member)) return 409;
         since.put(member, clock.instant());
         return 200;
     }

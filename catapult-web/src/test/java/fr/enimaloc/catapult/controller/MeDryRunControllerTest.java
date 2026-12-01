@@ -80,11 +80,11 @@ class MeDryRunControllerTest {
     }
 
     @Test
-    void enable_relaysAForbiddenRight_andStillForgetsTheRememberedState() throws Exception {
+    void enable_relaysAMissingRight_andStillForgetsTheRememberedState() throws Exception {
         when(apiService.currentUserId()).thenReturn(ME);
-        when(apiService.enableMyDryRun()).thenReturn(403);
+        when(apiService.enableMyDryRun()).thenReturn(409);
 
-        mvc.perform(post("/me/dry-run/enable").with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(post("/me/dry-run/enable").with(csrf())).andExpect(status().isConflict());
 
         verify(dryRunMembers).evict(ME);
     }

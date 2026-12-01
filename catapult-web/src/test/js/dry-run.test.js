@@ -78,7 +78,7 @@ describe("dry-run banner", () => {
     it("keeps the discreet banner when turning it back on fails", async () => {
         banner().hidden = true;
         offBanner().hidden = false;
-        posted.mockResolvedValueOnce(response(403));
+        posted.mockResolvedValueOnce(response(409));
         await click("dry-run-enable");
         await click("dry-run-enable-confirm");
 

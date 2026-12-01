@@ -336,8 +336,8 @@ public interface ApiService {
     /** The logged-in member's own way out of dry run: catapult-api's status, 401 logged out, 502 when unreachable. */
     int disableMyDryRun();
     /**
-     * The logged-in member's way back into the dry run they switched off: catapult-api's status (403 without that
-     * right, 409 already in it), 401 logged out, 502 when unreachable.
+     * The logged-in member's way back into the dry run they switched off: catapult-api's status (409 without that
+     * right or already in it), 401 logged out, 502 when unreachable.
      */
     int enableMyDryRun();
     /** Copies the chosen parts of a member's data onto another member. */

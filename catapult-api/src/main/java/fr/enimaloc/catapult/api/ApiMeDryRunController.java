@@ -40,7 +40,10 @@ public class ApiMeDryRunController {
         dryRunService.disableByMember(userId);
     }
 
-    /** 403 unless the caller switched off the dry run an admin had put them in, 409 when already on. */
+    /**
+     * 409 when already on, or unless the caller switched off the dry run an admin had put them in (a state, not an
+     * access, refusal: the access matrix tells a 403 apart only as a refused caller).
+     */
     @PreAuthorize("@authz.isSelf(#userId)")
     @PostMapping(ApiPaths.USER + "/dry-run/enable")
     public DryRunStateDto enable(@PathVariable UUID userId) {

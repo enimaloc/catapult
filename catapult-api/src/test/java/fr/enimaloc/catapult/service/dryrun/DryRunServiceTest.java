@@ -226,11 +226,11 @@ class DryRunServiceTest {
     }
 
     @Test
-    void reenable_withoutTheRight_isForbidden() {
+    void reenable_withoutTheRight_isAConflict() {
         when(grants.findById(member)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.reenable(member)).isInstanceOfSatisfying(ResponseStatusException.class,
-                e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+                e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
         verify(dryRuns, never()).save(any());
     }
 

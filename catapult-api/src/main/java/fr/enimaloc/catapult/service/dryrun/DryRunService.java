@@ -80,14 +80,14 @@ public class DryRunService {
 
     /**
      * Puts {@code userId} back in dry run at their own request, which they may only after switching off the one an
-     * admin put them in. 404 for an unknown member, 403 without that right, 409 when already on.
+     * admin put them in. 404 for an unknown member; 409 without that right, as when already on.
      */
     @Transactional
     public MemberDryRun reenable(UUID userId) {
         requireMember(userId);
         MemberDryRunGrant grant = grants.findById(userId)
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN,
-                "Only an administrator can put this account in dry run"));
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,
+                "No dry run to turn back on: only an administrator can put this account in dry run"));
         MemberDryRun saved = switchOn(userId, grant.getGrantedBy());
         grants.delete(grant);
         afterCommit(() -> {

@@ -1274,7 +1274,7 @@ class MockApiServiceTest {
         assertThat(service.myDryRun().reenableable()).isFalse();
         assertThat(allMembers().stream().filter(m -> m.id().equals(me)).findFirst().orElseThrow().dryRunReenableable())
                 .isFalse();
-        assertThat(service.enableMyDryRun()).isEqualTo(403);
+        assertThat(service.enableMyDryRun()).isEqualTo(409);
 
         assertThat(service.enableMemberDryRun(me)).isEqualTo(200);
         assertThat(service.disableMemberDryRun(me)).isEqualTo(204);
