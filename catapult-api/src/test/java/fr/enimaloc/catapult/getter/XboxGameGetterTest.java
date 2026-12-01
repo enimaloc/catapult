@@ -6,7 +6,11 @@ import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.repository.account.OAuthTokenRepository;
 import fr.enimaloc.catapult.service.metrics.ExternalApiObservations;
+import fr.enimaloc.catapult.service.dryrun.DryRunRegistry;
+import fr.enimaloc.catapult.service.xbox.XboxActiveTitle;
 import fr.enimaloc.catapult.service.xbox.XboxUserTokenService;
+import fr.enimaloc.catapult.service.xbox.rta.XboxPresenceState;
+import fr.enimaloc.catapult.service.xbox.rta.XboxRealtimePresence;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +40,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -55,13 +60,20 @@ class XboxGameGetterTest {
     private final ExternalApiObservations apiObservations =
         new ExternalApiObservations(ObservationRegistry.create(), new SimpleMeterRegistry());
 
+    @Mock private XboxRealtimePresence realtime;
+    @Mock private DryRunRegistry dryRuns;
+
+    private SimpleMeterRegistry meters;
+    private XboxTitleDetailCache titleCache;
     private XboxGameGetter getter;
     private UserAccount user;
 
     @BeforeEach
     void setup() {
+        meters = new SimpleMeterRegistry();
+        titleCache = new XboxTitleDetailCache(Clock.systemUTC());
         getter = new XboxGameGetter(restClient, oAuthTokenRepository, tokenService, apiObservations, Optional.empty(),
-            new XboxTitleDetailCache(Clock.systemUTC()));
+            titleCache, Optional.of(realtime), dryRuns, meters);
         ReflectionTestUtils.setField(getter, "titleIdBlacklistRaw", "1626579248");
         ReflectionTestUtils.invokeMethod(getter, "init");
 
@@ -361,6 +373,142 @@ class XboxGameGetterTest {
 
         verify(getSpec, times(2)).uri(contains("titlehub"), any(Object[].class));
         assertThat(second).isPresent();
+    }
+
+    // --- Realtime presence ---
+
+    private static final Map<String, Object> HALO = Map.of("id", "1234", "name", "Halo Infinite", "state", "Active");
+
+    private XboxPresenceState healthyState() {
+        XboxPresenceState state = new XboxPresenceState();
+        state.markHealthy();
+        when(realtime.stateFor(user.getId())).thenReturn(Optional.of(state));
+        return state;
+    }
+
+    private XboxPresenceState cleanState() {
+        XboxPresenceState state = healthyState();
+        state.storeIfUnchanged(state.generation(), List.of(new XboxActiveTitle("1234", "Halo Infinite")));
+        titleCache.put("1234", new XboxTitleDetail("Game", Optional.of("9NP1P1WFS0LB")));
+        return state;
+    }
+
+    private void verifyPresenceCalls(int count) {
+        verify(getSpec, times(count)).uri(contains("userpresence"), any(Object[].class));
+    }
+
+    private double source(String source) {
+        var counter = meters.find("catapult.xbox.presence.source").tag("source", source).counter();
+        return counter == null ? 0 : counter.count();
+    }
+
+    @Test
+    void cleanRtaPresenceSkipsRest() {
+        cleanState();
+
+        Optional<DetectedGame> result = getter.getCurrentGame(user);
+
+        verify(restClient, never()).get();
+        assertThat(result).isPresent();
+        assertThat(result.get().getSourceId()).isEqualTo("9NP1P1WFS0LB");
+        assertThat(source("rta-cache")).isEqualTo(1.0);
+    }
+
+    @Test
+    void dirtyStateCallsRestOnceThenServesCache() {
+        healthyState();
+        doReturn(presence(HALO), titlehub("Game", "9NP1P1WFS0LB")).when(responseSpec).body(Map.class);
+
+        Optional<DetectedGame> first = getter.getCurrentGame(user);
+        Optional<DetectedGame> second = getter.getCurrentGame(user);
+
+        verifyPresenceCalls(1);
+        assertThat(first).isPresent();
+        assertThat(second).isPresent();
+        assertThat(source("rest")).isEqualTo(1.0);
+        assertThat(source("rta-cache")).isEqualTo(1.0);
+    }
+
+    @Test
+    void restFailureIsNotCached() {
+        XboxPresenceState state = healthyState();
+        doThrow(new RestClientException("boom"))
+            .doReturn(presence(HALO))
+            .doReturn(titlehub("Game", "9NP1P1WFS0LB"))
+            .when(responseSpec).body(Map.class);
+
+        assertThat(getter.getCurrentGame(user)).isEmpty();
+        assertThat(state.cleanPresence()).isEmpty();
+        Optional<DetectedGame> second = getter.getCurrentGame(user);
+
+        verifyPresenceCalls(2);
+        assertThat(second).isPresent();
+    }
+
+    @Test
+    void rest503StillTimesOut() {
+        healthyState();
+        doThrow(HttpServerErrorException.create(HttpStatus.SERVICE_UNAVAILABLE, "unavailable",
+            HttpHeaders.EMPTY, new byte[0], null)).when(responseSpec).body(Map.class);
+
+        assertThatThrownBy(() -> getter.getCurrentGame(user)).isInstanceOf(DetectionTimeoutException.class);
+    }
+
+    @Test
+    void freshDetectionBypassesCache() {
+        cleanState();
+        doReturn(presence(HALO)).when(responseSpec).body(Map.class);
+
+        FreshDetection.runIf(true, () -> getter.getCurrentGame(user));
+
+        verifyPresenceCalls(1);
+        assertThat(source("rest-fresh")).isEqualTo(1.0);
+    }
+
+    @Test
+    void debugTraceBypassesCache() {
+        cleanState();
+        doReturn(presence(HALO)).when(responseSpec).body(Map.class);
+
+        JsonNode entry = TraceProbe.entryAfter(user, () -> getter.getCurrentGame(user));
+
+        verifyPresenceCalls(1);
+        assertThat(entry.at("/details/presenceSource").asString()).isEqualTo("rest-fresh");
+    }
+
+    @Test
+    void dryRunBypassesCache() {
+        cleanState();
+        when(dryRuns.isActive(user.getId())).thenReturn(true);
+        doReturn(presence(HALO)).when(responseSpec).body(Map.class);
+
+        getter.getCurrentGame(user);
+
+        verifyPresenceCalls(1);
+    }
+
+    @Test
+    void noRealtimeStateUsesRestEveryCycle() {
+        when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
+        doReturn(presence(HALO), titlehub("Game", "9NP1P1WFS0LB"), presence(HALO)).when(responseSpec).body(Map.class);
+
+        getter.getCurrentGame(user);
+        getter.getCurrentGame(user);
+
+        verifyPresenceCalls(2);
+        assertThat(source("rest-no-rta")).isEqualTo(2.0);
+    }
+
+    @Test
+    void unhealthyUsesRest() {
+        XboxPresenceState state = cleanState();
+        state.markUnhealthy();
+        doReturn(presence(HALO)).when(responseSpec).body(Map.class);
+
+        getter.getCurrentGame(user);
+        getter.getCurrentGame(user);
+
+        verifyPresenceCalls(2);
     }
 
     // --- Detection trace ---

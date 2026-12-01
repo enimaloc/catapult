@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.binding;
 
+import fr.enimaloc.catapult.getter.FreshDetection;
 import fr.enimaloc.catapult.service.debug.DebugContext;
 import fr.enimaloc.catapult.service.debug.DebugExchangeRecorder;
 import fr.enimaloc.catapult.service.debug.DebugMemberRegistry;
@@ -204,7 +205,7 @@ public class SchedulerService implements SchedulingConfigurer {
     private void processUser(UserAccount user, boolean manual) {
         DebugContext.runAs(user.getId(), () -> {
             try (var trace = DetectionTrace.openIfDebugged(debugMembers, debugRecorder, user.getId())) {
-                detect(user, manual);
+                FreshDetection.runIf(manual, () -> detect(user, manual));
             }
         });
     }

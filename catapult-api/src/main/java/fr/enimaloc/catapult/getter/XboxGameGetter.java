@@ -6,7 +6,12 @@ import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.repository.account.OAuthTokenRepository;
 import fr.enimaloc.catapult.service.debug.DetectionTrace;
 import fr.enimaloc.catapult.service.metrics.ExternalApiObservations;
+import fr.enimaloc.catapult.service.dryrun.DryRunRegistry;
+import fr.enimaloc.catapult.service.xbox.XboxActiveTitle;
 import fr.enimaloc.catapult.service.xbox.XboxUserTokenService;
+import fr.enimaloc.catapult.service.xbox.rta.XboxPresenceState;
+import fr.enimaloc.catapult.service.xbox.rta.XboxRealtimePresence;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -54,6 +59,9 @@ public class XboxGameGetter implements GameGetter {
     private final ExternalApiObservations apiObservations;
     private final Optional<MinecraftPresenceGetter> minecraftPresenceGetter;
     private final XboxTitleDetailCache titleDetailCache;
+    private final Optional<XboxRealtimePresence> realtimePresence;
+    private final DryRunRegistry dryRuns;
+    private final MeterRegistry meterRegistry;
 
     @Value("${xbox.title-id-blacklist:1626579248}")
     private String titleIdBlacklistRaw;
@@ -88,9 +96,9 @@ public class XboxGameGetter implements GameGetter {
             return Optional.empty();
         }
         XboxUserTokenService.XstsSession session = token.get();
-        List<TitlePresence> active = fetchActiveTitles(user, session);
+        List<XboxActiveTitle> active = activeTitles(user, session);
         List<String> skipped = new ArrayList<>();
-        for (TitlePresence title : active) {
+        for (XboxActiveTitle title : active) {
             XboxTitleDetail detail = resolveTitleDetail(session, title.titleId());
             if (detail.isApp()) {
                 log.debug("Skipping Xbox title {} ({}): Titlehub lists it as {}, not a game",
@@ -116,8 +124,40 @@ public class XboxGameGetter implements GameGetter {
         return Optional.empty();
     }
 
+    /**
+     * The member's active titles: from their realtime presence state when its socket is healthy and signalled no
+     * change since the last read, else over REST. A fresh detection (asked for, traced for debug, or in dry run)
+     * always reads over REST. A REST answer is stored in the state; a failed one is not, so it is asked again.
+     */
+    private List<XboxActiveTitle> activeTitles(UserAccount user, XboxUserTokenService.XstsSession session) {
+        Optional<XboxPresenceState> state = realtimePresence.flatMap(realtime -> realtime.stateFor(user.getId()));
+        boolean fresh = FreshDetection.required() || DetectionTrace.active()
+            || (dryRuns != null && dryRuns.isActive(user.getId()));
+        if (state.isPresent() && !fresh) {
+            Optional<List<XboxActiveTitle>> clean = state.get().cleanPresence();
+            if (clean.isPresent()) {
+                presenceSource("rta-cache");
+                return clean.get();
+            }
+        }
+        String source = state.isEmpty() ? "rest-no-rta"
+            : fresh ? "rest-fresh"
+            : state.get().healthy() ? "rest" : "rest-no-rta";
+        long generation = state.map(XboxPresenceState::generation).orElse(0L);
+        presenceSource(source);
+        Optional<List<XboxActiveTitle>> fetched = fetchActiveTitles(user, session);
+        fetched.ifPresent(titles -> state.ifPresent(s -> s.storeIfUnchanged(generation, titles)));
+        return fetched.orElse(List.of());
+    }
+
+    private void presenceSource(String source) {
+        DetectionTrace.detail("presenceSource", source);
+        meterRegistry.counter("catapult.xbox.presence.source", "source", source).increment();
+    }
+
+    /** The presence's active titles over REST; empty when the call failed (a 503 skips the whole detection). */
     @SuppressWarnings("unchecked")
-    private List<TitlePresence> fetchActiveTitles(UserAccount user, XboxUserTokenService.XstsSession session) {
+    private Optional<List<XboxActiveTitle>> fetchActiveTitles(UserAccount user, XboxUserTokenService.XstsSession session) {
         return apiObservations.observe("xbox", "get_presence", () -> {
             try {
                 Map<String, Object> response = restClient.get()
@@ -126,20 +166,20 @@ public class XboxGameGetter implements GameGetter {
                     .header("x-xbl-contract-version", "3")
                     .retrieve()
                     .body(Map.class);
-                return extractActiveTitles(response);
+                return Optional.of(extractActiveTitles(response));
             } catch (HttpServerErrorException.ServiceUnavailable e) {
                 // An empty presence would read as "stopped playing": the whole detection is skipped instead
                 throw DetectionTimeoutException.unavailable(name(), e);
             } catch (Exception e) {
                 log.warn("Failed to fetch Xbox presence for user {}: {}", user.getId(), e.getMessage());
-                return List.of();
+                return Optional.empty();
             }
         });
     }
 
     @SuppressWarnings("unchecked")
-    private List<TitlePresence> extractActiveTitles(Map<String, Object> response) {
-        List<TitlePresence> active = new ArrayList<>();
+    private List<XboxActiveTitle> extractActiveTitles(Map<String, Object> response) {
+        List<XboxActiveTitle> active = new ArrayList<>();
         if (response == null) return active;
         List<Map<String, Object>> devices = (List<Map<String, Object>>) response.get("devices");
         if (devices == null) return active;
@@ -154,7 +194,7 @@ public class XboxGameGetter implements GameGetter {
                 if (!"Active".equals(state)) continue;
                 String titleId = String.valueOf(title.get("id"));
                 if (titleIdBlacklist.contains(titleId)) continue;
-                active.add(new TitlePresence(titleId, titleName));
+                active.add(new XboxActiveTitle(titleId, titleName));
             }
         }
         return active;
@@ -216,6 +256,4 @@ public class XboxGameGetter implements GameGetter {
         }
         return new XboxTitleDetail(typeName, productId);
     }
-
-    private record TitlePresence(String titleId, String titleName) {}
 }

@@ -600,4 +600,35 @@ class SchedulerServiceTest {
         // the previous game is only looked up for the trace
         verify(gameStateService, never()).getLastKnownGame(user);
     }
+
+    @Test
+    void manualCheckRunsFresh() {
+        UserAccount user = new UserAccount(); user.setId(UUID.randomUUID());
+        java.util.concurrent.atomic.AtomicBoolean fresh = new java.util.concurrent.atomic.AtomicBoolean();
+        when(gameGetterChain.resolve(user)).thenAnswer(i -> {
+            fresh.set(fr.enimaloc.catapult.getter.FreshDetection.required());
+            return Optional.empty();
+        });
+        when(gameStateService.getLastKnownGame(user)).thenReturn(Optional.empty());
+
+        schedulerService.triggerManualCheck(user);
+
+        assertThat(fresh).isTrue();
+    }
+
+    @Test
+    void scheduledPollIsNotFresh() {
+        UserAccount user = new UserAccount(); user.setId(UUID.randomUUID());
+        java.util.concurrent.atomic.AtomicBoolean fresh = new java.util.concurrent.atomic.AtomicBoolean(true);
+        when(userAccountRepository.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE)).thenReturn(List.of(user));
+        when(gameGetterChain.resolve(user)).thenAnswer(i -> {
+            fresh.set(fr.enimaloc.catapult.getter.FreshDetection.required());
+            return Optional.empty();
+        });
+        when(gameStateService.getLastKnownGame(user)).thenReturn(Optional.empty());
+
+        schedulerService.poll();
+
+        assertThat(fresh).isFalse();
+    }
 }
