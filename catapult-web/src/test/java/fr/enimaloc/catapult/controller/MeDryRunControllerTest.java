@@ -20,7 +20,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** The member's own way out of dry run (the banner's "Turn off"). */
+/** The member's own way out of dry run (the banner's "Turn off"), and back in (the discreet banner's "Turn on again"). */
 @WebMvcTest(controllers = MeDryRunController.class)
 @Import(WebSecurityConfig.class)
 class MeDryRunControllerTest {
@@ -66,5 +66,34 @@ class MeDryRunControllerTest {
         mvc.perform(post("/me/dry-run/disable")).andExpect(status().isForbidden());
 
         verify(apiService, never()).disableMyDryRun();
+    }
+
+    @Test
+    void enable_relaysCatapultApisAnswer_andForgetsTheRememberedState() throws Exception {
+        when(apiService.currentUserId()).thenReturn(ME);
+        when(apiService.enableMyDryRun()).thenReturn(200);
+
+        mvc.perform(post("/me/dry-run/enable").with(csrf())).andExpect(status().is2xxSuccessful());
+
+        verify(apiService).enableMyDryRun();
+        verify(dryRunMembers).evict(ME);
+    }
+
+    @Test
+    void enable_relaysAForbiddenRight_andStillForgetsTheRememberedState() throws Exception {
+        when(apiService.currentUserId()).thenReturn(ME);
+        when(apiService.enableMyDryRun()).thenReturn(403);
+
+        mvc.perform(post("/me/dry-run/enable").with(csrf())).andExpect(status().isForbidden());
+
+        verify(dryRunMembers).evict(ME);
+    }
+
+    @Test
+    void enable_loggedOut_isRefusedWithoutCallingCatapultApi() throws Exception {
+        mvc.perform(post("/me/dry-run/enable").with(csrf())).andExpect(status().isUnauthorized());
+
+        verify(apiService, never()).enableMyDryRun();
+        verifyNoInteractions(dryRunMembers);
     }
 }

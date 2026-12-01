@@ -48,7 +48,8 @@ class DryRunBannerRenderingTest {
                         "Catapult is in observation mode (dry run): it does not change your channel.",
                         "id=\"dry-run-disable\"", ">Turn off<", "id=\"dry-run-dialog\"",
                         "Dry run is usually used to debug a specific situation, at the team&#39;s request. If you turn it off,"
-                                + " Catapult starts changing your channel again right away, and only an administrator can turn it back on.",
+                                + " Catapult starts changing your channel again right away; you can turn it back on from the"
+                                + " banner until an administrator changes it.",
                         "/js/dry-run-");
     }
 
@@ -60,6 +61,18 @@ class DryRunBannerRenderingTest {
 
         assertThat(html).contains("Catapult est en mode observation (dry run) : il ne modifie pas votre chaîne.",
                 ">Désactiver<", "Le mode dry run sert généralement à déboguer une situation précise");
+    }
+
+    @Test
+    void aMemberWhoSwitchedItOff_getsTheDiscreetBanner_toTurnItBackOn() throws Exception {
+        when(dryRunMembers.isCurrentActive()).thenReturn(false);
+        when(dryRunMembers.isCurrentReenableable()).thenReturn(true);
+
+        String html = render(true, Locale.FRENCH);
+
+        assertThat(html).contains("id=\"dry-run-off-banner\"", "Dry run désactivé : Catapult modifie de nouveau votre chaîne.",
+                "id=\"dry-run-enable\"", ">Réactiver<", "id=\"dry-run-enable-dialog\"", "/js/dry-run-");
+        assertThat(html).containsPattern("id=\"dry-run-banner\"[^>]*hidden");
     }
 
     @Test

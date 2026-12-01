@@ -1260,6 +1260,21 @@ class MockApiServiceTest {
         assertThat(service.myDryRun().active()).isFalse();
         assertThat(service.myDryRun().since()).isNull();
         assertThat(allMembers().stream().filter(m -> m.id().equals(me)).findFirst().orElseThrow().dryRun()).isFalse();
+        // switched off by the member: they may turn it back on, which the listing shows and keeps
+        assertThat(service.myDryRun().reenableable()).isTrue();
+        service.adminToggleMemberBot(me);
+        assertThat(allMembers().stream().filter(m -> m.id().equals(me)).findFirst().orElseThrow().dryRunReenableable())
+                .isTrue();
+        assertThat(service.enableMyDryRun()).isEqualTo(200);
+        assertThat(service.enableMyDryRun()).isEqualTo(409);
+        assertThat(service.myDryRun().active()).isTrue();
+        assertThat(service.disableMyDryRun()).isEqualTo(204);
+        // an admin's turning off takes the right away
+        assertThat(service.disableMemberDryRun(me)).isEqualTo(204);
+        assertThat(service.myDryRun().reenableable()).isFalse();
+        assertThat(allMembers().stream().filter(m -> m.id().equals(me)).findFirst().orElseThrow().dryRunReenableable())
+                .isFalse();
+        assertThat(service.enableMyDryRun()).isEqualTo(403);
 
         assertThat(service.enableMemberDryRun(me)).isEqualTo(200);
         assertThat(service.disableMemberDryRun(me)).isEqualTo(204);
@@ -1275,6 +1290,7 @@ class MockApiServiceTest {
         RequestContextHolder.resetRequestAttributes();
         assertThat(service.myDryRun()).isNull();
         assertThat(service.disableMyDryRun()).isEqualTo(401);
+        assertThat(service.enableMyDryRun()).isEqualTo(401);
     }
 
     @Test
