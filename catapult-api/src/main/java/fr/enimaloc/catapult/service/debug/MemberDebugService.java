@@ -82,7 +82,7 @@ public class MemberDebugService {
     }
 
     /**
-     * Switches the mode on without an admin (no {@code enabledBy}), secrets masked and no browser replay: the
+     * Switches the mode on without an admin (no {@code enabledBy}), secrets kept and no browser replay: the
      * detection asks it to keep what a platform answers while the member's detection oscillates. Empty when the
      * mode is already on, an admin's included.
      */
@@ -91,7 +91,7 @@ public class MemberDebugService {
         if (sessions.findById(userId).filter(MemberDebugSession::isActive).isPresent()) {
             return Optional.empty();
         }
-        return Optional.of(enable(userId, false, 0.0, null));
+        return Optional.of(enable(userId, true, 0.0, null));
     }
 
     /** Switches off a mode {@link #enableAutomatically} switched on; one an admin switched on is left alone. */

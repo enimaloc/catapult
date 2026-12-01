@@ -27,7 +27,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Every cycle's raw answer is compared with the previous one, before the game-end grace hides the gaps: from
  * {@value #MIN_CHANGES_KEY} changes within {@value #WINDOW_KEY} minutes, the member is oscillating. The episode is
  * logged, counted under {@code catapult.detection.oscillations{channel}} for the Grafana alert, and the member's
- * debug mode is switched on (secrets masked, no browser replay) so the platform exchanges and the detection trace
+ * debug mode is switched on (credentials kept, no browser page replayed) so the platform exchanges and the detection trace
  * are kept. Recording stops {@value #RECORD_KEY} minutes after the last change of the episode, and after
  * {@value #MAX_RECORD_KEY} minutes at most. A debug mode an admin switched on is never touched.
  * <p>
