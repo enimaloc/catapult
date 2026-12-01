@@ -32,7 +32,7 @@ public class SimulatedXboxGameGetter extends XboxGameGetter {
 
     public SimulatedXboxGameGetter(@Qualifier("xboxGameGetter") ObjectProvider<XboxGameGetter> real,
                                    SimulatedCallRunner runner, SimulationRegistry registry) {
-        super(null, null, null, null, Optional.empty());
+        super(null, null, null, null, Optional.empty(), null);
         this.real = real;
         this.runner = runner;
         this.registry = registry;

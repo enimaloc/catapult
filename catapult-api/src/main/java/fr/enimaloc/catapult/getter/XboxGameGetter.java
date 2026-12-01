@@ -53,6 +53,7 @@ public class XboxGameGetter implements GameGetter {
     private final XboxUserTokenService tokenService;
     private final ExternalApiObservations apiObservations;
     private final Optional<MinecraftPresenceGetter> minecraftPresenceGetter;
+    private final XboxTitleDetailCache titleDetailCache;
 
     @Value("${xbox.title-id-blacklist:1626579248}")
     private String titleIdBlacklistRaw;
@@ -90,7 +91,7 @@ public class XboxGameGetter implements GameGetter {
         List<TitlePresence> active = fetchActiveTitles(user, session);
         List<String> skipped = new ArrayList<>();
         for (TitlePresence title : active) {
-            TitleDetail detail = resolveTitleDetail(session, title.titleId());
+            XboxTitleDetail detail = resolveTitleDetail(session, title.titleId());
             if (detail.isApp()) {
                 log.debug("Skipping Xbox title {} ({}): Titlehub lists it as {}, not a game",
                     title.titleId(), title.titleName(), detail.type());
@@ -160,11 +161,22 @@ public class XboxGameGetter implements GameGetter {
     }
 
     /**
-     * Fetches a title's Titlehub detail in one call: its type ("Game", "App"...) and its Store Product ID
-     * (the format IGDB expects). Falls back to an empty detail if the call fails, except on a 503.
+     * A title's Titlehub detail: its type ("Game", "App"...) and its Store Product ID (the format IGDB expects),
+     * from {@link XboxTitleDetailCache} when a recent answer is known, else in one call. Falls back to an empty
+     * detail (not cached) if the call fails, except on a 503.
      */
+    private XboxTitleDetail resolveTitleDetail(XboxUserTokenService.XstsSession session, String titleId) {
+        Optional<XboxTitleDetail> cached = titleDetailCache.get(titleId);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+        XboxTitleDetail fetched = fetchTitleDetail(session, titleId);
+        titleDetailCache.put(titleId, fetched);
+        return fetched;
+    }
+
     @SuppressWarnings("unchecked")
-    private TitleDetail resolveTitleDetail(XboxUserTokenService.XstsSession session, String titleId) {
+    private XboxTitleDetail fetchTitleDetail(XboxUserTokenService.XstsSession session, String titleId) {
         return apiObservations.observe("xbox", "get_title_detail", () -> {
             try {
                 Map<String, Object> response = restClient.get()
@@ -180,16 +192,16 @@ public class XboxGameGetter implements GameGetter {
                 throw DetectionTimeoutException.unavailable(name(), e);
             } catch (Exception e) {
                 log.warn("Failed to fetch Xbox title detail for titleId {}: {}", titleId, e.getMessage());
-                return TitleDetail.EMPTY;
+                return XboxTitleDetail.EMPTY;
             }
         });
     }
 
     @SuppressWarnings("unchecked")
-    private TitleDetail extractTitleDetail(Map<String, Object> response) {
-        if (response == null) return TitleDetail.EMPTY;
+    private XboxTitleDetail extractTitleDetail(Map<String, Object> response) {
+        if (response == null) return XboxTitleDetail.EMPTY;
         List<Map<String, Object>> titles = (List<Map<String, Object>>) response.get("titles");
-        if (titles == null || titles.isEmpty()) return TitleDetail.EMPTY;
+        if (titles == null || titles.isEmpty()) return XboxTitleDetail.EMPTY;
         Map<String, Object> first = titles.getFirst();
         Object type = first.get("type");
         String typeName = type == null ? null : String.valueOf(type);
@@ -202,18 +214,8 @@ public class XboxGameGetter implements GameGetter {
                 if (availabilityId != null) productId = Optional.of(String.valueOf(availabilityId));
             }
         }
-        return new TitleDetail(typeName, productId);
+        return new XboxTitleDetail(typeName, productId);
     }
 
     private record TitlePresence(String titleId, String titleName) {}
-
-    /** Titlehub's view of a title; {@code type} is null when Titlehub did not answer or gave none. */
-    private record TitleDetail(String type, Optional<String> productId) {
-        static final TitleDetail EMPTY = new TitleDetail(null, Optional.empty());
-
-        /** A non-blank type that does not name a game ("Game", "DGame"...) is an app (Microsoft Store, Twitch...). */
-        boolean isApp() {
-            return type != null && !type.isBlank() && !type.toLowerCase(java.util.Locale.ROOT).contains("game");
-        }
-    }
 }
