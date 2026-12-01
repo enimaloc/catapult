@@ -142,12 +142,16 @@ class XboxRtaConnectionTest {
 
     @Test
     void pongKeepsTheSocketAlive() {
+        long[] now = {0};
+        connection.nanoClock = () -> now[0];
         startAndOpen();
         receive("[1,1,0,0,{}]");
         Runnable tick = pingTick();
 
+        now[0] += Duration.ofSeconds(60).toNanos();
         tick.run();
         listener.onPong(socket, ByteBuffer.allocate(0));
+        now[0] += Duration.ofSeconds(60).toNanos();
         tick.run();
 
         assertThat(closes).isEmpty();
@@ -157,11 +161,15 @@ class XboxRtaConnectionTest {
 
     @Test
     void missingPongClosesAsIdle() {
+        long[] now = {0};
+        connection.nanoClock = () -> now[0];
         startAndOpen();
         receive("[1,1,0,0,{}]");
         Runnable tick = pingTick();
 
+        now[0] += Duration.ofSeconds(60).toNanos();
         tick.run();
+        now[0] += Duration.ofSeconds(60).toNanos();
         tick.run();
 
         assertThat(state.healthy()).isFalse();
@@ -243,5 +251,26 @@ class XboxRtaConnectionTest {
         assertThat(sent).containsExactly(RtaFrames.subscribe(1, RtaFrames.presenceResource("123")));
         assertThat(received).containsExactly("[1,1,0,0,{}]", "[3,0,\"Scarlett:true\"]");
         assertThat(String.join("", sent)).doesNotContain("tok");
+    }
+
+    @Test
+    void catchUpTickDoesNotCloseAsIdle() {
+        long[] now = {0};
+        connection.nanoClock = () -> now[0];
+        startAndOpen();
+        receive("[1,1,0,0,{}]");
+        Runnable tick = pingTick();
+
+        now[0] = Duration.ofSeconds(60).toNanos();
+        tick.run();
+        now[0] += Duration.ofSeconds(1).toNanos();
+        tick.run();
+
+        assertThat(closes).isEmpty();
+
+        now[0] += Duration.ofSeconds(60).toNanos();
+        tick.run();
+
+        assertThat(closes).containsExactly(XboxRtaConnection.CloseCause.IDLE);
     }
 }

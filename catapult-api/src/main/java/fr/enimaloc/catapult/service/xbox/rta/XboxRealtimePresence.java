@@ -169,14 +169,14 @@ public class XboxRealtimePresence {
     private void keepOpen(UserAccount user, Member member, Instant now) {
         if (member.open()) {
             if (member.state.healthy()) {
-                member.backoff = FIRST_BACKOFF;
+                member.resetBackoff();
             }
             if (member.renewAt == null || now.isBefore(member.renewAt)) {
                 return;
             }
             member.close();
             countReconnect("token_renewal");
-        } else if (member.retryAt != null && now.isBefore(member.retryAt)) {
+        } else if (member.waitsUntil(now)) {
             return;
         }
 
@@ -190,7 +190,7 @@ public class XboxRealtimePresence {
             cause -> onClosed(member, self[0], cause), debugTap(user.getId()));
         self[0] = connection;
         member.connection = connection;
-        member.retryAt = null;
+        member.clearRetry();
         member.renewAt = tokenService.expiryOf(user.getId())
             .map(expiry -> expiry.minus(XboxUserTokenService.RENEW_BEFORE_EXPIRY))
             .orElse(null);
@@ -199,10 +199,9 @@ public class XboxRealtimePresence {
 
     private void onClosed(Member member, XboxRtaConnection connection, XboxRtaConnection.CloseCause cause) {
         countReconnect(cause.name().toLowerCase(java.util.Locale.ROOT));
-        synchronized (this) {
-            if (member.connection == connection) {
-                member.scheduleRetry(clock.instant());
-            }
+        // Called on a socket or ping thread: it must not wait for a reconcile (which may be refreshing tokens)
+        if (member.connection == connection) {
+            member.scheduleRetry(clock.instant());
         }
     }
 
@@ -239,8 +238,10 @@ public class XboxRealtimePresence {
     private static final class Member {
         private final XboxPresenceState state = new XboxPresenceState();
         private volatile XboxRtaConnection connection;
-        private Instant retryAt;
+        /** Only touched by reconcile, which holds the manager's lock. */
         private Instant renewAt;
+        /** Retry fields: also written from socket threads, so guarded by the member itself. */
+        private Instant retryAt;
         private Duration backoff = FIRST_BACKOFF;
 
         XboxPresenceState state() {
@@ -252,7 +253,19 @@ public class XboxRealtimePresence {
             return current != null && !current.closed();
         }
 
-        void scheduleRetry(Instant now) {
+        synchronized boolean waitsUntil(Instant now) {
+            return retryAt != null && now.isBefore(retryAt);
+        }
+
+        synchronized void clearRetry() {
+            retryAt = null;
+        }
+
+        synchronized void resetBackoff() {
+            backoff = FIRST_BACKOFF;
+        }
+
+        synchronized void scheduleRetry(Instant now) {
             retryAt = now.plus(backoff);
             Duration doubled = backoff.multipliedBy(2);
             backoff = doubled.compareTo(MAX_BACKOFF) > 0 ? MAX_BACKOFF : doubled;

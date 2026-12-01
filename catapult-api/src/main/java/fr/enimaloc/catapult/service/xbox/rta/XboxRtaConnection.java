@@ -76,6 +76,10 @@ public class XboxRtaConnection {
     private volatile boolean subscribed;
     private volatile WebSocket socket;
     private volatile ScheduledFuture<?> pingTask;
+    /** Monotonic time in nanoseconds (tests swap in their own). */
+    java.util.function.LongSupplier nanoClock = System::nanoTime;
+    /** When the last ping went out, or {@link Long#MIN_VALUE} before the first. */
+    private volatile long lastPingAt = Long.MIN_VALUE;
 
     public XboxRtaConnection(XboxPresenceState state, Opener opener, ScheduledExecutorService scheduler,
                              Duration pingInterval, Consumer<CloseCause> onClosed) {
@@ -149,10 +153,16 @@ public class XboxRtaConnection {
             end(CloseCause.ACK_TIMEOUT);
             return;
         }
+        long now = nanoClock.getAsLong();
+        if (lastPingAt != Long.MIN_VALUE && now - lastPingAt < pingInterval.toNanos() / 2) {
+            // A catch-up run after the ping thread was held up: the last ping had no time to be answered
+            return;
+        }
         if (!answeredSinceLastPing.getAndSet(false)) {
             end(CloseCause.IDLE);
             return;
         }
+        lastPingAt = now;
         WebSocket ws = socket;
         if (ws != null) {
             ws.sendPing(ByteBuffer.allocate(0));

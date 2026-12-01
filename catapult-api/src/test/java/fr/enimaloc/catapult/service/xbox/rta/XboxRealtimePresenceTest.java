@@ -256,6 +256,36 @@ class XboxRealtimePresenceTest {
             org.mockito.ArgumentMatchers.eq("xbox"));
     }
 
+    @Test
+    void onClosedDoesNotWaitForAReconcileInProgress() throws Exception {
+        member("1");
+        manager.reconcile();
+        Built first = built.getFirst();
+
+        java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        Thread holder = new Thread(() -> {
+            synchronized (manager) {
+                held.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        });
+        holder.start();
+        held.await();
+        try {
+            java.util.concurrent.CompletableFuture<Void> closing = java.util.concurrent.CompletableFuture.runAsync(
+                () -> first.onClosed().accept(XboxRtaConnection.CloseCause.REMOTE_CLOSE));
+            closing.get(2, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            holder.join();
+        }
+    }
+
     private static final class MutableClock extends Clock {
         private Instant now;
 
