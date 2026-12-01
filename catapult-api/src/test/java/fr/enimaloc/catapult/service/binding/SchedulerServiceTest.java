@@ -159,6 +159,72 @@ class SchedulerServiceTest {
         verify(eventPublisher).publishEvent(any(NoGameDetectedEvent.class));
     }
 
+    /** A service whose cadence grants {@code graceSeconds} before a missing game is ended. */
+    private SchedulerService withGrace(long graceSeconds) {
+        PollCadence cadence = PollCadences.always();
+        when(cadence.gameEndGraceSeconds()).thenReturn(graceSeconds);
+        return new SchedulerService(
+            userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
+            Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), cadence,
+            activityLog, null, null);
+    }
+
+    @Test
+    void aGameMissingForLessThanTheGrace_isKept_evenOverManyCycles() {
+        UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());
+        when(userAccountRepository.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE)).thenReturn(List.of(u1));
+        when(gameGetterChain.resolve(any())).thenReturn(Optional.empty());
+        when(gameStateService.getLastKnownGame(any())).thenReturn(Optional.of(DOOM));
+        SchedulerService service = withGrace(300);
+        Instant start = Instant.parse("2026-11-29T21:23:00Z");
+
+        // the Deadlock gap of 2026-11-29: five polls 30 s apart without the game
+        for (int i = 0; i < 5; i++) {
+            service.poll(start.plusSeconds(30L * i));
+        }
+
+        verify(gameStateService, never()).clearState(any());
+        verify(eventPublisher, never()).publishEvent(any(NoGameDetectedEvent.class));
+    }
+
+    @Test
+    void aGameMissingForTheWholeGrace_isEnded() {
+        UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());
+        when(userAccountRepository.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE)).thenReturn(List.of(u1));
+        when(gameGetterChain.resolve(any())).thenReturn(Optional.empty());
+        when(gameStateService.getLastKnownGame(any())).thenReturn(Optional.of(DOOM));
+        SchedulerService service = withGrace(300);
+        Instant start = Instant.parse("2026-11-29T21:23:00Z");
+
+        service.poll(start);
+        service.poll(start.plusSeconds(299));
+        verify(gameStateService, never()).clearState(any());
+
+        service.poll(start.plusSeconds(300));
+
+        verify(gameStateService).clearState(u1);
+        verify(eventPublisher).publishEvent(any(NoGameDetectedEvent.class));
+    }
+
+    @Test
+    void theGameBackWithinTheGrace_restartsIt() {
+        UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());
+        when(userAccountRepository.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE)).thenReturn(List.of(u1));
+        when(gameGetterChain.resolve(any()))
+            .thenReturn(Optional.empty(), Optional.of(DOOM), Optional.empty(), Optional.empty());
+        when(gameStateService.getLastKnownGame(any())).thenReturn(Optional.of(DOOM));
+        when(gameStateService.hasChanged(u1, DOOM)).thenReturn(false);
+        SchedulerService service = withGrace(300);
+        Instant start = Instant.parse("2026-11-29T21:23:00Z");
+
+        service.poll(start);                    // first miss
+        service.poll(start.plusSeconds(200));   // back
+        service.poll(start.plusSeconds(260));   // missing again: the grace counts from here
+        service.poll(start.plusSeconds(400));   // 140 s later, still within it
+
+        verify(gameStateService, never()).clearState(any());
+    }
+
     @Test
     void aManualCheckWithoutTheGame_endsItAtOnce() {
         UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());

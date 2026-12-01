@@ -38,7 +38,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletableFuture;
@@ -72,11 +71,12 @@ public class SchedulerService implements SchedulingConfigurer {
     /** The stopped provider each chain was last told about, so the log gets one line per stop and chain. */
     private final Map<UUID, GetterConfig.Provider> frozenChains = new ConcurrentHashMap<>();
     /**
-     * The users whose last cycle found no game while one was known: a game ends only on a second cycle in a row
-     * without it, since a platform sometimes answers a lone empty presence mid-game (Xbox's bare "Offline"). A manual
-     * check ends it at once.
+     * The users whose known game went missing, with the start of the first cycle that missed it. A game ends only
+     * on a second cycle in a row without it and once {@link PollCadence#gameEndGraceSeconds()} has passed since that
+     * first miss: platforms answer empty presences mid-game, alone (Xbox's bare "Offline") or for minutes on end
+     * (Steam dropping Deadlock about 2.5 min in every 3). A manual check ends it at once.
      */
-    private final Set<UUID> unconfirmedEnds = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, Instant> missingSince = new ConcurrentHashMap<>();
 
     /**
      * Guards the prefetch→process→clear cycle so a manual {@link #triggerManualCheck}
@@ -103,6 +103,11 @@ public class SchedulerService implements SchedulingConfigurer {
 
     /** One cycle of the loop: polls the active accounts whose tier interval has elapsed. */
     public void poll() {
+        poll(Instant.now());
+    }
+
+    /** {@link #poll()} as of {@code now}, the instant the cycle is dated by. */
+    void poll(Instant now) {
         if (!siteRole.isActive()) {
             return;
         }
@@ -110,7 +115,6 @@ public class SchedulerService implements SchedulingConfigurer {
         cycleLock.lock();
         try {
             // Without the simulation, the fictitious accounts of the mock profile are left alone: no platform knows them
-            Instant now = Instant.now();
             List<UserAccount> dueUsers = userAccountRepository
                 .findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE).stream()
                 .filter(user -> !SimulationGate.ignoresFictitious(simulationGate, user))
@@ -122,7 +126,7 @@ public class SchedulerService implements SchedulingConfigurer {
             for (UserAccount user : dueUsers) {
                 pollCadence.markPolled(user.getId(), now);
                 try {
-                    processUser(user, false);
+                    processUser(user, false, now);
                 } catch (Exception e) {
                     log.error("Unexpected error during polling for user {}", user.getId(), e);
                 }
@@ -144,7 +148,7 @@ public class SchedulerService implements SchedulingConfigurer {
         cycleLock.lock();
         try {
             prefetch(List.of(user));
-            processUser(user, true);
+            processUser(user, true, Instant.now());
             meterRegistry.counter("catapult.scheduler.manual-checks").increment();
         } finally {
             clearPrefetchCaches();
@@ -202,15 +206,15 @@ public class SchedulerService implements SchedulingConfigurer {
      * the cycle explained in a {@link DetectionTrace}, recorded once the cycle and its synchronous listeners are done.
      */
     /** {@code manual}: a check someone asked for, whose empty answer ends the game at once. */
-    private void processUser(UserAccount user, boolean manual) {
+    private void processUser(UserAccount user, boolean manual, Instant now) {
         DebugContext.runAs(user.getId(), () -> {
             try (var trace = DetectionTrace.openIfDebugged(debugMembers, debugRecorder, user.getId())) {
-                FreshDetection.runIf(manual, () -> detect(user, manual));
+                FreshDetection.runIf(manual, () -> detect(user, manual, now));
             }
         });
     }
 
-    private void detect(UserAccount user, boolean manual) {
+    private void detect(UserAccount user, boolean manual, Instant now) {
         Optional<DetectedGame> detected;
         try {
             detected = gameGetterChain.resolve(user);
@@ -240,7 +244,7 @@ public class SchedulerService implements SchedulingConfigurer {
         boolean firstSinceStart = gameStateService.markObserved(user);
 
         if (detected.isPresent()) {
-            unconfirmedEnds.remove(user.getId());
+            missingSince.remove(user.getId());
             DetectedGame game = detected.get();
             if (gameStateService.hasChanged(user, game)) {
                 if (DetectionTrace.active()) {
@@ -255,13 +259,15 @@ public class SchedulerService implements SchedulingConfigurer {
             }
         } else {
             Optional<DetectedGame> last = gameStateService.getLastKnownGame(user);
-            if (last.isPresent() && !manual && unconfirmedEnds.add(user.getId())) {
+            if (last.isPresent() && !manual && !gameEndConfirmed(user, now)) {
                 if (DetectionTrace.active()) {
-                    DetectionTrace.outcome("unconfirmed", DetectionTrace.details("game", traced(last.get())));
+                    DetectionTrace.outcome("unconfirmed", DetectionTrace.details("game", traced(last.get()),
+                        "missingSince", missingSince.get(user.getId())));
                 }
-                log.debug("No game detected for user {} (was playing): waiting for the next cycle", user.getId());
+                log.debug("No game detected for user {} (was playing): missing since {}, end not confirmed yet",
+                    user.getId(), missingSince.get(user.getId()));
             } else if (last.isPresent()) {
-                unconfirmedEnds.remove(user.getId());
+                missingSince.remove(user.getId());
                 if (DetectionTrace.active()) {
                     DetectionTrace.outcome("cleared", DetectionTrace.details("from", traced(last.get())));
                 }
@@ -269,10 +275,22 @@ public class SchedulerService implements SchedulingConfigurer {
                 log.debug("No game detected for user {} (was playing)", user.getId());
                 eventPublisher.publishEvent(new NoGameDetectedEvent(this, user));
             } else {
-                unconfirmedEnds.remove(user.getId());
+                missingSince.remove(user.getId());
                 DetectionTrace.outcome("nothing", null);
             }
         }
+    }
+
+    /**
+     * Notes a cycle without the user's known game and tells whether its end is confirmed: an earlier cycle missed it
+     * too, and the grace has passed since the first one did.
+     */
+    private boolean gameEndConfirmed(UserAccount user, Instant now) {
+        Instant since = missingSince.putIfAbsent(user.getId(), now);
+        if (since == null) {
+            return false;
+        }
+        return !now.isBefore(since.plusSeconds(pollCadence.gameEndGraceSeconds()));
     }
 
     /** The game the user was last known to play, as the trace shows it; null when unknown or unreadable. */
