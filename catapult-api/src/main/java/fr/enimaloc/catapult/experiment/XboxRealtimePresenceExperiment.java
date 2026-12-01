@@ -9,11 +9,11 @@ import fr.enimaloc.catapult.domain.experiment.ExperimentAssignmentRule.RuleType;
  */
 @ExperimentSpec(
         key         = "xbox.realtime-presence",
-        name        = "Présence Xbox temps réel",
-        description = "Détection Xbox par le WebSocket RTA : la présence n'est relue qu'après un changement signalé",
+        name        = "Xbox realtime presence",
+        description = "Xbox detection through the RTA WebSocket: the presence is only read again after a signalled change",
         variants    = {
-                @ExperimentSpec.Variant(key = "control", name = "Appel REST à chaque cycle", weight = 0, control = true),
-                @ExperimentSpec.Variant(key = "enabled", name = "Présence temps réel", weight = 100)
+                @ExperimentSpec.Variant(key = "control", name = "REST call every cycle", weight = 0, control = true),
+                @ExperimentSpec.Variant(key = "enabled", name = "Realtime presence", weight = 100)
         },
         rules = @ExperimentSpec.Rule(type = RuleType.RANDOM, percent = 100)
 )
