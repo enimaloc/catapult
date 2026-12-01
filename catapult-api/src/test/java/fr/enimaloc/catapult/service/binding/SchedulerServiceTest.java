@@ -74,7 +74,7 @@ class SchedulerServiceTest {
         registry = new SimpleMeterRegistry();
         schedulerService = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
-            Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), PollCadences.always(), activityLog, null, null);
+            Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), PollCadences.always(), activityLog, null, null, null);
     }
 
     @Test
@@ -166,7 +166,7 @@ class SchedulerServiceTest {
         return new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
             Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), cadence,
-            activityLog, null, null);
+            activityLog, null, null, null);
     }
 
     @Test
@@ -304,7 +304,7 @@ class SchedulerServiceTest {
 
         SchedulerService service = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
-            Optional.of(steamGetter), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), PollCadences.always(), activityLog, null, null);
+            Optional.of(steamGetter), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), PollCadences.always(), activityLog, null, null, null);
 
         service.poll();
 
@@ -336,7 +336,7 @@ class SchedulerServiceTest {
 
         SchedulerService service = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
-            Optional.of(steamGetter), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), PollCadences.always(), activityLog, null, null);
+            Optional.of(steamGetter), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), PollCadences.always(), activityLog, null, null, null);
         when(gameGetterChain.resolve(user)).thenReturn(Optional.empty());
         when(gameStateService.getLastKnownGame(user)).thenReturn(Optional.empty());
 
@@ -365,7 +365,7 @@ class SchedulerServiceTest {
         SchedulerService service = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
             Optional.of(steamGetter), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(),
-            cadence, activityLog, null, null);
+            cadence, activityLog, null, null, null);
 
         service.poll();
 
@@ -384,7 +384,7 @@ class SchedulerServiceTest {
         SchedulerService service = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
             Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(),
-            cadence, activityLog, null, null);
+            cadence, activityLog, null, null, null);
 
         service.triggerManualCheck(user);
 
@@ -399,7 +399,7 @@ class SchedulerServiceTest {
         SchedulerService service = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
             Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(),
-            cadence, activityLog, null, null);
+            cadence, activityLog, null, null, null);
         Instant t0 = Instant.parse("2026-11-04T12:00:00Z");
         SimpleTriggerContext context = new SimpleTriggerContext(Clock.fixed(t0, ZoneOffset.UTC));
         Trigger trigger = service.pollTrigger();
@@ -439,7 +439,7 @@ class SchedulerServiceTest {
         when(gameStateService.getLastKnownGame(any())).thenReturn(Optional.empty());
         SchedulerService service = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
-            Optional.of(steamGetter), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), PollCadences.always(), activityLog, null, null);
+            Optional.of(steamGetter), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), PollCadences.always(), activityLog, null, null, null);
 
         service.poll();
 
@@ -457,7 +457,7 @@ class SchedulerServiceTest {
         when(gameStateService.getLastKnownGame(any())).thenReturn(Optional.empty());
         SchedulerService service = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
-            Optional.empty(), Optional.empty(), bindingService, SimulationGates.of(mock(SimulationGate.class)), SiteRoles.active(), PollCadences.always(), activityLog, null, null);
+            Optional.empty(), Optional.empty(), bindingService, SimulationGates.of(mock(SimulationGate.class)), SiteRoles.active(), PollCadences.always(), activityLog, null, null, null);
 
         service.poll();
 
@@ -468,7 +468,7 @@ class SchedulerServiceTest {
     void poll_doesNothingOnStandby() {
         SchedulerService standby = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
-            Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.standby(), PollCadences.always(), activityLog, null, null);
+            Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.standby(), PollCadences.always(), activityLog, null, null, null);
 
         standby.poll();
 
@@ -498,7 +498,7 @@ class SchedulerServiceTest {
         SchedulerService traced = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
             Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(),
-            PollCadences.always(), activityLog, debugMembers, recorder);
+            PollCadences.always(), activityLog, debugMembers, recorder, null);
 
         for (int i = 0; i < cycles; i++) {
             if (manual) {
@@ -638,7 +638,7 @@ class SchedulerServiceTest {
         SchedulerService traced = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
             Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(),
-            PollCadences.always(), activityLog, debugMembers, recorder);
+            PollCadences.always(), activityLog, debugMembers, recorder, null);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> traced.triggerManualCheck(user))
             .hasMessage("db down");
@@ -658,7 +658,7 @@ class SchedulerServiceTest {
         SchedulerService plain = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
             Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(),
-            PollCadences.always(), activityLog, debugMembers, recorder);
+            PollCadences.always(), activityLog, debugMembers, recorder, null);
 
         plain.triggerManualCheck(user);
 

@@ -67,6 +67,8 @@ public class SchedulerService implements SchedulingConfigurer {
     /** Null in tests that build the service by hand: no detection is traced then. */
     private final DebugMemberRegistry debugMembers;
     private final DebugExchangeRecorder debugRecorder;
+    /** Null in tests that build the service by hand: no oscillation is watched then. */
+    private final DetectionOscillationWatch oscillationWatch;
 
     /** The stopped provider each chain was last told about, so the log gets one line per stop and chain. */
     private final Map<UUID, GetterConfig.Provider> frozenChains = new ConcurrentHashMap<>();
@@ -241,6 +243,9 @@ public class SchedulerService implements SchedulingConfigurer {
             return;
         }
         frozenChains.remove(user.getId());
+        if (oscillationWatch != null && !manual) {
+            oscillationWatch.observe(user, detected, now);
+        }
         boolean firstSinceStart = gameStateService.markObserved(user);
 
         if (detected.isPresent()) {
