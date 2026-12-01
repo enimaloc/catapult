@@ -247,7 +247,7 @@ public class SchedulerService implements SchedulingConfigurer {
         }
         frozenChains.remove(user.getId());
         if (oscillationWatch != null && !manual && oscillationWatch.observe(user, detected, now)) {
-            hold(user, detected);
+            hold(user, detected, now);
             return;
         }
         if (heldUsers.remove(user.getId())) {
@@ -295,11 +295,16 @@ public class SchedulerService implements SchedulingConfigurer {
     }
 
     /**
-     * Applies nothing of an oscillating detection: the channel keeps its category, and a game missing now gets a
-     * fresh grace once the detection resumes. The member's activity log says so once per episode.
+     * Applies nothing of an oscillating detection: the channel keeps its category. The absence of the game is still
+     * dated, so the game-end grace runs during the hold and a game gone for good ends as soon as it resumes. The
+     * member's activity log says so once per episode.
      */
-    private void hold(UserAccount user, Optional<DetectedGame> detected) {
-        missingSince.remove(user.getId());
+    private void hold(UserAccount user, Optional<DetectedGame> detected, Instant now) {
+        if (detected.isPresent()) {
+            missingSince.remove(user.getId());
+        } else {
+            missingSince.putIfAbsent(user.getId(), now);
+        }
         if (heldUsers.add(user.getId())) {
             activityLogService.addEntry(user.getId(), "WARN", "Game detection keeps flipping: category changes are"
                 + " paused until it has been stable for a few minutes");

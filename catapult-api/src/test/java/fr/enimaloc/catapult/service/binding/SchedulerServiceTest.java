@@ -250,6 +250,52 @@ class SchedulerServiceTest {
         verify(activityLog).addEntry(eq(u1.getId()), eq("INFO"), any());
     }
 
+    /** A service with a 300 s grace whose oscillation watch holds the given cycles. */
+    private SchedulerService heldWithGrace(UserAccount user, Boolean first, Boolean... next) {
+        PollCadence cadence = PollCadences.always();
+        when(cadence.gameEndGraceSeconds()).thenReturn(300L);
+        DetectionOscillationWatch watch = mock(DetectionOscillationWatch.class);
+        when(watch.observe(eq(user), any(), any())).thenReturn(first, next);
+        return new SchedulerService(
+            userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
+            Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), cadence,
+            activityLog, null, null, watch);
+    }
+
+    @Test
+    void aGameGoneDuringTheHold_endsAsSoonAsItResumes() {
+        UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());
+        when(userAccountRepository.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE)).thenReturn(List.of(u1));
+        when(gameGetterChain.resolve(any())).thenReturn(Optional.empty());
+        when(gameStateService.getLastKnownGame(any())).thenReturn(Optional.of(DOOM));
+        SchedulerService service = heldWithGrace(u1, true, true, false);
+        Instant quit = Instant.parse("2026-11-29T21:44:00Z");
+
+        service.poll(quit);                   // held: the absence is dated
+        service.poll(quit.plusSeconds(150));  // held
+        service.poll(quit.plusSeconds(300));  // resumes 5 min later: the grace is already over
+
+        verify(gameStateService).clearState(u1);
+        verify(eventPublisher).publishEvent(any(NoGameDetectedEvent.class));
+    }
+
+    @Test
+    void aGameSeenDuringTheHold_restartsTheGrace() {
+        UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());
+        when(userAccountRepository.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE)).thenReturn(List.of(u1));
+        when(gameGetterChain.resolve(any())).thenReturn(Optional.empty(), Optional.of(DOOM), Optional.empty());
+        when(gameStateService.getLastKnownGame(any())).thenReturn(Optional.of(DOOM));
+        SchedulerService service = heldWithGrace(u1, true, true, false);
+        Instant t = Instant.parse("2026-11-29T21:44:00Z");
+
+        service.poll(t);                    // held, missing
+        service.poll(t.plusSeconds(150));   // held, the game is back
+        service.poll(t.plusSeconds(300));   // resumes, missing again: a first miss, not an end
+
+        verify(gameStateService, never()).clearState(any());
+        verify(eventPublisher, never()).publishEvent(any(NoGameDetectedEvent.class));
+    }
+
     @Test
     void aManualCheck_isNeverHeld() {
         UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());
