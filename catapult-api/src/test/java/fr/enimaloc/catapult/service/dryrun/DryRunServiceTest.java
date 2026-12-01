@@ -2,7 +2,9 @@ package fr.enimaloc.catapult.service.dryrun;
 
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.dryrun.MemberDryRun;
+import fr.enimaloc.catapult.domain.dryrun.MemberDryRunGrant;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
+import fr.enimaloc.catapult.repository.dryrun.MemberDryRunGrantRepository;
 import fr.enimaloc.catapult.repository.dryrun.MemberDryRunRepository;
 import fr.enimaloc.catapult.service.ActivityLogService;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,6 +35,7 @@ class DryRunServiceTest {
     static final Instant NOW = Instant.parse("2026-11-20T10:00:00Z");
 
     final MemberDryRunRepository dryRuns = mock(MemberDryRunRepository.class);
+    final MemberDryRunGrantRepository grants = mock(MemberDryRunGrantRepository.class);
     final UserAccountRepository users = mock(UserAccountRepository.class);
     final ActivityLogService activityLog = mock(ActivityLogService.class);
     final List<Object> events = new java.util.ArrayList<>();
@@ -47,7 +50,7 @@ class DryRunServiceTest {
         account.setId(member);
         when(users.findById(member)).thenReturn(Optional.of(account));
         when(dryRuns.save(any(MemberDryRun.class))).thenAnswer(i -> i.getArgument(0));
-        service = new DryRunService(dryRuns, users, registry, activityLog, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new DryRunService(dryRuns, grants, users, registry, activityLog, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private MemberDryRun stored() {
@@ -112,7 +115,7 @@ class DryRunServiceTest {
             throw new IllegalStateException("boom");
         });
         failing.activate(member);
-        service = new DryRunService(dryRuns, users, failing, activityLog, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new DryRunService(dryRuns, grants, users, failing, activityLog, Clock.fixed(NOW, ZoneOffset.UTC));
 
         service.disable(member, member);
 
@@ -158,5 +161,100 @@ class DryRunServiceTest {
         assertThat(service.activeAmong(List.of(member, other))).isEqualTo(Set.of(member));
         assertThat(service.activeAmong(List.of())).isEmpty();
         verify(dryRuns).findAllById(any());
+    }
+
+    private MemberDryRunGrant granted() {
+        MemberDryRunGrant grant = new MemberDryRunGrant();
+        grant.setUserId(member);
+        grant.setGrantedBy(admin);
+        grant.setGrantedAt(NOW.minusSeconds(60));
+        when(grants.findById(member)).thenReturn(Optional.of(grant));
+        return grant;
+    }
+
+    @Test
+    void disableByMember_keepsTheirRightToTurnItBackOn() {
+        MemberDryRun row = stored();
+
+        service.disableByMember(member);
+
+        verify(dryRuns).delete(row);
+        ArgumentCaptor<MemberDryRunGrant> grant = ArgumentCaptor.forClass(MemberDryRunGrant.class);
+        verify(grants).save(grant.capture());
+        assertThat(grant.getValue().getUserId()).isEqualTo(member);
+        assertThat(grant.getValue().getGrantedBy()).isEqualTo(admin);
+        assertThat(grant.getValue().getGrantedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void disableByMember_outOfDryRun_grantsNothing() {
+        when(dryRuns.findById(member)).thenReturn(Optional.empty());
+
+        service.disableByMember(member);
+
+        verify(grants, never()).save(any());
+    }
+
+    @Test
+    void disableByAnAdmin_takesTheRightAway_evenWhenAlreadyOff() {
+        when(dryRuns.findById(member)).thenReturn(Optional.empty());
+
+        service.disable(admin, member);
+
+        verify(grants).deleteById(member);
+        verify(grants, never()).save(any());
+    }
+
+    @Test
+    void enableByAnAdmin_spendsTheMembersRight() {
+        service.enable(admin, member);
+
+        verify(grants).deleteById(member);
+    }
+
+    @Test
+    void reenable_withTheRight_putsTheMemberBackUnderTheSameAdmin() {
+        MemberDryRunGrant grant = granted();
+
+        MemberDryRun row = service.reenable(member);
+
+        assertThat(row.getEnabledBy()).isEqualTo(admin);
+        assertThat(row.getEnabledAt()).isEqualTo(NOW);
+        verify(grants).delete(grant);
+        assertThat(registry.isActive(member)).isTrue();
+        verify(activityLog).addEntry(member, "INFO", "Dry run turned on again by the member");
+    }
+
+    @Test
+    void reenable_withoutTheRight_isForbidden() {
+        when(grants.findById(member)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.reenable(member)).isInstanceOfSatisfying(ResponseStatusException.class,
+                e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+        verify(dryRuns, never()).save(any());
+    }
+
+    @Test
+    void reenable_whenAlreadyOn_isAConflict_andKeepsTheRight() {
+        granted();
+        stored();
+
+        assertThatThrownBy(() -> service.reenable(member)).isInstanceOfSatisfying(ResponseStatusException.class,
+                e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        verify(grants, never()).delete(any());
+    }
+
+    @Test
+    void canReenable_and_reenableableAmong_readTheRights() {
+        UUID other = UUID.randomUUID();
+        MemberDryRunGrant grant = new MemberDryRunGrant();
+        grant.setUserId(member);
+        when(grants.existsById(member)).thenReturn(true);
+        when(grants.findAllById(List.of(member, other))).thenReturn(List.of(grant));
+
+        assertThat(service.canReenable(member)).isTrue();
+        assertThat(service.canReenable(other)).isFalse();
+        assertThat(service.reenableableAmong(List.of(member, other))).containsExactly(member);
+        assertThat(service.reenableableAmong(List.of())).isEmpty();
     }
 }

@@ -120,6 +120,26 @@ class DryRunSecurityTest {
         mvc.perform(post("/api/internal/users/" + member.getId() + "/dry-run/disable").with(remote())
                         .with(as(member, "ROLE_USER")).with(csrf()))
                 .andExpect(status().isNoContent());
-        verify(dryRunService).disable(member.getId(), member.getId());
+        verify(dryRunService).disableByMember(member.getId());
+    }
+
+    @Test
+    void aMemberCanOnlyTurnTheirOwnBackOn() throws Exception {
+        UserAccount member = registered("member");
+        UserAccount other = registered("other");
+
+        mvc.perform(post("/api/internal/users/" + other.getId() + "/dry-run/enable").with(remote())
+                        .with(as(member, "ROLE_USER")).with(csrf()))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(dryRunService);
+
+        MemberDryRun row = new MemberDryRun();
+        row.setUserId(member.getId());
+        row.setEnabledAt(java.time.Instant.parse("2026-12-01T10:00:00Z"));
+        when(dryRunService.reenable(member.getId())).thenReturn(row);
+        mvc.perform(post("/api/internal/users/" + member.getId() + "/dry-run/enable").with(remote())
+                        .with(as(member, "ROLE_USER")).with(csrf()))
+                .andExpect(status().isOk());
+        verify(dryRunService).reenable(member.getId());
     }
 }
