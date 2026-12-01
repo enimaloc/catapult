@@ -21,7 +21,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
+import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -31,8 +33,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -55,7 +60,8 @@ class XboxGameGetterTest {
 
     @BeforeEach
     void setup() {
-        getter = new XboxGameGetter(restClient, oAuthTokenRepository, tokenService, apiObservations, Optional.empty());
+        getter = new XboxGameGetter(restClient, oAuthTokenRepository, tokenService, apiObservations, Optional.empty(),
+            new XboxTitleDetailCache(Clock.systemUTC()));
         ReflectionTestUtils.setField(getter, "titleIdBlacklistRaw", "1626579248");
         ReflectionTestUtils.invokeMethod(getter, "init");
 
@@ -305,6 +311,56 @@ class XboxGameGetterTest {
         when(responseSpec.body(Map.class)).thenReturn(presence).thenThrow(serviceUnavailable());
 
         assertThatThrownBy(() -> getter.getCurrentGame(user)).isInstanceOf(DetectionTimeoutException.class);
+    }
+
+    // --- Titlehub cache ---
+
+    @Test
+    void titleDetailFetchedOncePerTitle() {
+        Map<String, Object> halo = Map.of("id", "1234", "name", "Halo Infinite", "state", "Active");
+        doReturn(presence(halo), titlehub("Game", "9NP1P1WFS0LB"), presence(halo)).when(responseSpec).body(Map.class);
+
+        Optional<DetectedGame> first = getter.getCurrentGame(user);
+        Optional<DetectedGame> second = getter.getCurrentGame(user);
+
+        verify(getSpec, times(1)).uri(contains("titlehub"), any(Object[].class));
+        assertThat(first).isPresent();
+        assertThat(second).isPresent();
+        assertThat(second.get().getSourceId()).isEqualTo("9NP1P1WFS0LB").isEqualTo(first.get().getSourceId());
+    }
+
+    @Test
+    void failedTitleDetailIsRetriedNextCycle() {
+        Map<String, Object> halo = Map.of("id", "1234", "name", "Halo Infinite", "state", "Active");
+        doReturn(presence(halo))
+            .doThrow(new RestClientException("boom"))
+            .doReturn(presence(halo))
+            .doReturn(titlehub("Game", "9NP1P1WFS0LB"))
+            .when(responseSpec).body(Map.class);
+
+        getter.getCurrentGame(user);
+        Optional<DetectedGame> second = getter.getCurrentGame(user);
+
+        verify(getSpec, times(2)).uri(contains("titlehub"), any(Object[].class));
+        assertThat(second).isPresent();
+        assertThat(second.get().getSourceId()).isEqualTo("9NP1P1WFS0LB");
+    }
+
+    @Test
+    void titlehub503IsNotCached() {
+        Map<String, Object> halo = Map.of("id", "1234", "name", "Halo Infinite", "state", "Active");
+        doReturn(presence(halo))
+            .doThrow(HttpServerErrorException.create(HttpStatus.SERVICE_UNAVAILABLE, "unavailable",
+                HttpHeaders.EMPTY, new byte[0], null))
+            .doReturn(presence(halo))
+            .doReturn(titlehub("Game", "9NP1P1WFS0LB"))
+            .when(responseSpec).body(Map.class);
+
+        assertThatThrownBy(() -> getter.getCurrentGame(user)).isInstanceOf(DetectionTimeoutException.class);
+        Optional<DetectedGame> second = getter.getCurrentGame(user);
+
+        verify(getSpec, times(2)).uri(contains("titlehub"), any(Object[].class));
+        assertThat(second).isPresent();
     }
 
     // --- Detection trace ---
