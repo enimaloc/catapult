@@ -106,6 +106,8 @@ class MockAdminControllerTest {
             if (b.twOverride()) fields.put(p + "twOverride", "on");
             if (!b.ccls().isEmpty()) fields.put(p + "ccls", String.join(",", b.ccls()));
             if (!b.tws().isEmpty()) fields.put(p + "tws", String.join(",", b.tws()));
+            if (b.parentName() != null) fields.put(p + "parentName", b.parentName());
+            if (b.parentBindingId() != null) fields.put(p + "parentBindingId", b.parentBindingId());
         }
         List<ChannelDto> moderated = data.getModeratedChannels();
         for (int i = 0; i < moderated.size(); i++) {
@@ -286,6 +288,19 @@ class MockAdminControllerTest {
     }
 
     @Test
+    void apply_withAddVariant_appendsAWowForeverVariant_thatKeepsItsParentOnTheNextSave() throws Exception {
+        int before = data.getBinding().size();
+
+        mvc.perform(form().param("addVariant", "true")).andExpect(redirectedUrl("/mock/admin"));
+        mvc.perform(form());
+
+        assertThat(data.getBinding()).hasSize(before + 1).last().satisfies(b -> {
+            assertThat(b.sourceName()).isEqualTo("WoW: Forever");
+            assertThat(b.parentName()).isEqualTo("World of Warcraft");
+        });
+    }
+
+    @Test
     void apply_withAddBinding_savesThenAppendsABlankBinding() throws Exception {
         int before = data.getBinding().size();
 
@@ -450,5 +465,54 @@ class MockAdminControllerTest {
                 .andExpect(flash().attribute("broadcastResult", "Champ invalide."));
 
         verify(mockApiService, never()).adminBroadcast(any());
+    }
+
+    private void readyWithTemplate(String template) {
+        data.setGuestStarsState("READY");
+        data.saveTitleSettings(true, template);
+        data.setChannelLive(true);
+    }
+
+    @Test
+    void mockGuestArrivalUpdatesTitle() throws Exception {
+        readyWithTemplate("Live {{GUEST_STARS}}");
+
+        mvc.perform(post("/mock/admin/guest-star/add").with(csrf()).param("name", "Alice"))
+                .andExpect(redirectedUrl("/mock/admin"));
+
+        assertThat(data.getGuestStars()).containsExactly("MockGuest1", "MockGuest2", "Alice");
+        assertThat(data.getStreamTitle()).isEqualTo("Live MockGuest1, MockGuest2, Alice");
+
+        mvc.perform(post("/mock/admin/guest-star/remove").with(csrf()).param("name", "MockGuest1"));
+        assertThat(data.getStreamTitle()).isEqualTo("Live MockGuest2, Alice");
+    }
+
+    @Test
+    void mockHandEditedTitleKept() throws Exception {
+        readyWithTemplate("Live {{GUEST_STARS}}");
+        mvc.perform(post("/mock/admin/guest-star/title").with(csrf()).param("title", "Mon titre à moi"));
+
+        mvc.perform(post("/mock/admin/guest-star/add").with(csrf()).param("name", "Alice"));
+
+        assertThat(data.getStreamTitle()).isEqualTo("Mon titre à moi");
+    }
+
+    @Test
+    void mockGuestStarStateChangedFromTheAdmin() throws Exception {
+        mvc.perform(post("/mock/admin/guest-star/state").with(csrf()).param("state", "READY"));
+        assertThat(data.getUserSettings().titleGuestStars()).isEqualTo("READY");
+
+        mvc.perform(post("/mock/admin/guest-star/state").with(csrf()).param("state", "bogus"));
+        assertThat(data.getUserSettings().titleGuestStars()).as("unknown state ignored").isEqualTo("READY");
+    }
+
+    @Test
+    void theAdminPageShowsTheGuestStarSection() throws Exception {
+        readyWithTemplate("Live {{GUEST_STARS}}");
+        mvc.perform(post("/mock/admin/guest-star/add").with(csrf()).param("name", "Alice"));
+
+        String page = mvc.perform(get("/mock/admin")).andReturn().getResponse().getContentAsString();
+
+        assertThat(page).contains("id=\"mock-guest-star-form\"", "Alice", "Live MockGuest1, MockGuest2, Alice");
     }
 }

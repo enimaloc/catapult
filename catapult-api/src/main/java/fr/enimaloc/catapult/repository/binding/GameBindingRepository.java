@@ -29,6 +29,10 @@ public interface GameBindingRepository extends JpaRepository<GameBinding, UUID> 
 
     List<GameBinding> findByUser(UserAccount user);
 
+    /** The channel's bindings of those games, as the parents of a page's game variants. */
+    List<GameBinding> findByUserAndSourceTypeAndSourceIdIn(UserAccount user, GameBinding.SourceType sourceType,
+                                                           java.util.Collection<String> sourceIds);
+
     Optional<GameBinding> findByIdAndUser(UUID id, UserAccount user);
 
     void deleteByUser(UserAccount user);

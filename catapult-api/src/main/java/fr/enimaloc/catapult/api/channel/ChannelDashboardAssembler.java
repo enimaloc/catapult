@@ -1,5 +1,7 @@
 package fr.enimaloc.catapult.api.channel;
 
+import fr.enimaloc.catapult.service.battlenet.BattleNetTitles;
+
 import fr.enimaloc.catapult.common.dto.channel.BindingDto;
 import fr.enimaloc.catapult.common.dto.channel.CclDto;
 import fr.enimaloc.catapult.common.dto.channel.ChannelPageData;
@@ -128,6 +130,7 @@ public class ChannelDashboardAssembler {
     private final fr.enimaloc.catapult.service.osu.OsuLinkService osuLinks;
     private final fr.enimaloc.catapult.service.hypixel.HypixelAccountService hypixelAccounts;
     private final fr.enimaloc.catapult.service.supercell.SupercellAccountService supercellAccounts;
+    private final fr.enimaloc.catapult.service.gueststar.GuestStarConsent guestStarConsent;
 
     @Value("${xbox.enabled:false}")
     private boolean xboxEnabled;
@@ -240,10 +243,20 @@ public class ChannelDashboardAssembler {
             bindings = gameBindingRepository.findByUser(channel, request);
         }
         Map<String, String> boxArts = boxArts(bindings.getContent());
+        Map<String, GameBinding> parents = parents(channel, bindings.getContent());
         List<BindingDto> content = bindings.getContent().stream()
-                .map(binding -> toBindingDto(binding, boxArt(boxArts, binding.getTwitchGameId())))
+                .map(binding -> toBindingDto(binding, boxArt(boxArts, binding.getTwitchGameId()), parents))
                 .toList();
         return new PagedBindings(bindings.getNumber(), bindings.getTotalPages(), bindings.getTotalElements(), content);
+    }
+
+    /** The channel's bindings of the games the page's variants derive from, by source id (one query, none without). */
+    private Map<String, GameBinding> parents(UserAccount channel, List<GameBinding> bindings) {
+        Set<String> ids = bindings.stream().map(GameBinding::parentSourceId).filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (ids.isEmpty()) return Map.of();
+        return gameBindingRepository.findByUserAndSourceTypeAndSourceIdIn(channel, GameBinding.SourceType.BATTLENET, ids)
+                .stream().collect(Collectors.toMap(GameBinding::getSourceId, b -> b, (a, b) -> a));
     }
 
     /** The page's categories' box arts, by Twitch category id, as the category cache knows them (one query). */
@@ -261,12 +274,17 @@ public class ChannelDashboardAssembler {
         return twitchGameId == null ? null : boxArts.get(twitchGameId);
     }
 
-    private static BindingDto toBindingDto(GameBinding binding, String boxArtUrl) {
+    /** A binding of the page; a variant names its parent: the parent's binding, or the game when there is none. */
+    private static BindingDto toBindingDto(GameBinding binding, String boxArtUrl, Map<String, GameBinding> parents) {
+        String parentId = binding.parentSourceId();
+        GameBinding parent = parentId == null ? null : parents.get(parentId);
+        String parentName = parentId == null ? null
+                : parent != null ? parent.getSourceName() : BattleNetTitles.displayName(parentId);
         return new BindingDto(binding.getId().toString(), binding.getStatus().name(), binding.getSourceType().name(),
                 binding.getSourceName(), binding.getTwitchGameId(), binding.getTwitchGameName(), binding.isIgnored(),
                 binding.isCclEnabled(), binding.getCcls(), binding.isTwEnabled(), binding.isTwOverride(),
                 binding.getTws(), boxArtUrl, ExtensionSlotSetting.toDtos(binding.getExtensionSlots()),
-                binding.getTitle());
+                binding.getTitle(), parentName, parent == null ? null : parent.getId().toString());
     }
 
     /** Steam state, null without Steam; only the owner's profile is probed live. */
@@ -343,6 +361,9 @@ public class ChannelDashboardAssembler {
         boolean titleConditions = titleAvailable && streamTitle.conditionsAvailableFor(channel);
         // What the title reads of the drops (StreamTitleService#context): the conditions and the drops both on
         boolean titleDrops = titleConditions && dropsGate.isAvailableFor(channel);
+        // Offered the guests, the channel may be enrolled; the settings tell whether the consent is still to give
+        String titleGuestStars = titleAvailable && streamTitle.guestStarsAvailableFor(channel)
+                ? guestStarConsent.state(channel).name() : null;
         return new UserSettingsDto(
                 settings.isCclFeatureEnabled(),
                 settings.getBlockedCcls(),
@@ -371,7 +392,8 @@ public class ChannelDashboardAssembler {
                 settings.getIncompleteFallbackTitle(),
                 streamTitle.previewAvailableFor(channel),
                 titleConditions,
-                titleDrops);
+                titleDrops,
+                titleGuestStars);
     }
 
     // --- DTDD mapping ----------------------------------------------------------------------------
@@ -441,7 +463,8 @@ public class ChannelDashboardAssembler {
         return gameStateService.getLastKnownGame(channel)
                 .flatMap(game -> gameBindingRepository
                         .findByUserAndSourceIdAndSourceType(channel, game.getSourceId(), game.getSourceType()))
-                .map(binding -> toBindingDto(binding, boxArt(boxArts(List.of(binding)), binding.getTwitchGameId())));
+                .map(binding -> toBindingDto(binding, boxArt(boxArts(List.of(binding)), binding.getTwitchGameId()),
+                        parents(channel, List.of(binding))));
     }
 
     /** The detected game, with the id of the channel's binding for it when there is one. */

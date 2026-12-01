@@ -6,7 +6,12 @@ import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.repository.account.OAuthTokenRepository;
 import fr.enimaloc.catapult.service.debug.DetectionTrace;
 import fr.enimaloc.catapult.service.metrics.ExternalApiObservations;
+import fr.enimaloc.catapult.service.dryrun.DryRunRegistry;
+import fr.enimaloc.catapult.service.xbox.XboxActiveTitle;
 import fr.enimaloc.catapult.service.xbox.XboxUserTokenService;
+import fr.enimaloc.catapult.service.xbox.rta.XboxPresenceState;
+import fr.enimaloc.catapult.service.xbox.rta.XboxRealtimePresence;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -53,6 +58,10 @@ public class XboxGameGetter implements GameGetter {
     private final XboxUserTokenService tokenService;
     private final ExternalApiObservations apiObservations;
     private final Optional<MinecraftPresenceGetter> minecraftPresenceGetter;
+    private final XboxTitleDetailCache titleDetailCache;
+    private final Optional<XboxRealtimePresence> realtimePresence;
+    private final DryRunRegistry dryRuns;
+    private final MeterRegistry meterRegistry;
 
     @Value("${xbox.title-id-blacklist:1626579248}")
     private String titleIdBlacklistRaw;
@@ -87,10 +96,10 @@ public class XboxGameGetter implements GameGetter {
             return Optional.empty();
         }
         XboxUserTokenService.XstsSession session = token.get();
-        List<TitlePresence> active = fetchActiveTitles(user, session);
+        List<XboxActiveTitle> active = activeTitles(user, session);
         List<String> skipped = new ArrayList<>();
-        for (TitlePresence title : active) {
-            TitleDetail detail = resolveTitleDetail(session, title.titleId());
+        for (XboxActiveTitle title : active) {
+            XboxTitleDetail detail = resolveTitleDetail(session, title.titleId());
             if (detail.isApp()) {
                 log.debug("Skipping Xbox title {} ({}): Titlehub lists it as {}, not a game",
                     title.titleId(), title.titleName(), detail.type());
@@ -115,8 +124,64 @@ public class XboxGameGetter implements GameGetter {
         return Optional.empty();
     }
 
+    /**
+     * The member's active titles: from their realtime presence state when its socket is healthy and signalled no
+     * change since the last read, else over REST. A fresh detection (asked for, or in dry run)
+     * always reads over REST. A REST answer is stored in the state; a failed one is not, so it is asked again.
+     */
+    private List<XboxActiveTitle> activeTitles(UserAccount user, XboxUserTokenService.XstsSession session) {
+        Optional<XboxPresenceState> state = realtimePresence.flatMap(realtime -> realtime.stateFor(user.getId()));
+        // Debug mode only watches: it reads the presence the same way as without it
+        boolean fresh = FreshDetection.required() || (dryRuns != null && dryRuns.isActive(user.getId()));
+        if (state.isPresent() && !fresh) {
+            Optional<List<XboxActiveTitle>> clean = state.get().cleanPresence();
+            if (clean.isPresent()) {
+                presenceSource("rta-cache");
+                return clean.get();
+            }
+            Optional<List<XboxActiveTitle>> expired = state.get().expiredPresence();
+            if (expired.isPresent()) {
+                return reread(user, session, state.get(), expired.get());
+            }
+        }
+        String source = state.isEmpty() ? "rest-no-rta"
+            : fresh ? "rest-fresh"
+            : state.get().healthy() ? "rest" : "rest-no-rta";
+        long generation = state.map(XboxPresenceState::generation).orElse(0L);
+        presenceSource(source);
+        Optional<List<XboxActiveTitle>> fetched = fetchActiveTitles(user, session);
+        fetched.ifPresent(titles -> state.ifPresent(s -> s.storeIfUnchanged(generation, titles)));
+        return fetched.orElse(List.of());
+    }
+
+    /**
+     * Reads again a presence trusted for too long. Another game replaces it; no game, or a failed read, keeps it:
+     * leaving a game always comes with an RTA event, so only that event may end it.
+     */
+    private List<XboxActiveTitle> reread(UserAccount user, XboxUserTokenService.XstsSession session,
+                                         XboxPresenceState state, List<XboxActiveTitle> cached) {
+        long generation = state.generation();
+        presenceSource("rest-expired");
+        Optional<List<XboxActiveTitle>> fetched = fetchActiveTitles(user, session);
+        if (fetched.isPresent() && !fetched.get().isEmpty()) {
+            state.storeIfUnchanged(generation, fetched.get());
+            return fetched.get();
+        }
+        if (fetched.isPresent()) {
+            state.confirmUnchanged(generation);
+        }
+        DetectionTrace.detail("keptPresence", fetched.isPresent() ? "no title over REST" : "REST read failed");
+        return cached;
+    }
+
+    private void presenceSource(String source) {
+        DetectionTrace.detail("presenceSource", source);
+        meterRegistry.counter("catapult.xbox.presence.source", "source", source).increment();
+    }
+
+    /** The presence's active titles over REST; empty when the call failed (a 503 skips the whole detection). */
     @SuppressWarnings("unchecked")
-    private List<TitlePresence> fetchActiveTitles(UserAccount user, XboxUserTokenService.XstsSession session) {
+    private Optional<List<XboxActiveTitle>> fetchActiveTitles(UserAccount user, XboxUserTokenService.XstsSession session) {
         return apiObservations.observe("xbox", "get_presence", () -> {
             try {
                 Map<String, Object> response = restClient.get()
@@ -125,20 +190,20 @@ public class XboxGameGetter implements GameGetter {
                     .header("x-xbl-contract-version", "3")
                     .retrieve()
                     .body(Map.class);
-                return extractActiveTitles(response);
+                return Optional.of(extractActiveTitles(response));
             } catch (HttpServerErrorException.ServiceUnavailable e) {
                 // An empty presence would read as "stopped playing": the whole detection is skipped instead
                 throw DetectionTimeoutException.unavailable(name(), e);
             } catch (Exception e) {
                 log.warn("Failed to fetch Xbox presence for user {}: {}", user.getId(), e.getMessage());
-                return List.of();
+                return Optional.empty();
             }
         });
     }
 
     @SuppressWarnings("unchecked")
-    private List<TitlePresence> extractActiveTitles(Map<String, Object> response) {
-        List<TitlePresence> active = new ArrayList<>();
+    private List<XboxActiveTitle> extractActiveTitles(Map<String, Object> response) {
+        List<XboxActiveTitle> active = new ArrayList<>();
         if (response == null) return active;
         List<Map<String, Object>> devices = (List<Map<String, Object>>) response.get("devices");
         if (devices == null) return active;
@@ -153,18 +218,29 @@ public class XboxGameGetter implements GameGetter {
                 if (!"Active".equals(state)) continue;
                 String titleId = String.valueOf(title.get("id"));
                 if (titleIdBlacklist.contains(titleId)) continue;
-                active.add(new TitlePresence(titleId, titleName));
+                active.add(new XboxActiveTitle(titleId, titleName));
             }
         }
         return active;
     }
 
     /**
-     * Fetches a title's Titlehub detail in one call: its type ("Game", "App"...) and its Store Product ID
-     * (the format IGDB expects). Falls back to an empty detail if the call fails, except on a 503.
+     * A title's Titlehub detail: its type ("Game", "App"...) and its Store Product ID (the format IGDB expects),
+     * from {@link XboxTitleDetailCache} when a recent answer is known, else in one call. Falls back to an empty
+     * detail (not cached) if the call fails, except on a 503.
      */
+    private XboxTitleDetail resolveTitleDetail(XboxUserTokenService.XstsSession session, String titleId) {
+        Optional<XboxTitleDetail> cached = titleDetailCache.get(titleId);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+        XboxTitleDetail fetched = fetchTitleDetail(session, titleId);
+        titleDetailCache.put(titleId, fetched);
+        return fetched;
+    }
+
     @SuppressWarnings("unchecked")
-    private TitleDetail resolveTitleDetail(XboxUserTokenService.XstsSession session, String titleId) {
+    private XboxTitleDetail fetchTitleDetail(XboxUserTokenService.XstsSession session, String titleId) {
         return apiObservations.observe("xbox", "get_title_detail", () -> {
             try {
                 Map<String, Object> response = restClient.get()
@@ -180,16 +256,16 @@ public class XboxGameGetter implements GameGetter {
                 throw DetectionTimeoutException.unavailable(name(), e);
             } catch (Exception e) {
                 log.warn("Failed to fetch Xbox title detail for titleId {}: {}", titleId, e.getMessage());
-                return TitleDetail.EMPTY;
+                return XboxTitleDetail.EMPTY;
             }
         });
     }
 
     @SuppressWarnings("unchecked")
-    private TitleDetail extractTitleDetail(Map<String, Object> response) {
-        if (response == null) return TitleDetail.EMPTY;
+    private XboxTitleDetail extractTitleDetail(Map<String, Object> response) {
+        if (response == null) return XboxTitleDetail.EMPTY;
         List<Map<String, Object>> titles = (List<Map<String, Object>>) response.get("titles");
-        if (titles == null || titles.isEmpty()) return TitleDetail.EMPTY;
+        if (titles == null || titles.isEmpty()) return XboxTitleDetail.EMPTY;
         Map<String, Object> first = titles.getFirst();
         Object type = first.get("type");
         String typeName = type == null ? null : String.valueOf(type);
@@ -202,18 +278,6 @@ public class XboxGameGetter implements GameGetter {
                 if (availabilityId != null) productId = Optional.of(String.valueOf(availabilityId));
             }
         }
-        return new TitleDetail(typeName, productId);
-    }
-
-    private record TitlePresence(String titleId, String titleName) {}
-
-    /** Titlehub's view of a title; {@code type} is null when Titlehub did not answer or gave none. */
-    private record TitleDetail(String type, Optional<String> productId) {
-        static final TitleDetail EMPTY = new TitleDetail(null, Optional.empty());
-
-        /** A non-blank type that does not name a game ("Game", "DGame"...) is an app (Microsoft Store, Twitch...). */
-        boolean isApp() {
-            return type != null && !type.isBlank() && !type.toLowerCase(java.util.Locale.ROOT).contains("game");
-        }
+        return new XboxTitleDetail(typeName, productId);
     }
 }

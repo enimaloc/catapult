@@ -133,6 +133,8 @@ class ChannelDashboardAssemblerTest {
     private final fr.enimaloc.catapult.service.binding.CustomBindingService customBindings =
             mock(fr.enimaloc.catapult.service.binding.CustomBindingService.class);
     private final TwitchCategoryCacheRepository categoryCache = mock(TwitchCategoryCacheRepository.class);
+    private final fr.enimaloc.catapult.service.gueststar.GuestStarConsent guestStarConsent =
+            org.mockito.Mockito.mock(fr.enimaloc.catapult.service.gueststar.GuestStarConsent.class);
     private final fr.enimaloc.catapult.service.title.StreamTitleService streamTitle =
             mock(fr.enimaloc.catapult.service.title.StreamTitleService.class);
     private final fr.enimaloc.catapult.service.drops.DropsGate dropsGate =
@@ -159,7 +161,7 @@ class ChannelDashboardAssemblerTest {
                         org.mockito.Mockito.mock(fr.enimaloc.catapult.service.premium.PremiumService.class)), categoryCache,
                 streamTitle, dropsGate, dropsCatalog, speedrunAccounts, raAccounts, java.util.Optional.of(blizzardAccounts),
                 bungieLinks, riotAccounts, faceitAccounts, chessAccounts, osuLinks, hypixelAccounts,
-                supercellAccounts);
+                supercellAccounts, guestStarConsent);
         ReflectionTestUtils.setField(assembler, "xboxEnabled", xboxEnabled);
         return assembler;
     }
@@ -381,6 +383,49 @@ class ChannelDashboardAssemblerTest {
 
             assertThat(content).extracting(BindingDto::boxArtUrl)
                     .containsExactly("https://static-cdn.jtvnw.net/ttv-boxart/1-52x72.jpg", null, null);
+        }
+
+        @Test
+        void aVariantNamesItsParentBinding() {
+            GameBinding wow = battleNet("WoW", "World of Warcraft");
+            GameBinding forever = battleNet("WoW:Forever", "WoW: Forever");
+            when(bindings.findByUser(eq(owner), any())).thenReturn(new PageImpl<>(List.of(wow, forever)));
+            when(bindings.findByUserAndSourceTypeAndSourceIdIn(owner, GameBinding.SourceType.BATTLENET, Set.of("WoW")))
+                    .thenReturn(List.of(wow));
+
+            var content = assembler().page(owner, owner, "streamer", 0, null, null).bindings().content();
+
+            assertThat(content).extracting(BindingDto::parentName).containsExactly(null, "World of Warcraft");
+            assertThat(content).extracting(BindingDto::parentBindingId).containsExactly(null, wow.getId().toString());
+        }
+
+        @Test
+        void aVariantWithoutParentBindingNamesTheGame() {
+            GameBinding forever = battleNet("WoW:Forever", "WoW: Forever");
+            when(bindings.findByUser(eq(owner), any())).thenReturn(new PageImpl<>(List.of(forever)));
+            when(bindings.findByUserAndSourceTypeAndSourceIdIn(eq(owner), eq(GameBinding.SourceType.BATTLENET), any()))
+                    .thenReturn(List.of());
+
+            var dto = assembler().page(owner, owner, "streamer", 0, null, null).bindings().content().getFirst();
+
+            assertThat(dto.parentName()).isEqualTo("World of Warcraft");
+            assertThat(dto.parentBindingId()).isNull();
+        }
+
+        @Test
+        void aPageWithoutVariantsAsksNoParents() {
+            when(bindings.findByUser(eq(owner), any()))
+                    .thenReturn(new PageImpl<>(List.of(binding(owner, "1", "Doom"), battleNet("WoW", "World of Warcraft"))));
+
+            assembler().page(owner, owner, "streamer", 0, null, null);
+
+            verify(bindings, never()).findByUserAndSourceTypeAndSourceIdIn(any(), any(), any());
+        }
+
+        private GameBinding battleNet(String sourceId, String name) {
+            GameBinding binding = binding(owner, sourceId, name);
+            binding.setSourceType(GameBinding.SourceType.BATTLENET);
+            return binding;
         }
 
         @Test
@@ -944,6 +989,32 @@ class ChannelDashboardAssemblerTest {
             assertThat(both.titleDropsAvailable()).isTrue();
             assertThat(noConditions.titleConditionsAvailable()).isFalse();
             assertThat(noConditions.titleDropsAvailable()).isFalse();
+        }
+
+        @Test
+        void titleGuestStarsOfferedWithState() {
+            when(streamTitle.isAvailableFor(owner)).thenReturn(true);
+            when(streamTitle.guestStarsAvailableFor(owner)).thenReturn(true);
+            when(guestStarConsent.state(owner)).thenReturn(
+                    fr.enimaloc.catapult.service.gueststar.GuestStarConsent.State.NEEDS_CONSENT);
+            assertThat(assembler().settings(owner).titleGuestStars()).isEqualTo("NEEDS_CONSENT");
+
+            when(guestStarConsent.state(owner)).thenReturn(
+                    fr.enimaloc.catapult.service.gueststar.GuestStarConsent.State.READY);
+            assertThat(assembler().settings(owner).titleGuestStars()).isEqualTo("READY");
+        }
+
+        @Test
+        void titleGuestStarsNullOutsideExperiment() {
+            when(streamTitle.isAvailableFor(owner)).thenReturn(true);
+            when(streamTitle.guestStarsAvailableFor(owner)).thenReturn(false);
+            assertThat(assembler().settings(owner).titleGuestStars()).isNull();
+
+            clearInvocations(streamTitle);
+            when(streamTitle.isAvailableFor(owner)).thenReturn(false);
+            when(streamTitle.guestStarsAvailableFor(owner)).thenReturn(true);
+            assertThat(assembler().settings(owner).titleGuestStars()).isNull();
+            verify(streamTitle, never()).guestStarsAvailableFor(owner);
         }
 
         @Test

@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.binding;
 
+import fr.enimaloc.catapult.getter.FreshDetection;
 import fr.enimaloc.catapult.service.debug.DebugContext;
 import fr.enimaloc.catapult.service.debug.DebugExchangeRecorder;
 import fr.enimaloc.catapult.service.debug.DebugMemberRegistry;
@@ -67,15 +68,20 @@ public class SchedulerService implements SchedulingConfigurer {
     /** Null in tests that build the service by hand: no detection is traced then. */
     private final DebugMemberRegistry debugMembers;
     private final DebugExchangeRecorder debugRecorder;
+    /** Null in tests that build the service by hand: no oscillation is watched then. */
+    private final DetectionOscillationWatch oscillationWatch;
 
     /** The stopped provider each chain was last told about, so the log gets one line per stop and chain. */
     private final Map<UUID, GetterConfig.Provider> frozenChains = new ConcurrentHashMap<>();
     /**
-     * The users whose last cycle found no game while one was known: a game ends only on a second cycle in a row
-     * without it, since a platform sometimes answers a lone empty presence mid-game (Xbox's bare "Offline"). A manual
-     * check ends it at once.
+     * The users whose known game went missing, with the start of the first cycle that missed it. A game ends only
+     * on a second cycle in a row without it and once {@link PollCadence#gameEndGraceSeconds()} has passed since that
+     * first miss: platforms answer empty presences mid-game, alone (Xbox's bare "Offline") or for minutes on end
+     * (Steam dropping Deadlock about 2.5 min in every 3). A manual check ends it at once.
      */
-    private final Set<UUID> unconfirmedEnds = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, Instant> missingSince = new ConcurrentHashMap<>();
+    /** The users whose oscillating detection is held: nothing it answers is applied until it settles. */
+    private final Set<UUID> heldUsers = ConcurrentHashMap.newKeySet();
 
     /**
      * Guards the prefetch→process→clear cycle so a manual {@link #triggerManualCheck}
@@ -102,6 +108,11 @@ public class SchedulerService implements SchedulingConfigurer {
 
     /** One cycle of the loop: polls the active accounts whose tier interval has elapsed. */
     public void poll() {
+        poll(Instant.now());
+    }
+
+    /** {@link #poll()} as of {@code now}, the instant the cycle is dated by. */
+    void poll(Instant now) {
         if (!siteRole.isActive()) {
             return;
         }
@@ -109,7 +120,6 @@ public class SchedulerService implements SchedulingConfigurer {
         cycleLock.lock();
         try {
             // Without the simulation, the fictitious accounts of the mock profile are left alone: no platform knows them
-            Instant now = Instant.now();
             List<UserAccount> dueUsers = userAccountRepository
                 .findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE).stream()
                 .filter(user -> !SimulationGate.ignoresFictitious(simulationGate, user))
@@ -121,7 +131,7 @@ public class SchedulerService implements SchedulingConfigurer {
             for (UserAccount user : dueUsers) {
                 pollCadence.markPolled(user.getId(), now);
                 try {
-                    processUser(user, false);
+                    processUser(user, false, now);
                 } catch (Exception e) {
                     log.error("Unexpected error during polling for user {}", user.getId(), e);
                 }
@@ -143,7 +153,7 @@ public class SchedulerService implements SchedulingConfigurer {
         cycleLock.lock();
         try {
             prefetch(List.of(user));
-            processUser(user, true);
+            processUser(user, true, Instant.now());
             meterRegistry.counter("catapult.scheduler.manual-checks").increment();
         } finally {
             clearPrefetchCaches();
@@ -201,15 +211,15 @@ public class SchedulerService implements SchedulingConfigurer {
      * the cycle explained in a {@link DetectionTrace}, recorded once the cycle and its synchronous listeners are done.
      */
     /** {@code manual}: a check someone asked for, whose empty answer ends the game at once. */
-    private void processUser(UserAccount user, boolean manual) {
+    private void processUser(UserAccount user, boolean manual, Instant now) {
         DebugContext.runAs(user.getId(), () -> {
             try (var trace = DetectionTrace.openIfDebugged(debugMembers, debugRecorder, user.getId())) {
-                detect(user, manual);
+                FreshDetection.runIf(manual, () -> detect(user, manual, now));
             }
         });
     }
 
-    private void detect(UserAccount user, boolean manual) {
+    private void detect(UserAccount user, boolean manual, Instant now) {
         Optional<DetectedGame> detected;
         try {
             detected = gameGetterChain.resolve(user);
@@ -236,10 +246,18 @@ public class SchedulerService implements SchedulingConfigurer {
             return;
         }
         frozenChains.remove(user.getId());
+        if (oscillationWatch != null && !manual && oscillationWatch.observe(user, detected, now)) {
+            hold(user, detected, now);
+            return;
+        }
+        if (heldUsers.remove(user.getId())) {
+            activityLogService.addEntry(user.getId(), "INFO",
+                "Game detection is stable again: category changes resume");
+        }
         boolean firstSinceStart = gameStateService.markObserved(user);
 
         if (detected.isPresent()) {
-            unconfirmedEnds.remove(user.getId());
+            missingSince.remove(user.getId());
             DetectedGame game = detected.get();
             if (gameStateService.hasChanged(user, game)) {
                 if (DetectionTrace.active()) {
@@ -254,13 +272,15 @@ public class SchedulerService implements SchedulingConfigurer {
             }
         } else {
             Optional<DetectedGame> last = gameStateService.getLastKnownGame(user);
-            if (last.isPresent() && !manual && unconfirmedEnds.add(user.getId())) {
+            if (last.isPresent() && !manual && !gameEndConfirmed(user, now)) {
                 if (DetectionTrace.active()) {
-                    DetectionTrace.outcome("unconfirmed", DetectionTrace.details("game", traced(last.get())));
+                    DetectionTrace.outcome("unconfirmed", DetectionTrace.details("game", traced(last.get()),
+                        "missingSince", missingSince.get(user.getId())));
                 }
-                log.debug("No game detected for user {} (was playing): waiting for the next cycle", user.getId());
+                log.debug("No game detected for user {} (was playing): missing since {}, end not confirmed yet",
+                    user.getId(), missingSince.get(user.getId()));
             } else if (last.isPresent()) {
-                unconfirmedEnds.remove(user.getId());
+                missingSince.remove(user.getId());
                 if (DetectionTrace.active()) {
                     DetectionTrace.outcome("cleared", DetectionTrace.details("from", traced(last.get())));
                 }
@@ -268,10 +288,45 @@ public class SchedulerService implements SchedulingConfigurer {
                 log.debug("No game detected for user {} (was playing)", user.getId());
                 eventPublisher.publishEvent(new NoGameDetectedEvent(this, user));
             } else {
-                unconfirmedEnds.remove(user.getId());
+                missingSince.remove(user.getId());
                 DetectionTrace.outcome("nothing", null);
             }
         }
+    }
+
+    /**
+     * Applies nothing of an oscillating detection: the channel keeps its category. The absence of the game is still
+     * dated, so the game-end grace runs during the hold and a game gone for good ends as soon as it resumes. The
+     * member's activity log says so once per episode.
+     */
+    private void hold(UserAccount user, Optional<DetectedGame> detected, Instant now) {
+        if (detected.isPresent()) {
+            missingSince.remove(user.getId());
+        } else {
+            missingSince.putIfAbsent(user.getId(), now);
+        }
+        if (heldUsers.add(user.getId())) {
+            activityLogService.addEntry(user.getId(), "WARN", "Game detection keeps flipping: category changes are"
+                + " paused until it has been stable for a few minutes");
+        }
+        if (DetectionTrace.active()) {
+            DetectionTrace.outcome("held", DetectionTrace.details("answer", detected.map(SchedulerService::traced)
+                .orElse(null)));
+        }
+        log.debug("Detection held for user {}: oscillating", user.getId());
+        meterRegistry.counter("catapult.scheduler.detection.held").increment();
+    }
+
+    /**
+     * Notes a cycle without the user's known game and tells whether its end is confirmed: an earlier cycle missed it
+     * too, and the grace has passed since the first one did.
+     */
+    private boolean gameEndConfirmed(UserAccount user, Instant now) {
+        Instant since = missingSince.putIfAbsent(user.getId(), now);
+        if (since == null) {
+            return false;
+        }
+        return !now.isBefore(since.plusSeconds(pollCadence.gameEndGraceSeconds()));
     }
 
     /** The game the user was last known to play, as the trace shows it; null when unknown or unreadable. */
