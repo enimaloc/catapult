@@ -63,6 +63,12 @@ class EnglishConventionsTest {
                     API + "service/webhook/WebhookSender.java LITERAL",
                     "French notification telling a member Catapult disabled their failing webhook"),
             Map.entry(
+                    API + "service/gameevents/NotableStats.java LITERAL",
+                    "French names of the stats Catapult follows, sent in the stat events' texts (webhooks, Twitchat)"),
+            Map.entry(
+                    WEB + "service/mock/MockGameEvents.java LITERAL",
+                    "French stat names of the mock's game events, as catapult-api sends them"),
+            Map.entry(
                     API + "service/webhook/WebhookBodies.java LITERAL",
                     "French texts of the Discord messages members' webhooks receive (not translated by the web)"),
             Map.entry(
