@@ -2,6 +2,7 @@ package fr.enimaloc.catapult.service.webhook;
 
 import fr.enimaloc.catapult.domain.webhook.Webhook;
 import fr.enimaloc.catapult.domain.webhook.WebhookFormat;
+import fr.enimaloc.catapult.event.outbound.GameEventVariables;
 import fr.enimaloc.catapult.event.outbound.OutboundData;
 import fr.enimaloc.catapult.event.outbound.OutboundEvent;
 import fr.enimaloc.catapult.event.outbound.OutboundEventType;
@@ -235,34 +236,14 @@ public class WebhookBodies {
                 variables.put("games", raid.recap().gamesText());
                 variables.put("sessionDuration", SessionRecap.format(raid.recap().total()));
             }
-            case OutboundData.AchievementUnlocked unlocked -> {
-                OutboundData.AchievementInfo info = unlocked.achievement();
-                variables.put("gameName", name(unlocked.game()));
-                variables.put("provider", nullToEmpty(unlocked.provider()));
-                variables.put("achievementName", nullToEmpty(info.name()));
-                variables.put("achievementDescription", nullToEmpty(info.description()));
-                variables.put("rarity", info.rarityText());
-                variables.put("points", info.points() == null ? "" : info.points().toString());
-            }
-            case OutboundData.StatChanged changed -> putStat(variables, changed.game(), changed.provider(), changed.stat());
-            case OutboundData.ThresholdCrossed crossed -> {
-                putStat(variables, crossed.game(), crossed.provider(), crossed.stat());
-                variables.put("threshold", crossed.threshold().toPlainString());
-            }
+            case OutboundData.AchievementUnlocked unlocked -> variables.putAll(GameEventVariables.of(unlocked));
+            case OutboundData.StatChanged changed -> variables.putAll(GameEventVariables.of(changed));
+            case OutboundData.ThresholdCrossed crossed -> variables.putAll(GameEventVariables.of(crossed));
             case OutboundData.None none -> {
                 // only the channel
             }
         }
         return variables;
-    }
-
-    private static void putStat(Map<String, String> variables, OutboundData.GameRef game, String provider,
-                                OutboundData.StatDelta stat) {
-        variables.put("gameName", name(game));
-        variables.put("provider", nullToEmpty(provider));
-        variables.put("statName", nullToEmpty(stat.name()));
-        variables.put("oldValue", nullToEmpty(stat.oldValue()));
-        variables.put("newValue", nullToEmpty(stat.newValue()));
     }
 
     private static String name(OutboundData.GameRef game) {

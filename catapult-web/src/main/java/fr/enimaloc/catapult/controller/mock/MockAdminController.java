@@ -61,6 +61,12 @@ public class MockAdminController {
     private static final Map<String, String> SAMPLE_RAID = Map.of("raider", "MockRaider",
             "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)\n- Games+Demos (MOLTYN) (1h45)",
             "sessionDuration", "5h15");
+    /** What an achievement or stat event shows besides the game. */
+    private static final Map<String, String> SAMPLE_GAME_EVENT = Map.of("provider", "steam",
+            "achievementName", "Lancement", "achievementDescription", "Lancer une fusée", "rarity", "4,2 %",
+            "points", "10", "statName", "Elo", "oldValue", "1990", "newValue", "2010", "threshold", "2000");
+    private static final java.util.Set<String> GAME_EVENTS = java.util.Set.of("ACHIEVEMENT_UNLOCKED", "STAT_CHANGED",
+            "STAT_THRESHOLD_CROSSED");
 
     private final MockApiService mockApiService;
     private final ApplicationEventPublisher eventPublisher;
@@ -352,6 +358,9 @@ public class MockAdminController {
         Map<String, String> variables = new HashMap<>(Map.of("gameName", gameName, "previousGameName", previousGameName));
         if (RAIDED_BY_MEMBER.equals(event)) {
             variables.putAll(SAMPLE_RAID);
+        }
+        if (GAME_EVENTS.contains(event)) {
+            variables.putAll(SAMPLE_GAME_EVENT);
         }
         int sent = mockApiService.dispatchTwitchatEvent(event, variables);
         redirect.addFlashAttribute("twitchatResult", sent == 0

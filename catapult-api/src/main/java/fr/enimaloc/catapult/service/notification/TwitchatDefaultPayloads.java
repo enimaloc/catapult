@@ -49,6 +49,15 @@ public final class TwitchatDefaultPayloads {
             // {{games}}: one line per (category, game) of the raider's session, see SessionRecap#gamesText.
             Map.entry(TwitchatNotificationEventType.RAIDED_BY_MEMBER, new TwitchatDefaultPayload(
                     "Pendant sa session de stream, {{raider}} a joué à :\n{{games}}", "message", "raid", "Catapult",
+                    new LinkedHashMap<>())),
+            Map.entry(TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED, new TwitchatDefaultPayload(
+                    "{{achievementName}} débloqué sur {{gameName}} !", "message", "achievement", "Catapult",
+                    new LinkedHashMap<>())),
+            Map.entry(TwitchatNotificationEventType.STAT_CHANGED, new TwitchatDefaultPayload(
+                    "{{statName}} : {{oldValue}} → {{newValue}}", "message", "info", "Catapult",
+                    new LinkedHashMap<>())),
+            Map.entry(TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED, new TwitchatDefaultPayload(
+                    "{{statName}} a passé {{threshold}} ({{newValue}})", "message", "info", "Catapult",
                     new LinkedHashMap<>()))
     );
 
