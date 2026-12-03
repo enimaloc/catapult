@@ -60,8 +60,27 @@ public record ChannelPageData(
         /** The owner's Supercell settings; null for anyone else. The player tags and names only. */
         SupercellData supercell,
         /** The owner's webhooks; null for anyone else, or while the webhooks experiment is closed to the channel. */
-        WebhooksStateDto webhooks
+        WebhooksStateDto webhooks,
+        /** True for the owner when the game-events experiment is open to the channel (the cards' event rules). */
+        Boolean gameEvents
 ) {
+    /** A page without the game events. */
+    public ChannelPageData(ChannelUserDto channelUser, String channelUsername, boolean isOwner, boolean isLive,
+                           boolean botEnabled, GameDto currentGame, PagedBindings bindings, List<CclDto> availableCcls,
+                           Set<String> blockedCcls, List<TwDto> availableTws, Set<String> blockedTws,
+                           String filterStatus, String filterSource, SteamData steam, XboxData xbox,
+                           MinecraftData minecraft, BattleNetData battleNet, ObsData obs, TwitchatData twitchat,
+                           CustomBindingsStateDto customBindings, Map<String, DropDto> drops, AnkamaData ankama,
+                           EpicData epic, SpeedrunData speedrun, RetroAchievementsData retroAchievements,
+                           BlizzardStatsData blizzardStats, BungieAccountData bungie, RiotData riot,
+                           FaceitData faceit, ChessData chess, OsuAccountData osu, HypixelData hypixel,
+                           SupercellData supercell, WebhooksStateDto webhooks) {
+        this(channelUser, channelUsername, isOwner, isLive, botEnabled, currentGame, bindings, availableCcls,
+                blockedCcls, availableTws, blockedTws, filterStatus, filterSource, steam, xbox, minecraft, battleNet,
+                obs, twitchat, customBindings, drops, ankama, epic, speedrun, retroAchievements, blizzardStats, bungie,
+                riot, faceit, chess, osu, hypixel, supercell, webhooks, null);
+    }
+
     /** A page without the webhooks. */
     public ChannelPageData(ChannelUserDto channelUser, String channelUsername, boolean isOwner, boolean isLive,
                            boolean botEnabled, GameDto currentGame, PagedBindings bindings, List<CclDto> availableCcls,
@@ -76,7 +95,7 @@ public record ChannelPageData(
         this(channelUser, channelUsername, isOwner, isLive, botEnabled, currentGame, bindings, availableCcls,
                 blockedCcls, availableTws, blockedTws, filterStatus, filterSource, steam, xbox, minecraft, battleNet,
                 obs, twitchat, customBindings, drops, ankama, epic, speedrun, retroAchievements, blizzardStats, bungie,
-                riot, faceit, chess, osu, hypixel, supercell, null);
+                riot, faceit, chess, osu, hypixel, supercell, null, null);
     }
 
     /** A page without the Supercell settings. */
