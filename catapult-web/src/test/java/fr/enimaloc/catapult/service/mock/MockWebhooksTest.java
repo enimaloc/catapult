@@ -73,4 +73,9 @@ class MockWebhooksTest {
         assertThat(webhooks.delete(id)).isEqualTo(204);
         assertThat(webhooks.delete(id)).isEqualTo(404);
     }
+
+    @Test
+    void offersTheGameEvents() {
+        assertThat(MockWebhooks.EVENT_TYPES).contains("achievement.unlocked", "stats.changed", "stats.threshold_crossed");
+    }
 }

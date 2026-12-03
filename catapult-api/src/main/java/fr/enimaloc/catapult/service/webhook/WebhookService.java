@@ -29,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
 import java.time.Clock;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -256,6 +257,10 @@ public class WebhookService {
                 delivery.getLastError(), delivery.getDurationMs(), delivery.getCreatedAt(), delivery.getFinishedAt());
     }
 
+    private static final OutboundData.GameRef SAMPLE_GAME = new OutboundData.GameRef("509658", "Jeu de test", null, null);
+    private static final OutboundData.StatDelta SAMPLE_STAT = new OutboundData.StatDelta("elo", "Elo", "1990", "2010",
+            new BigDecimal("1990"), new BigDecimal("2010"));
+
     /** What a test of {@code type} carries: the same sample values as a Twitchat test. */
     private static OutboundData sample(OutboundEventType type) {
         return switch (type) {
@@ -266,6 +271,12 @@ public class WebhookService {
                     new SessionRecap.Line("Factorio", "Factorio", Duration.ofMinutes(150)),
                     new SessionRecap.Line("Just Chatting", null, Duration.ofMinutes(60))), Duration.ofMinutes(210)));
             case STREAM_STARTED, BOT_ENABLED, BOT_DISABLED, NO_GAME_DETECTED -> new OutboundData.None();
+            case ACHIEVEMENT_UNLOCKED -> new OutboundData.AchievementUnlocked(SAMPLE_GAME, "steam",
+                    new OutboundData.AchievementInfo("TEST", "Succès de test", "Un succès pour essayer", null,
+                            new BigDecimal("4.2"), 10, null));
+            case STATS_CHANGED -> new OutboundData.StatChanged(SAMPLE_GAME, "faceit", SAMPLE_STAT);
+            case STATS_THRESHOLD_CROSSED -> new OutboundData.ThresholdCrossed(SAMPLE_GAME, "faceit", SAMPLE_STAT,
+                    new BigDecimal("2000"), "up");
         };
     }
 }

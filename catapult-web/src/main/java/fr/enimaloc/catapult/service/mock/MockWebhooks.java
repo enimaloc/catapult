@@ -30,7 +30,9 @@ class MockWebhooks {
 
     static final int FREE_LIMIT = 2;
     static final List<String> EVENT_TYPES = List.of("category.changed_by_catapult", "category.changed_manually",
-            "stream.started", "bot.enabled", "bot.disabled", "game.none_detected", "raid.received_from_member");
+            "stream.started", "bot.enabled", "bot.disabled", "game.none_detected", "raid.received_from_member",
+            "achievement.unlocked",
+            "stats.changed", "stats.threshold_crossed");
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final Map<UUID, WebhookDto> webhooks = new LinkedHashMap<>();

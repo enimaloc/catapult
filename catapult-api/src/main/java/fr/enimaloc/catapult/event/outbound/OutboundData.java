@@ -2,6 +2,10 @@ package fr.enimaloc.catapult.event.outbound;
 
 import fr.enimaloc.catapult.service.stream.SessionRecap;
 
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.Locale;
+
 /** What an {@link OutboundEvent} carries, by shape. */
 public sealed interface OutboundData {
 
@@ -15,6 +19,34 @@ public sealed interface OutboundData {
 
     /** Another member raided the channel, after the session {@code recap}. */
     record Raid(String raiderLogin, String raiderDisplayName, SessionRecap recap) implements OutboundData {
+    }
+
+    /** An achievement of the game played, on {@code provider} (its public name, e.g. {@code steam}). */
+    record AchievementUnlocked(GameRef game, String provider, AchievementInfo achievement) implements OutboundData {
+    }
+
+    /** A stat of the game played changed on {@code provider}. */
+    record StatChanged(GameRef game, String provider, StatDelta stat) implements OutboundData {
+    }
+
+    /** A stat crossed a member's {@code threshold}, going {@code up} or {@code down}. */
+    record ThresholdCrossed(GameRef game, String provider, StatDelta stat, BigDecimal threshold, String direction)
+            implements OutboundData {
+    }
+
+    /** An unlocked achievement; rarity (percent of players), points and unlock time are null when unknown. */
+    record AchievementInfo(String id, String name, String description, String iconUrl, BigDecimal rarity,
+                           Integer points, Instant unlockedAt) {
+
+        /** The rarity as people read it ("4,2 %"), empty when unknown. */
+        public String rarityText() {
+            return rarity == null ? "" : String.format(Locale.FRANCE, "%.1f %%", rarity);
+        }
+    }
+
+    /** A stat's two readings, as shown and, when it is a number, as a number (else null). */
+    record StatDelta(String key, String name, String oldValue, String newValue, BigDecimal oldNumber,
+                     BigDecimal newNumber) {
     }
 
     record None() implements OutboundData {

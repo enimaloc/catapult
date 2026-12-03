@@ -10,6 +10,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.Optional;
 
@@ -59,6 +60,24 @@ public class OutboundEventPublisher {
 
     public void raidedByMember(UserAccount target, String raiderLogin, String raiderDisplayName, SessionRecap recap) {
         publish(target, OutboundEventType.RAIDED_BY_MEMBER, new OutboundData.Raid(raiderLogin, raiderDisplayName, recap));
+    }
+
+    public void achievementUnlocked(UserAccount user, String twitchGameId, String gameName, String provider,
+                                    OutboundData.AchievementInfo achievement) {
+        publish(user, OutboundEventType.ACHIEVEMENT_UNLOCKED,
+                new OutboundData.AchievementUnlocked(game(twitchGameId, gameName), provider, achievement));
+    }
+
+    public void statChanged(UserAccount user, String twitchGameId, String gameName, String provider,
+                            OutboundData.StatDelta stat) {
+        publish(user, OutboundEventType.STATS_CHANGED,
+                new OutboundData.StatChanged(game(twitchGameId, gameName), provider, stat));
+    }
+
+    public void thresholdCrossed(UserAccount user, String twitchGameId, String gameName, String provider,
+                                 OutboundData.StatDelta stat, BigDecimal threshold, boolean up) {
+        publish(user, OutboundEventType.STATS_THRESHOLD_CROSSED, new OutboundData.ThresholdCrossed(
+                game(twitchGameId, gameName), provider, stat, threshold, up ? "up" : "down"));
     }
 
     @EventListener
