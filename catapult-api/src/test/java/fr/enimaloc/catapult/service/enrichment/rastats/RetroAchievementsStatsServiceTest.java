@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.enrichment.rastats;
 
+import fr.enimaloc.catapult.service.enrichment.UpstreamBudgetExceededException;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.domain.enrichment.GameEnrichmentCacheEntry;
@@ -307,5 +308,44 @@ class RetroAchievementsStatsServiceTest {
         assertThat(view.status()).isEqualTo(Status.OK);
         assertThat(view.recentAchievements()).isNull();
         verify(client, never()).recentAchievements(anyString(), anyInt(), any());
+    }
+
+    private static RaGameProgress progressOf(List<RaAchievement> achievements) {
+        return new RaGameProgress(228, "Super Mario World", "SNES", null, achievements.size(), 100, 50, 1, 1,
+                null, null, null, null, null, achievements);
+    }
+
+    @Test
+    void freshProgressSkipsTheCacheAndCountsPoints() {
+        when(client.progress(eq(228), eq(ULID), any())).thenReturn(Optional.of(progressOf(List.of(
+                achievement(1, 5, 10, NOW, NOW), achievement(2, 10, 5, NOW, null), achievement(3, 25, 1, null, null)))));
+
+        service.freshGame(user, 228, FetchBudget.UNLIMITED);
+        PlatformStats fresh = service.freshGame(user, 228, FetchBudget.UNLIMITED).orElseThrow();
+
+        verify(client, org.mockito.Mockito.times(2)).progress(eq(228), eq(ULID), any());
+        assertThat(fresh.all()).hasSize(3);
+        assertThat(fresh.all().getFirst().unlocked()).isTrue();
+        assertThat(fresh.extra()).containsEntry("points", 15).containsEntry("hardcorePoints", 5);
+    }
+
+    @Test
+    void freshProgressWithThePoolAsksTheSharedBudget() {
+        when(accountService.credentials(eq(user), eq(Optional.of(row)))).thenReturn(Optional.of(POOL));
+        FetchBudget refusing = new FetchBudget() {
+            @Override
+            public boolean tryAcquire() {
+                return false;
+            }
+
+            @Override
+            public java.time.Duration retryAfter() {
+                return java.time.Duration.ofSeconds(5);
+            }
+        };
+
+        assertThatThrownBy(() -> service.freshGame(user, 228, refusing))
+                .isInstanceOf(UpstreamBudgetExceededException.class);
+        verify(client, never()).progress(anyInt(), anyString(), any());
     }
 }

@@ -6,6 +6,7 @@ import fr.enimaloc.catapult.service.enrichment.EnrichmentCache;
 import fr.enimaloc.catapult.service.enrichment.EnrichmentProperties;
 import fr.enimaloc.catapult.service.enrichment.EnrichmentSource;
 import fr.enimaloc.catapult.service.enrichment.FetchBudget;
+import fr.enimaloc.catapult.service.enrichment.UpstreamBudgetExceededException;
 import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Achievement;
 import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.AchievementSummary;
 import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.PlatformStats;
@@ -18,16 +19,19 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * A member's Steam play time and achievements on one game, through the shared cache: the library per member
@@ -143,6 +147,65 @@ public class SteamStatsService {
         List<Achievement> all = achievements(definitions.value().get(), mine.value().get(),
                 percentages.value().map(Rarity::percentages).orElse(Map.of()));
         return Optional.of(stats(Status.OK, appId, owned, AchievementSummary.of(all), detail ? all : null));
+    }
+
+    /**
+     * A reading for the game events, past the cache: the achievements unlocked and the per-game stats named in
+     * {@code statNames} (none asked when empty). The names come from the cached schema. Every call made with the
+     * pool's key is first asked of {@code pooled}. Empty when the member has no Steam link or key to ask with, or
+     * their details are private.
+     *
+     * @throws fr.enimaloc.catapult.service.enrichment.UpstreamBudgetExceededException when {@code pooled} refuses
+     * @throws SteamStatsUnavailableException when Steam cannot answer
+     */
+    public Optional<SteamFresh> fresh(UserAccount user, String appId, Locale locale, Set<String> statNames,
+                                      FetchBudget pooled) {
+        if (user.getSteamId() == null || user.getSteamId().isBlank()
+                || !properties.source(EnrichmentSource.STEAM_ACHIEVEMENTS).enabled()) {
+            return Optional.empty();
+        }
+        String steamId = user.getSteamId();
+        String personalKey = personalKey(user);
+        if (!client.usable(personalKey)) {
+            return Optional.empty();
+        }
+        String lang = SteamLanguage.fromLocale(locale).toString();
+        Optional<SteamAchievementSchema> schema = look(EnrichmentSource.STEAM_SCHEMA, "app:" + appId + ":" + lang,
+                SteamAchievementSchema.class, FetchBudget.UNLIMITED, () -> client.schema(appId, lang)).value();
+        Map<String, BigDecimal> rarity = look(EnrichmentSource.STEAM_RARITY, "app:" + appId, Rarity.class,
+                FetchBudget.UNLIMITED, () -> Optional.of(new Rarity(client.globalPercentages(appId)))).value()
+                .map(Rarity::percentages).orElse(Map.of());
+
+        askPooled(personalKey, pooled);
+        SteamPlayerAchievements mine = client.playerAchievements(steamId, appId, lang, personalKey);
+        if (mine.status() == Status.PRIVATE) {
+            return Optional.empty();
+        }
+        if (mine.status() == Status.UNAVAILABLE) {
+            throw new SteamStatsUnavailableException("Steam achievements unavailable");
+        }
+        List<Achievement> unlocked = schema.map(definitions -> achievements(definitions, mine, rarity))
+                .orElse(List.of()).stream().filter(Achievement::unlocked).toList();
+
+        Map<String, BigDecimal> stats = Map.of();
+        if (!statNames.isEmpty()) {
+            askPooled(personalKey, pooled);
+            stats = client.userStats(steamId, appId, personalKey).orElse(Map.of()).entrySet().stream()
+                    .filter(stat -> statNames.contains(stat.getKey()))
+                    .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
+        }
+        Map<String, String> names = new HashMap<>();
+        schema.ifPresent(definitions -> definitions.stats().stream()
+                .filter(stat -> statNames.contains(stat.name()))
+                .forEach(stat -> names.put(stat.name(), stat.displayName())));
+        return Optional.of(new SteamFresh(unlocked, stats, Map.copyOf(names)));
+    }
+
+    /** A call with the pool's key takes its part of {@code pooled} first; a personal key does not. */
+    private static void askPooled(String personalKey, FetchBudget pooled) {
+        if (personalKey == null && !pooled.tryAcquire()) {
+            throw new UpstreamBudgetExceededException(pooled.retryAfter());
+        }
     }
 
     /** Stops the workers of the parallel lookups. */
