@@ -67,7 +67,13 @@ public class SimulatedSteamStatsClient implements SteamStatsClient {
                         "https://example.invalid/steam/" + i + ".jpg",
                         "https://example.invalid/steam/" + i + "_gray.jpg", i == TOTAL))
                 .toList();
-        return Optional.of(new SteamAchievementSchema(all));
+        return Optional.of(new SteamAchievementSchema(all,
+                List.of(new SteamAchievementSchema.StatDefinition("total_kills", "Kills"))));
+    }
+
+    @Override
+    public Optional<Map<String, BigDecimal>> userStats(String steamId, String appId, String personalKeyOrNull) {
+        return APP_ID.equals(appId) ? Optional.of(Map.of("total_kills", BigDecimal.valueOf(42))) : Optional.empty();
     }
 
     @Override

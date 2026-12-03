@@ -395,4 +395,51 @@ class HttpSteamStatsClientTest {
             http.stop(0);
         }
     }
+
+    @Test
+    void userStatsParsesValues() {
+        server.expect(once(), requestTo(STATS + "/GetUserStatsForGame/v2/?key=poolkey&steamid=7656&appid=730"))
+                .andRespond(withSuccess("""
+                        {"playerstats":{"steamID":"7656","gameName":"CS","stats":[
+                          {"name":"total_kills","value":42},{"name":"accuracy","value":0.25}]}}""",
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(client.userStats("7656", "730", null)).hasValueSatisfying(stats -> {
+            assertThat(stats.get("total_kills")).isEqualByComparingTo("42");
+            assertThat(stats.get("accuracy")).isEqualByComparingTo("0.25");
+        });
+    }
+
+    @Test
+    void userStatsPrivateIsEmpty() {
+        server.expect(once(), requestTo(STATS + "/GetUserStatsForGame/v2/?key=poolkey&steamid=7656&appid=730"))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN).body("{\"playerstats\":{\"error\":\"Profile is not public\"}}")
+                        .contentType(MediaType.APPLICATION_JSON));
+
+        assertThat(client.userStats("7656", "730", null)).isEmpty();
+    }
+
+    @Test
+    void userStatsWithoutStatsIsEmptyMap() {
+        server.expect(once(), requestTo(STATS + "/GetUserStatsForGame/v2/?key=poolkey&steamid=7656&appid=730"))
+                .andRespond(withSuccess("{\"playerstats\":{\"steamID\":\"7656\"}}", MediaType.APPLICATION_JSON));
+
+        assertThat(client.userStats("7656", "730", null)).contains(java.util.Map.of());
+    }
+
+    @Test
+    void schemaReadsStats() {
+        server.expect(once(), requestTo(STATS + "/GetSchemaForGame/v2/?key=poolkey&appid=730&l=english"))
+                .andRespond(withSuccess("""
+                        {"game":{"availableGameStats":{"stats":[
+                          {"name":"total_kills","defaultvalue":0,"displayName":"Kills"},
+                          {"name":"total_wins","defaultvalue":0,"displayName":""}]}}}""",
+                        MediaType.APPLICATION_JSON));
+
+        SteamAchievementSchema schema = client.schema("730", "english").orElseThrow();
+
+        assertThat(schema.achievements()).isEmpty();
+        assertThat(schema.stats()).containsExactly(new SteamAchievementSchema.StatDefinition("total_kills", "Kills"),
+                new SteamAchievementSchema.StatDefinition("total_wins", "total_wins"));
+    }
 }
