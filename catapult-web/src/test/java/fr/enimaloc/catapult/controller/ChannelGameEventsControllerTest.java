@@ -64,4 +64,14 @@ class ChannelGameEventsControllerTest {
         when(api.gameEventRules("me", binding)).thenReturn(new CustomBindingSave<>(0, null, null));
         assertThat(controller.state("me", binding).getStatusCode().value()).isEqualTo(502);
     }
+
+    @Test
+    void aRefusalWithoutCodeHasNoBody() {
+        when(api.gameEventRules("me", binding)).thenReturn(new CustomBindingSave<>(403, null, null));
+
+        ResponseEntity<?> answer = controller.state("me", binding);
+
+        assertThat(answer.getStatusCode().value()).isEqualTo(403);
+        assertThat(answer.getBody()).isNull();
+    }
 }

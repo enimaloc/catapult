@@ -78,4 +78,28 @@ class MockWebhooksTest {
     void offersTheGameEvents() {
         assertThat(MockWebhooks.EVENT_TYPES).contains("achievement.unlocked", "stats.changed", "stats.threshold_crossed");
     }
+
+    @Test
+    void refusesWhatCatapultApiRefuses() {
+        WebhookRequest ok = new WebhookRequest("Discord", "https://discord.com/api/webhooks/1/a", "DISCORD",
+                List.of("*"), " ", true);
+        WebhookRequest badUrl = new WebhookRequest("Discord", "http://x", "DISCORD", List.of("*"), null, true);
+        WebhookRequest noName = new WebhookRequest(" ", "https://x.test/h", "GENERIC", List.of("*"), null, true);
+        WebhookRequest keepUrl = new WebhookRequest("Renamed", null, "GENERIC", List.of("*"), null, null);
+
+        assertThat(webhooks.create(badUrl, true).code()).isEqualTo(ErrorCode.WEBHOOK_URL_INVALID);
+        assertThat(webhooks.create(noName, true).code()).isEqualTo(ErrorCode.INVALID);
+        java.util.UUID id = webhooks.create(ok, true).body().webhook().id();
+        assertThat(webhooks.update(java.util.UUID.randomUUID(), ok).code()).isEqualTo(ErrorCode.NOT_FOUND);
+        assertThat(webhooks.update(id, badUrl).code()).isEqualTo(ErrorCode.WEBHOOK_URL_INVALID);
+        assertThat(webhooks.update(id, noName).code()).isEqualTo(ErrorCode.INVALID);
+        assertThat(webhooks.update(id, keepUrl).body().urlHost()).isEqualTo("discord.com");
+        assertThat(webhooks.update(id, keepUrl).body().enabled()).isTrue();
+        assertThat(webhooks.regenerateSecret(java.util.UUID.randomUUID()).code()).isEqualTo(ErrorCode.NOT_FOUND);
+        assertThat(webhooks.test(java.util.UUID.randomUUID(), new WebhookTestRequest("stream.started"))).isEqualTo(404);
+        assertThat(webhooks.test(id, new WebhookTestRequest("nope"))).isEqualTo(400);
+        assertThat(webhooks.test(id, null)).isEqualTo(400);
+        assertThat(webhooks.deliveries(java.util.UUID.randomUUID())).isNull();
+        assertThat(webhooks.delete(java.util.UUID.randomUUID())).isEqualTo(404);
+    }
 }

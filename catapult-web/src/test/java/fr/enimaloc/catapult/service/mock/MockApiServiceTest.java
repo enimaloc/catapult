@@ -1712,6 +1712,20 @@ class MockApiServiceTest {
     }
 
     @Test
+    void gameEventRules_areKeptPerCard_andTheOwnersPageOffersThem() {
+        UUID binding = UUID.randomUUID();
+        var request = new fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleRequest("faceit", "elo",
+                new java.math.BigDecimal("2000"), "UP");
+
+        var added = service.addGameEventRule(username, binding, request);
+        assertThat(added.status()).isEqualTo(201);
+        assertThat(service.gameEventRules(username, binding).body().rules()).hasSize(1);
+        assertThat(service.gameEventRules(username, UUID.randomUUID()).body().rules()).isEmpty();
+        assertThat(service.channelPage(username, 0, null, null).gameEvents()).isTrue();
+        assertThat(service.deleteGameEventRule(username, binding, added.body().id())).isEqualTo(204);
+    }
+
+    @Test
     void webhooks_areOfferedInMock_withTheFreeLimit_andShowOnTheOwnersPage() {
         var request = new fr.enimaloc.catapult.common.dto.webhook.WebhookRequest("Discord", "https://discord.com/api/webhooks/1/a", "DISCORD",
                 java.util.List.of("*"), null, true);
