@@ -3141,6 +3141,7 @@ mdui-text-field[data-title-highlight].title-highlighted::part(input) {
 
 /* Webhooks card (channel-tab/webhooks.html, channel-webhooks.js) */
 .binding-events-panel { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.binding-events-open { align-self: flex-start; }
 .binding-events-body { display: flex; flex-direction: column; gap: 8px; }
 .game-events-hint { margin: 0; color: rgb(var(--mdui-color-on-surface-variant)); font-size: 0.875rem; }
 .game-event-rules { display: flex; flex-direction: column; gap: 4px; }
@@ -3149,8 +3150,13 @@ mdui-text-field[data-title-highlight].title-highlighted::part(input) {
 .game-event-rule-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .game-event-empty { margin: 0; font-style: italic; }
 .game-event-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.game-event-form select, .game-event-form input { min-height: 36px; max-width: 100%; }
-.game-event-form input[name="threshold"] { width: 9em; }
+.game-event-form select, .game-event-form input {
+    min-height: 36px; max-width: 100%; padding: 4px 8px; border-radius: 4px; font: inherit;
+    background: rgb(var(--mdui-color-surface-container)); color: rgb(var(--mdui-color-on-surface));
+    border: 1px solid rgb(var(--mdui-color-outline));
+}
+.game-event-form input[name="threshold"] { width: 12em; }
+.game-event-form :disabled { opacity: 0.5; }
 .webhooks-section { margin-top: 16px; }
 .webhooks-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .webhooks-card .title-row { display: flex; align-items: center; gap: 8px; }
