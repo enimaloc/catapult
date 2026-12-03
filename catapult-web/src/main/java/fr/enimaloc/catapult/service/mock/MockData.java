@@ -118,6 +118,7 @@ public class MockData {
     private boolean hasSteam;
     private final MockCustomBindings customBindings = new MockCustomBindings();
     private final MockWebhooks webhooks = new MockWebhooks();
+    private final MockGameEvents gameEvents = new MockGameEvents();
     @Getter
     private boolean hasSteamPersonalToken;
     @Getter
@@ -389,6 +390,10 @@ public class MockData {
     }
 
     /** The member's webhooks. */
+    MockGameEvents gameEvents() {
+        return gameEvents;
+    }
+
     MockWebhooks webhooks() {
         return webhooks;
     }
@@ -432,7 +437,8 @@ public class MockData {
                 bungieData(),
                 riotData(), faceitData(), chessData(), osuData(), hypixelData(), supercellData(),
                 // the mock has no experiments: webhooks are offered, premium shown as for custom bindings
-                username.equals(channelDto.twitchUsername()) ? webhooks.state(isPremium(), true) : null);
+                username.equals(channelDto.twitchUsername()) ? webhooks.state(isPremium(), true) : null,
+                username.equals(channelDto.twitchUsername()) ? Boolean.TRUE : null);
     }
 
     /** The mock's one running drops campaign, on the first binding's category. */
