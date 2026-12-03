@@ -80,7 +80,15 @@ public class GameEventRuleService {
         if (request.threshold() != null && !stat.numeric()) {
             throw new ApiProblem(ErrorCode.INVALID, "A threshold needs a number");
         }
+        if (request.threshold() != null && !fits(request.threshold())) {
+            throw new ApiProblem(ErrorCode.INVALID, "A threshold of at most 16 digits and 4 decimals");
+        }
         users.lockById(user.getId());
+        boolean twice = rules.findByBindingOrderByCreatedAt(binding).stream()
+                .anyMatch(rule -> same(rule, request.provider(), request.statKey(), request.threshold(), direction));
+        if (twice) {
+            throw new ApiProblem(ErrorCode.INVALID, "This rule is already on the game");
+        }
         if (rules.countByBinding(binding) >= properties.getMaxRulesPerCard()) {
             throw new ApiProblem(ErrorCode.LIMIT_REACHED,
                     "At most " + properties.getMaxRulesPerCard() + " rules on a game");
@@ -126,7 +134,31 @@ public class GameEventRuleService {
             specs.add(new RuleSpec(provider.get(), rule.getStatKey(), rule.getThreshold(),
                     rule.getDirection() == null ? null : RuleSpec.Direction.valueOf(rule.getDirection())));
         }
-        return List.copyOf(specs);
+        return specs.stream().map(GameEventRuleService::normalized).distinct().toList();
+    }
+
+    /** A threshold without trailing zeros, so that the same rule on two cards counts once. */
+    private static RuleSpec normalized(RuleSpec spec) {
+        if (spec.threshold() == null) {
+            return spec;
+        }
+        java.math.BigDecimal threshold = spec.threshold().stripTrailingZeros();
+        return new RuleSpec(spec.provider(), spec.statKey(),
+                threshold.scale() < 0 ? threshold.setScale(0) : threshold, spec.direction());
+    }
+
+    /** What NUMERIC(20, 4) holds. */
+    private static boolean fits(java.math.BigDecimal threshold) {
+        java.math.BigDecimal stripped = threshold.stripTrailingZeros();
+        return stripped.scale() <= 4 && stripped.precision() - stripped.scale() <= 16;
+    }
+
+    private static boolean same(GameEventRule rule, String provider, String statKey, java.math.BigDecimal threshold,
+                                RuleSpec.Direction direction) {
+        boolean sameThreshold = rule.getThreshold() == null ? threshold == null
+                : threshold != null && rule.getThreshold().compareTo(threshold) == 0;
+        return rule.getProvider().equals(provider) && rule.getStatKey().equals(statKey) && sameThreshold
+                && java.util.Objects.equals(rule.getDirection(), direction == null ? null : direction.name());
     }
 
     private GameBinding card(UserAccount user, UUID bindingId) {

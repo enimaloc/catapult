@@ -185,4 +185,38 @@ class GameEventRuleServiceTest {
         assertThat(specs).containsExactlyInAnyOrder(new RuleSpec(ProviderKey.BLIZZARD, "level", null, null),
                 new RuleSpec(ProviderKey.BLIZZARD, "mythicRating", new BigDecimal("2500"), RuleSpec.Direction.UP));
     }
+
+    @Test
+    void theSameRuleTwiceIsInvalidNotAServerError() {
+        when(rules.findByBindingOrderByCreatedAt(binding)).thenReturn(List.of(
+                rule(binding, "faceit", "elo", "2000.0000", "UP")));
+
+        assertThatThrownBy(() -> service.add(user, binding.getId(),
+                new GameEventRuleRequest("faceit", "elo", new BigDecimal("2000"), "UP")))
+                .isInstanceOfSatisfying(ApiProblem.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID));
+        verify(rules, never()).save(any());
+    }
+
+    @Test
+    void aThresholdTheColumnCannotHoldIsInvalid() {
+        assertThatThrownBy(() -> service.add(user, binding.getId(),
+                new GameEventRuleRequest("faceit", "elo", new BigDecimal("1e30"), "UP"))).isInstanceOf(ApiProblem.class);
+        assertThatThrownBy(() -> service.add(user, binding.getId(),
+                new GameEventRuleRequest("faceit", "elo", new BigDecimal("0.00001"), "UP"))).isInstanceOf(ApiProblem.class);
+    }
+
+    @Test
+    void theSameThresholdOnAVariantAndItsParentCountsOnce() {
+        GameBinding variant = binding(GameBinding.SourceType.BATTLENET, "WoW:Forever");
+        GameBinding parent = binding(GameBinding.SourceType.BATTLENET, "WoW");
+        when(bindings.findByUserAndSourceIdAndSourceType(user, "WoW:Forever", GameBinding.SourceType.BATTLENET))
+                .thenReturn(Optional.of(variant));
+        when(bindings.findByUserAndSourceIdAndSourceType(user, "WoW", GameBinding.SourceType.BATTLENET))
+                .thenReturn(Optional.of(parent));
+        when(rules.findByBindingIn(anyCollection())).thenReturn(List.of(
+                rule(variant, "blizzard", "level", "80", "UP"), rule(parent, "blizzard", "level", "80.0000", "UP")));
+
+        assertThat(service.rulesFor(user, new DetectedGame("WoW:Forever", GameBinding.SourceType.BATTLENET, "WoW")))
+                .hasSize(1);
+    }
 }
