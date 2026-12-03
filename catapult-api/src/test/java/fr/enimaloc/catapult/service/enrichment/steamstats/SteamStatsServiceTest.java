@@ -369,4 +369,16 @@ class SteamStatsServiceTest {
 
         assertThat(service.fresh(user, APP, Locale.FRANCE, java.util.Set.of(), FetchBudget.UNLIMITED)).isEmpty();
     }
+
+    @Test
+    void schemaStatsComeFromTheCachedSchema() {
+        when(client.schema(eq(APP), anyString())).thenReturn(Optional.of(new SteamAchievementSchema(List.of(),
+                List.of(new SteamAchievementSchema.StatDefinition("total_kills", "Kills")))));
+
+        service.schemaStats(APP, Locale.FRANCE);
+
+        assertThat(service.schemaStats(APP, Locale.FRANCE)).extracting(SteamAchievementSchema.StatDefinition::name)
+                .containsExactly("total_kills");
+        verify(client, times(1)).schema(eq(APP), anyString());
+    }
 }

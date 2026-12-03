@@ -201,6 +201,14 @@ public class SteamStatsService {
         return Optional.of(new SteamFresh(unlocked, stats, Map.copyOf(names)));
     }
 
+    /** The per-game stats Steam app {@code appId} publishes (cached schema); empty when none or unknown. */
+    public List<SteamAchievementSchema.StatDefinition> schemaStats(String appId, Locale locale) {
+        String lang = SteamLanguage.fromLocale(locale).toString();
+        return look(EnrichmentSource.STEAM_SCHEMA, "app:" + appId + ":" + lang, SteamAchievementSchema.class,
+                FetchBudget.UNLIMITED, () -> client.schema(appId, lang)).value()
+                .map(SteamAchievementSchema::stats).orElse(List.of());
+    }
+
     /** A call with the pool's key takes its part of {@code pooled} first; a personal key does not. */
     private static void askPooled(String personalKey, FetchBudget pooled) {
         if (personalKey == null && !pooled.tryAcquire()) {
