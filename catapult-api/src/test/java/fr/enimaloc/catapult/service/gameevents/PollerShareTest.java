@@ -1,0 +1,90 @@
+package fr.enimaloc.catapult.service.gameevents;
+
+import org.junit.jupiter.api.Test;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class PollerShareTest {
+
+    private final MutableClock clock = new MutableClock(Instant.parse("2026-12-03T20:00:00Z"));
+    private final AtomicInteger keys = new AtomicInteger(4);
+
+    private PollerShare share(double ratio) {
+        GameEventsProperties properties = new GameEventsProperties();
+        properties.setPollerShare(ratio);
+        return new PollerShare(properties, () -> 30, () -> 3 * keys.get(), Duration.ofSeconds(5), clock);
+    }
+
+    @Test
+    void raShareIsHalfOfGlobal() {
+        PollerShare share = share(0.5);
+
+        for (int i = 0; i < 15; i++) {
+            assertThat(share.tryAcquire(PollerShare.Pool.RETROACHIEVEMENTS)).as("call %d", i).isTrue();
+        }
+        assertThat(share.tryAcquire(PollerShare.Pool.RETROACHIEVEMENTS)).isFalse();
+
+        clock.advance(Duration.ofSeconds(61));
+        assertThat(share.tryAcquire(PollerShare.Pool.RETROACHIEVEMENTS)).isTrue();
+    }
+
+    @Test
+    void steamShareScalesWithKeys() {
+        PollerShare share = share(0.5);
+
+        for (int i = 0; i < 6; i++) {
+            assertThat(share.tryAcquire(PollerShare.Pool.STEAM_POOL)).isTrue();
+        }
+        assertThat(share.tryAcquire(PollerShare.Pool.STEAM_POOL)).isFalse();
+        clock.advance(Duration.ofSeconds(6));
+        assertThat(share.tryAcquire(PollerShare.Pool.STEAM_POOL)).isTrue();
+    }
+
+    @Test
+    void noSteamKeyRefuses() {
+        keys.set(0);
+        assertThat(share(0.5).tryAcquire(PollerShare.Pool.STEAM_POOL)).isFalse();
+    }
+
+    @Test
+    void poolsAreIndependent() {
+        PollerShare share = share(0.5);
+        for (int i = 0; i < 6; i++) {
+            share.tryAcquire(PollerShare.Pool.STEAM_POOL);
+        }
+        assertThat(share.tryAcquire(PollerShare.Pool.RETROACHIEVEMENTS)).isTrue();
+    }
+
+    static final class MutableClock extends Clock {
+        private Instant now;
+
+        MutableClock(Instant now) {
+            this.now = now;
+        }
+
+        void advance(Duration duration) {
+            now = now.plus(duration);
+        }
+
+        @Override
+        public ZoneOffset getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(java.time.ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+}

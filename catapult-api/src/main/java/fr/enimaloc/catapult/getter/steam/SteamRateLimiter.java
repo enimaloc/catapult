@@ -64,6 +64,16 @@ public class SteamRateLimiter {
             .register(meterRegistry);
     }
 
+    /** Calls a key may make per window. */
+    public int permitsPerWindow() {
+        return permitsPerWindow;
+    }
+
+    /** The length of a key's window, in milliseconds. */
+    public long windowMs() {
+        return windowMs;
+    }
+
     public int blockedKeyCount() {
         long now = System.currentTimeMillis();
         return (int) keyBlockedUntil.values().stream().filter(until -> until > now).count();
