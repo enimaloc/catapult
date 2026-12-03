@@ -170,8 +170,13 @@ public class SteamStatsService {
             return Optional.empty();
         }
         String lang = SteamLanguage.fromLocale(locale).toString();
-        Optional<SteamAchievementSchema> schema = look(EnrichmentSource.STEAM_SCHEMA, "app:" + appId + ":" + lang,
-                SteamAchievementSchema.class, FetchBudget.UNLIMITED, () -> client.schema(appId, lang)).value();
+        Looked<SteamAchievementSchema> looked = look(EnrichmentSource.STEAM_SCHEMA, "app:" + appId + ":" + lang,
+                SteamAchievementSchema.class, FetchBudget.UNLIMITED, () -> client.schema(appId, lang));
+        if (looked.failed() && looked.value().isEmpty()) {
+            // without the schema the unlocked achievements cannot be named: not a reading of none of them
+            throw new SteamStatsUnavailableException("Steam schema unavailable");
+        }
+        Optional<SteamAchievementSchema> schema = looked.value();
         Map<String, BigDecimal> rarity = look(EnrichmentSource.STEAM_RARITY, "app:" + appId, Rarity.class,
                 FetchBudget.UNLIMITED, () -> Optional.of(new Rarity(client.globalPercentages(appId)))).value()
                 .map(Rarity::percentages).orElse(Map.of());

@@ -381,4 +381,12 @@ class SteamStatsServiceTest {
                 .containsExactly("total_kills");
         verify(client, times(1)).schema(eq(APP), anyString());
     }
+
+    @Test
+    void freshWithoutTheSchemaIsAnOutageNotAnEmptyReading() {
+        when(client.schema(eq(APP), anyString())).thenThrow(new SteamStatsUnavailableException("down"));
+
+        assertThatThrownBy(() -> service.fresh(user, APP, Locale.FRANCE, java.util.Set.of(), FetchBudget.UNLIMITED))
+                .isInstanceOf(SteamStatsUnavailableException.class);
+    }
 }
