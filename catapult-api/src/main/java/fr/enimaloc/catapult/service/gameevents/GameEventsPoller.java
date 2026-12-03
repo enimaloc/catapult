@@ -85,7 +85,14 @@ public class GameEventsPoller {
     private final Executor executor;
     private final Clock clock;
 
+    /** How long a member who does not qualify (not live, bot off...) waits before being checked again. */
+    static final Duration RECHECK = Duration.ofMinutes(1);
+    /** How long a provider not found for the game waits before being looked up again. */
+    static final Duration RESOLVE_RETRY = Duration.ofMinutes(5);
+
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
+    /** When a member is next looked at: nothing, not even a query, runs for them before. */
+    private final Map<UUID, Instant> nextCheck = new ConcurrentHashMap<>();
     private final Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
 
     @Autowired
@@ -144,8 +151,19 @@ public class GameEventsPoller {
         }
         Map<UUID, DetectedGame> games = gameState.lastKnownGames();
         sessions.keySet().removeIf(id -> games.get(id) == null);
+        nextCheck.keySet().removeIf(id -> games.get(id) == null);
+        Instant now = clock.instant();
         games.forEach((userId, game) -> {
-            if (game == null || !inFlight.add(userId)) {
+            if (game == null) {
+                return;
+            }
+            Session current = sessions.get(userId);
+            boolean newGame = current != null && !current.key.equals(key(game));
+            Instant due = nextCheck.get(userId);
+            if (!newGame && due != null && now.isBefore(due)) {
+                return;
+            }
+            if (!inFlight.add(userId)) {
                 return;
             }
             executor.execute(() -> {
@@ -167,20 +185,31 @@ public class GameEventsPoller {
         if (!streams.isLive(user) || !user.isBotEnabled() || binding.map(GameBinding::isIgnored).orElse(false)
                 || !gate.rolledOut(user) || !hasDestination(user)) {
             sessions.remove(user.getId());
+            nextCheck.put(user.getId(), clock.instant().plus(RECHECK));
             return;
         }
-        String key = game.getSourceType() + ":" + game.getSourceId();
+        String key = key(game);
         Session session = sessions.compute(user.getId(),
                 (id, current) -> current != null && current.key.equals(key) ? current : new Session(key));
         Instant now = clock.instant();
         Duration cadence = Duration.ofSeconds(premium.isPremium(user) ? properties.getPremiumIntervalSeconds()
                 : properties.getFreeIntervalSeconds());
         if (session.lastPoll != null && now.isBefore(session.lastPoll.plus(cadence))) {
+            nextCheck.put(user.getId(), session.lastPoll.plus(cadence));
             return;
         }
         session.lastPoll = now;
+        nextCheck.put(user.getId(), now.plus(cadence));
         if (session.targets == null) {
-            session.targets = resolve(user, game);
+            session.targets = new EnumMap<>(ProviderKey.class);
+            session.targets.putAll(resolve(user, game, readers));
+            session.nextResolve = now.plus(RESOLVE_RETRY);
+        } else if (!now.isBefore(session.nextResolve) && session.targets.size() < readers.size()) {
+            // a provider not found at the start (an outage, a lookup refused) gets another chance
+            List<StatsReader> missing = readers.stream()
+                    .filter(reader -> !session.targets.containsKey(reader.provider())).toList();
+            session.targets.putAll(resolve(user, game, missing));
+            session.nextResolve = now.plus(RESOLVE_RETRY);
         }
         List<RuleSpec> specs = rules.rulesFor(user, game);
         String twitchId = binding.map(GameBinding::getTwitchGameId).orElse(null);
@@ -190,6 +219,8 @@ public class GameEventsPoller {
             ProviderKey provider = target.getKey();
             GetterConfig.Provider stoppable = STOPPABLE.get(provider);
             if (stoppable != null && emergency.isStopped(user, stoppable)) {
+                // what changed while it was stopped is not news: the next reading is a new reference
+                session.snapshots.remove(provider);
                 continue;
             }
             Set<String> notable = NotableStats.of(provider).stream().map(NotableStats.Stat::key)
@@ -212,7 +243,11 @@ public class GameEventsPoller {
         }
     }
 
-    private Map<ProviderKey, Resolved> resolve(UserAccount user, DetectedGame game) {
+    private static String key(DetectedGame game) {
+        return game.getSourceType() + ":" + game.getSourceId();
+    }
+
+    private Map<ProviderKey, Resolved> resolve(UserAccount user, DetectedGame game, List<StatsReader> readers) {
         String igdbId = igdb.resolveDetected(game.getSourceType(), game.getSourceId(), game.getSourceName())
                 .map(IgdbService.IgdbGame::id).orElse(null);
         Map<ProviderKey, Resolved> targets = new EnumMap<>(ProviderKey.class);
@@ -267,6 +302,7 @@ public class GameEventsPoller {
         private final String key;
         private volatile Instant lastPoll;
         private volatile Map<ProviderKey, Resolved> targets;
+        private volatile Instant nextResolve;
         private final Map<ProviderKey, Snapshot> snapshots = new ConcurrentHashMap<>();
 
         private Session(String key) {

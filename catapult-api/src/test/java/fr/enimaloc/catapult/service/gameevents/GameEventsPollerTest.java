@@ -305,4 +305,61 @@ class GameEventsPollerTest {
                 eq(new OutboundData.StatDelta("total_kills", "Kills", "95", "101", new BigDecimal("95"),
                         new BigDecimal("101"))), eq(new BigDecimal("100")), eq(true));
     }
+
+    @Test
+    void aMemberNotDueCostsNoQuery() {
+        poller.tick();
+        tick(Duration.ofSeconds(5));
+        tick(Duration.ofSeconds(5));
+
+        verify(users, times(1)).findById(user.getId());
+    }
+
+    @Test
+    void anIneligibleMemberIsCheckedAgainAMinuteLater() {
+        when(streams.isLive(user)).thenReturn(false);
+        poller.tick();
+        tick(Duration.ofSeconds(30));
+        verify(users, times(1)).findById(user.getId());
+        tick(Duration.ofSeconds(31));
+        verify(users, times(2)).findById(user.getId());
+    }
+
+    @Test
+    void aGameChangeIsReadWithoutWaitingForTheCadence() {
+        poller.tick();
+        games.put(user.getId(), new DetectedGame("440", GameBinding.SourceType.STEAM, "TF2"));
+        tick(Duration.ofSeconds(5));
+
+        verify(steam, times(2)).read(eq(user), any(), any());
+    }
+
+    @Test
+    void aProviderNotFoundAtFirstIsLookedUpAgainLater() {
+        when(steam.resolve(eq(user), any(), any())).thenReturn(Optional.empty())
+                .thenReturn(Optional.of(new Resolved(ProviderKey.STEAM, "730")));
+
+        poller.tick();
+        tick(Duration.ofSeconds(120));
+        verify(steam, never()).read(any(), any(), any());
+        tick(Duration.ofSeconds(200));
+        verify(steam, times(1)).read(eq(user), any(), any());
+    }
+
+    @Test
+    void anEmergencyStopForgetsTheProvidersReference() {
+        readings.add(reading("A"));
+        readings.add(reading("A", "B"));
+        readings.add(reading("A", "B", "C"));
+        poller.tick();
+        when(emergency.isStopped(user, GetterConfig.Provider.STEAM)).thenReturn(true);
+        tick(Duration.ofSeconds(120));
+        when(emergency.isStopped(user, GetterConfig.Provider.STEAM)).thenReturn(false);
+        tick(Duration.ofSeconds(120));
+        tick(Duration.ofSeconds(120));
+
+        verify(publisher, times(1)).achievementUnlocked(any(), any(), any(), any(),
+                eq(new OutboundData.AchievementInfo("C", "nC", "dC", "icon", null, null, null)));
+        verify(publisher, times(1)).achievementUnlocked(any(), any(), any(), any(), any());
+    }
 }
