@@ -112,6 +112,19 @@ describe("panel", () => {
         expect(showError).toHaveBeenCalledWith("max");
     });
 
+    it("sends one request while the previous one runs", async () => {
+        page();
+        document.querySelector(".binding-events-open").click();
+        await flush();
+        let release;
+        postJson.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+        panel().querySelector(".game-event-add").click();
+        panel().querySelector(".game-event-add").click();
+        expect(postJson).toHaveBeenCalledTimes(1);
+        release(response(201, STATE.rules[0]));
+        await flush();
+    });
+
     it("deletes a rule", async () => {
         page();
         document.querySelector(".binding-events-open").click();

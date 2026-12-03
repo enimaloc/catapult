@@ -136,7 +136,11 @@ window.CatapultGameEvents = (function () {
             add.setAttribute("variant", "tonal");
             add.disabled = state.rules.length >= state.limit;
             add.addEventListener("click", async () => {
-                if (await post(base(), buildRuleRequest(form), text)) load();
+                if (add.disabled) return;
+                add.disabled = true;
+                const saved = await post(base(), buildRuleRequest(form), text);
+                add.disabled = false;
+                if (saved) load();
             });
             form.addEventListener("submit", event => event.preventDefault());
             form.append(stat, threshold, direction, add);
