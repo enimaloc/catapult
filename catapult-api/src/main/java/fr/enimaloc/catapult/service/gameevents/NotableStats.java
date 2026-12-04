@@ -38,6 +38,7 @@ public final class NotableStats {
 
     private static Map<ProviderKey, List<Stat>> build() {
         Map<ProviderKey, List<Stat>> all = new LinkedHashMap<>();
+        all.put(ProviderKey.STEAM, List.of(new Stat("achievements", "Succès débloqués", true)));
         all.put(ProviderKey.XBOX, List.of(new Stat("gamerscore", "Gamerscore (jeu)", true)));
         all.put(ProviderKey.RETROACHIEVEMENTS, List.of(new Stat("points", "Points", true),
                 new Stat("hardcorePoints", "Points hardcore", true)));

@@ -126,6 +126,9 @@ class CoreReadersTest {
         assertThat(snapshot.stats().get("total_kills").name()).isEqualTo("Kills");
         assertThat(snapshot.stats().get("total_kills").number()).isEqualByComparingTo("42");
         assertThat(snapshot.stats().get("total_kills").display()).isEqualTo("42");
+        // The game's achievements unlocked, a stat of every Steam game
+        assertThat(snapshot.stats().get("achievements").number()).isEqualByComparingTo("1");
+        assertThat(snapshot.stats().get("achievements").name()).isEqualTo("Succès débloqués");
     }
 
     @Test

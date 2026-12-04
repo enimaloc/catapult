@@ -3,6 +3,7 @@ package fr.enimaloc.catapult.service.gameevents.readers;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.getter.DetectedGame;
+import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Achievement;
 import fr.enimaloc.catapult.service.enrichment.steamstats.SteamFresh;
 import fr.enimaloc.catapult.service.enrichment.steamstats.SteamStatsService;
 import fr.enimaloc.catapult.service.gameevents.PollerShare;
@@ -63,10 +64,12 @@ public class SteamReader implements StatsReader {
             if (fresh.isEmpty()) {
                 return new ReadResult.Skipped("absent");
             }
+            Map<String, Achievement> unlocked = ReaderSupport.unlocked(fresh.get().unlocked());
             Map<String, StatValue> stats = new LinkedHashMap<>();
+            ReaderSupport.put(stats, ProviderKey.STEAM, "achievements", unlocked.size());
             fresh.get().stats().forEach((key, value) ->
                     stats.put(key, StatValue.of(fresh.get().statNames().getOrDefault(key, key), value)));
-            return new ReadResult.Ok(new Snapshot(ReaderSupport.unlocked(fresh.get().unlocked()), stats));
+            return new ReadResult.Ok(new Snapshot(unlocked, stats));
         });
     }
 }

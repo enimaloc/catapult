@@ -170,6 +170,19 @@ class GameEventRuleServiceTest {
     }
 
     @Test
+    void aSteamGameWithoutStatsOfItsOwn_stillOffersItsAchievementsUnlocked() {
+        when(steam.schemaStats(eq("730"), any())).thenReturn(List.of());
+
+        GameEventRulesStateDto state = service.state(user, binding.getId());
+
+        assertThat(state.options()).anySatisfy(option -> {
+            assertThat(option.provider()).isEqualTo("steam");
+            assertThat(option.statKey()).isEqualTo("achievements");
+            assertThat(option.numeric()).isTrue();
+        });
+    }
+
+    @Test
     void aCardOffSteamListsNoSteamStats() {
         GameBinding onXbox = binding(GameBinding.SourceType.XBOX, "1234");
         when(bindings.findByIdAndUser(onXbox.getId(), user)).thenReturn(Optional.of(onXbox));

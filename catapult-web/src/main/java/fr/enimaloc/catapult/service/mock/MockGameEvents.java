@@ -19,6 +19,7 @@ class MockGameEvents {
 
     static final int LIMIT = 10;
     static final List<GameEventStatOptionDto> OPTIONS = List.of(
+            new GameEventStatOptionDto("steam", "achievements", "Succès débloqués", true),
             new GameEventStatOptionDto("steam", "total_kills", "Kills", true),
             new GameEventStatOptionDto("xbox", "gamerscore", "Gamerscore (jeu)", true),
             new GameEventStatOptionDto("retroachievements", "points", "Points", true),
