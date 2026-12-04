@@ -2428,7 +2428,7 @@ mdui-snackbar.broadcast-warning { --mdui-color-inverse-surface: var(--mdui-color
 /* The admin game mappings tab. */
 .admin-gm-hint { margin: 0 0 16px; }
 .admin-gm-missing-header { margin-top: 24px; }
-.admin-gm-row, .admin-table:has(> .admin-gm-row) { grid-template-columns: 7.5rem minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 5.5rem 9rem auto; }
+.admin-gm-row, .admin-table:has(> .admin-gm-row) { grid-template-columns: 7.5rem minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) minmax(6.5rem, 1fr) 5.5rem 9rem auto; }
 .admin-gm-missing-row, .admin-table:has(> .admin-gm-missing-row) { grid-template-columns: 7.5rem minmax(0, 1fr) minmax(0, 2fr) 6rem auto; }
 .admin-bv-row, .admin-table:has(> .admin-bv-row) { grid-template-columns: 4.5rem minmax(0, 1fr) 9rem minmax(0, 1.5fr) minmax(0, 1.5fr) 9.5rem 9rem auto; }
 .admin-bv-pattern { white-space: pre; display: block; }

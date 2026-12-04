@@ -22,6 +22,7 @@ import fr.enimaloc.catapult.common.dto.admin.WellKnownLocation;
 import fr.enimaloc.catapult.common.dto.admin.DebugExchangeDto;
 import fr.enimaloc.catapult.common.dto.admin.DebugExchangeSummaryDto;
 import fr.enimaloc.catapult.common.dto.admin.MemberDebugStateDto;
+import fr.enimaloc.catapult.common.dto.gameevents.GameEventProviders;
 import fr.enimaloc.catapult.service.ApiService;
 import fr.enimaloc.catapult.service.DebugExchangeFilter;
 import jakarta.servlet.http.HttpServletResponse;
@@ -355,6 +356,7 @@ public class AdminTabsFragmentController {
      * One page of the game mappings and one of the detected games still missing one, each with its own page number,
      * and what the form offers to replace IGDB's with: every CCL ({@code cclNames}, id to name) and every enabled TW
      * ({@code twLabels}, id to label, in their order), as the streamers choose from; either empty when catapult-api failed.
+     * The form also offers the sources a game's events can come from ({@code eventProviderNames}, wire to name).
      * Below them, the Battle.net game variants ({@code variants}, null when catapult-api failed).
      */
     @GetMapping("/game-mappings")
@@ -374,6 +376,7 @@ public class AdminTabsFragmentController {
                     .forEach(t -> twLabels.put(t.id(), t.label()));
             model.addAttribute("cclNames", cclNames);
             model.addAttribute("twLabels", twLabels);
+            model.addAttribute("eventProviderNames", GameEventProviders.names());
             return "pages/admin-tab/game-mappings :: content";
         });
     }

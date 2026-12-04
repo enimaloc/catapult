@@ -1,6 +1,7 @@
 <!--/*@thymesVar id="mappings" type="fr.enimaloc.catapult.common.dto.admin.AdminPage<fr.enimaloc.catapult.common.dto.admin.GameMappingDto>"*/-->
 <!--/*@thymesVar id="missing" type="fr.enimaloc.catapult.common.dto.admin.AdminPage<fr.enimaloc.catapult.common.dto.admin.DetectedGameDto>"*/-->
 <!--/*@thymesVar id="cclNames" type="java.util.Map<java.lang.String, java.lang.String>"*/-->
+<!--/*@thymesVar id="eventProviderNames" type="java.util.Map<java.lang.String, java.lang.String>"*/-->
 <!--/*@thymesVar id="twLabels" type="java.util.Map<java.lang.String, java.lang.String>"*/-->
 <!--/*@thymesVar id="variants" type="java.util.List<fr.enimaloc.catapult.common.dto.admin.BattleNetGameVariantDto>"*/-->
 <!--/*
@@ -47,6 +48,7 @@
                 <span th:text="#{admin.game-mappings.column.igdb-game}">IGDB game</span>
                 <span th:text="#{admin.game-mappings.column.ccls}">CCL</span>
                 <span th:text="#{admin.game-mappings.column.tws}">TW</span>
+                <span th:text="#{admin.game-mappings.column.events}">Event sources</span>
                 <span th:text="#{admin.game-mappings.column.bindings}">Bindings</span>
                 <span th:text="#{admin.game-mappings.column.updated}">Last change</span>
                 <span></span>
@@ -57,7 +59,9 @@
                           data-twitch-game-name=${m.twitchGameName()},data-igdb-id=${m.igdbId()},data-igdb-game-name=${m.igdbGameName()},
                           data-ignored-by-default=${m.ignoredByDefault() ? 'true' : null},
                           data-ccls-override=${m.ccls() == null ? null : 'true'},data-ccls=${m.ccls() == null ? null : #strings.setJoin(m.ccls(), ',')},
-                          data-tws-override=${m.tws() == null ? null : 'true'},data-tws=${m.tws() == null ? null : #strings.setJoin(m.tws(), ',')}">
+                          data-tws-override=${m.tws() == null ? null : 'true'},data-tws=${m.tws() == null ? null : #strings.setJoin(m.tws(), ',')},
+                          data-event-providers-override=${m.eventProviders() == null ? null : 'true'},
+                          data-event-providers=${m.eventProviders() == null ? null : #strings.setJoin(m.eventProviders(), ',')}">
                 <span class="admin-cell" th:attr="data-label=#{admin.game-mappings.column.platform}"
                       th:text="#{|admin.game-mappings.platform.${#strings.toLowerCase(m.sourceType())}|}">Steam</span>
                 <span class="admin-cell admin-member-id" th:attr="data-label=#{admin.game-mappings.column.id}" th:text="${m.sourceId()}">730</span>
@@ -81,6 +85,12 @@
                     <span th:if="${m.tws() != null and m.tws().isEmpty()}" th:text="#{admin.game-mappings.none}">None</span>
                     <span th:if="${m.tws() != null}" th:each="t, it : ${m.tws()}"
                           th:text="${(twLabels.get(t) ?: t) + (it.last ? '' : ', ')}">tw</span>
+                </span>
+                <span class="admin-gm-labels" th:attr="data-label=#{admin.game-mappings.column.events}">
+                    <span th:if="${m.eventProviders() == null}" class="admin-cell-muted" th:text="#{admin.game-mappings.events.auto}">Automatic</span>
+                    <span th:if="${m.eventProviders() != null and m.eventProviders().isEmpty()}" th:text="#{admin.game-mappings.none}">None</span>
+                    <span th:if="${m.eventProviders() != null}" th:each="p, it : ${m.eventProviders()}"
+                          th:text="${(eventProviderNames.get(p) ?: p) + (it.last ? '' : ', ')}">source</span>
                 </span>
                 <span class="admin-cell" th:attr="data-label=#{admin.game-mappings.column.bindings}" th:text="${m.bindingCount()}">3</span>
                 <span class="admin-member-id" th:attr="data-label=#{admin.game-mappings.column.updated}">
@@ -284,6 +294,18 @@
                 <div class="admin-gm-choices" hidden>
                     <mdui-checkbox th:each="e : ${twLabels}" class="admin-gm-tw" th:value="${e.key}" th:text="${e.value}">tw</mdui-checkbox>
                     <span class="admin-cell-muted" th:if="${twLabels.isEmpty()}" th:text="#{admin.game-mappings.form.no-choice}">none</span>
+                </div>
+            </fieldset>
+
+            <fieldset class="admin-gm-override" data-gm-override="eventProviders">
+                <legend th:text="#{admin.game-mappings.form.events}">Event sources</legend>
+                <label class="admin-gm-switch">
+                    <mdui-switch class="admin-gm-override-switch"></mdui-switch>
+                    <span th:text="#{admin.game-mappings.form.events-override}">Choose the sources</span>
+                </label>
+                <p class="admin-cell-muted" th:text="#{admin.game-mappings.form.events-helper}">helper</p>
+                <div class="admin-gm-choices" hidden>
+                    <mdui-checkbox th:each="e : ${eventProviderNames}" class="admin-gm-event-provider" th:value="${e.key}" th:text="${e.value}">source</mdui-checkbox>
                 </div>
             </fieldset>
 
