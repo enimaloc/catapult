@@ -160,21 +160,64 @@ class ApiAdminMemberDebugControllerTest {
         DebugExchange ok = exchange(member, 6, DebugExchange.Direction.IN, "twitch", 399, null);
         exchange(other, 3, DebugExchange.Direction.OUT, "twitch", 500, null);
 
-        AdminPage<DebugExchangeSummaryDto> all = controller.exchanges(member, null, null, null, null, null, 0, 50);
+        AdminPage<DebugExchangeSummaryDto> all = controller.exchanges(member, null, null, null, null, null, null, null, null, null, null, null, 0, 50);
         assertThat(all.content()).extracting(DebugExchangeSummaryDto::occurredAt)
                 .containsExactly(at(6), at(5), at(4), at(3), at(2), at(1));
         assertThat(all.totalElements()).isEqualTo(6);
 
-        assertThat(ids(controller.exchanges(member, null, null, "error", null, null, 0, 50)))
+        assertThat(ids(controller.exchanges(member, null, null, "error", null, null, null, null, null, null, null, null, 0, 50)))
                 .containsExactly(notFound.getId(), withError.getId(), transport.getId(), failed.getId());
-        assertThat(ids(controller.exchanges(member, null, null, "success", null, null, 0, 50)))
+        assertThat(ids(controller.exchanges(member, null, null, "success", null, null, null, null, null, null, null, null, 0, 50)))
                 .containsExactly(ok.getId(), exchangeId(1));
-        assertThat(ids(controller.exchanges(member, "steam", "OUT", null, null, null, 0, 50)))
+        assertThat(ids(controller.exchanges(member, "steam", "OUT", null, null, null, null, null, null, null, null, null, 0, 50)))
                 .containsExactly(transport.getId());
-        assertThat(ids(controller.exchanges(member, "twitch", "in", "error", at(5), at(6), 0, 50)))
+        assertThat(ids(controller.exchanges(member, "twitch", "in", "error", at(5), at(6), null, null, null, null, null, null, 0, 50)))
                 .containsExactly(notFound.getId());
-        assertThat(ids(controller.exchanges(member, null, null, null, at(2), at(3), 0, 50)))
+        assertThat(ids(controller.exchanges(member, null, null, null, at(2), at(3), null, null, null, null, null, null, 0, 50)))
                 .containsExactly(transport.getId(), failed.getId());
+    }
+
+    @Test
+    void exchanges_filterByStatusDurationMethodTextAndShare() {
+        DebugExchange ok = exchange(member, 1, DebugExchange.Direction.OUT, "twitch", 200, null);
+        DebugExchange notFound = exchange(member, 2, DebugExchange.Direction.OUT, "twitch", 404, null);
+        notFound.setDurationMs(900);
+        notFound.setOperation("helix.users");
+        DebugExchange frame = exchange(member, 3, DebugExchange.Direction.IN, "xbox", null, null);
+        frame.setMethod("WS");
+        frame.setDurationMs(0);
+        frame.setFiltered(true);
+        frame.setUrl("wss://rta.xboxlive.com/connect");
+        DebugExchange teapot = exchange(member, 4, DebugExchange.Direction.OUT, "steam", 418, null);
+        teapot.setDurationMs(5000);
+        em.flush();
+
+        assertThat(ids(controller.exchanges(member, null, null, null, null, null, "404", null, null, null, null, null, 0, 50)))
+                .containsExactly(notFound.getId());
+        assertThat(ids(controller.exchanges(member, null, null, null, null, null, "4XX", null, null, null, null, null, 0, 50)))
+                .containsExactly(teapot.getId(), notFound.getId());
+        assertThat(ids(controller.exchanges(member, null, null, null, null, null, "none", null, null, null, null, null, 0, 50)))
+                .containsExactly(frame.getId());
+        assertThat(ids(controller.exchanges(member, null, null, null, null, null, null, 100L, 1000L, null, null, null, 0, 50)))
+                .containsExactly(notFound.getId());
+        assertThat(ids(controller.exchanges(member, null, null, null, null, null, null, null, null, "WS", null, null, 0, 50)))
+                .containsExactly(frame.getId());
+        assertThat(ids(controller.exchanges(member, null, null, null, null, null, null, null, null, null, "HELIX", null, 0, 50)))
+                .containsExactly(notFound.getId());
+        assertThat(ids(controller.exchanges(member, null, null, null, null, null, null, null, null, null, "rta.xbox", null, 0, 50)))
+                .containsExactly(frame.getId());
+        assertThat(ids(controller.exchanges(member, null, null, null, null, null, null, null, null, null, "100%", null, 0, 50)))
+                .isEmpty();
+        assertThat(ids(controller.exchanges(member, null, null, null, null, null, null, null, null, null, null, false, 0, 50)))
+                .containsExactly(teapot.getId(), notFound.getId(), ok.getId());
+    }
+
+    @Test
+    void exchanges_withAnUnknownStatus_is400() {
+        assertStatus(() -> controller.exchanges(member, null, null, null, null, null, "6xx", null, null, null, null, null, 0, 50),
+                HttpStatus.BAD_REQUEST);
+        assertStatus(() -> controller.exchanges(member, null, null, null, null, null, "ok", null, null, null, null, null, 0, 50),
+                HttpStatus.BAD_REQUEST);
     }
 
     private java.util.UUID exchangeId(int minute) {
@@ -190,24 +233,24 @@ class ApiAdminMemberDebugControllerTest {
     void exchanges_summaryCarriesTheErrorFlag_andPagesAreCapped() {
         exchange(member, 1, DebugExchange.Direction.OUT, "twitch", 503, null);
 
-        DebugExchangeSummaryDto dto = controller.exchanges(member, null, null, null, null, null, 0, 5000)
+        DebugExchangeSummaryDto dto = controller.exchanges(member, null, null, null, null, null, null, null, null, null, null, null, 0, 5000)
                 .content().getFirst();
 
         assertThat(dto.error()).isTrue();
         assertThat(dto.status()).isEqualTo(503);
         assertThat(dto.direction()).isEqualTo("OUT");
-        assertThat(controller.exchanges(member, null, null, null, null, null, 0, 5000).totalPages()).isEqualTo(1);
+        assertThat(controller.exchanges(member, null, null, null, null, null, null, null, null, null, null, null, 0, 5000).totalPages()).isEqualTo(1);
         for (int i = 2; i <= 205; i++) {
             exchange(member, i, DebugExchange.Direction.OUT, "twitch", 200, null);
         }
-        assertThat(controller.exchanges(member, null, null, null, null, null, 0, 5000).content()).hasSize(200);
-        assertThat(controller.exchanges(member, null, null, null, null, null, 0, 0).content()).hasSize(1);
+        assertThat(controller.exchanges(member, null, null, null, null, null, null, null, null, null, null, null, 0, 5000).content()).hasSize(200);
+        assertThat(controller.exchanges(member, null, null, null, null, null, null, null, null, null, null, null, 0, 0).content()).hasSize(1);
     }
 
     @Test
     void exchanges_withAnUnknownDirectionOrOutcome_is400() {
-        assertStatus(() -> controller.exchanges(member, null, "sideways", null, null, null, 0, 50), HttpStatus.BAD_REQUEST);
-        assertStatus(() -> controller.exchanges(member, null, null, "meh", null, null, 0, 50), HttpStatus.BAD_REQUEST);
+        assertStatus(() -> controller.exchanges(member, null, "sideways", null, null, null, null, null, null, null, null, null, 0, 50), HttpStatus.BAD_REQUEST);
+        assertStatus(() -> controller.exchanges(member, null, null, "meh", null, null, null, null, null, null, null, null, 0, 50), HttpStatus.BAD_REQUEST);
     }
 
     @Test

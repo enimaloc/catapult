@@ -3,6 +3,7 @@ package fr.enimaloc.catapult.controller;
 import fr.enimaloc.catapult.common.dto.DegradedEffectDto;
 import fr.enimaloc.catapult.common.dto.channel.ChannelDto;
 import fr.enimaloc.catapult.event.ChannelLiveStateEvent;
+import fr.enimaloc.catapult.event.DebugExchangeRecordedEvent;
 import fr.enimaloc.catapult.event.DegradedStateChangedEvent;
 import fr.enimaloc.catapult.event.NavChannelsChangedEvent;
 import fr.enimaloc.catapult.event.notification.BroadcastStreamEvent;
@@ -255,6 +256,36 @@ class NavEventStreamControllerTest {
         assertThat(sent(bStream)).doesNotContain("Notification");
         assertThat(sent(nobody)).doesNotContain("Notification");
         assertThat(sent(visitor)).doesNotContain("Notification");
+    }
+
+    @Test
+    void aDebugExchange_goesToTheAdminsStreamsOnly() throws Exception {
+        when(apiService.isAdmin()).thenReturn(true);
+        MvcResult admin = memberStream(loggedIn(), UUID.randomUUID());
+        when(apiService.isAdmin()).thenReturn(false);
+        MvcResult member = memberStream(loggedIn(), UUID.randomUUID());
+        MvcResult visitor = anonymous("1.2.3.9");
+        UUID debugged = UUID.randomUUID();
+        UUID exchange = UUID.randomUUID();
+
+        controller.onDebugExchange(new DebugExchangeRecordedEvent(debugged, exchange));
+
+        assertThat(sent(admin)).contains("event:DebugExchangeRecorded\n").contains(debugged.toString(), exchange.toString());
+        assertThat(sent(member)).doesNotContain("DebugExchange");
+        assertThat(sent(visitor)).doesNotContain("DebugExchange");
+    }
+
+    @Test
+    void aLoggedOutAdmin_getsNoMoreDebugExchanges() throws Exception {
+        when(apiService.isAdmin()).thenReturn(true);
+        MockHttpSession session = loggedIn();
+        MvcResult stream = memberStream(session, UUID.randomUUID());
+
+        session.invalidate();
+        controller.onDebugExchange(new DebugExchangeRecordedEvent(UUID.randomUUID(), UUID.randomUUID()));
+
+        assertThat(stream.getAsyncResult(1000)).isNull();
+        assertThat(sent(stream)).doesNotContain("DebugExchange");
     }
 
     @Test

@@ -210,24 +210,38 @@ public class XboxRealtimePresence {
         return new XboxRtaConnection.FrameTap() {
             @Override
             public void sent(String text) {
-                record(Direction.OUT, "rta.subscribe", text);
+                record(Direction.OUT, () -> "rta.subscribe", text);
             }
 
             @Override
             public void received(String text) {
-                record(Direction.IN, "rta.frame", text);
+                record(Direction.IN, () -> operationOf(text), text);
             }
 
-            private void record(Direction direction, String operation, String text) {
+            private void record(Direction direction, java.util.function.Supplier<String> operationOf, String text) {
                 if (debugMembers.modeOf(userId).isEmpty()) {
                     return;
                 }
+                String operation = operationOf.get();
                 byte[] body = text.getBytes(StandardCharsets.UTF_8);
                 RawExchange raw = new RawExchange(clock.instant(), "WS", XboxRtaConnection.RTA_URI, null,
                     direction == Direction.OUT ? body : null, null, null, direction == Direction.IN ? body : null,
                     null, 0);
                 debugRecorder.record(userId, direction, raw, operation, false, "xbox");
             }
+        };
+    }
+
+    /**
+     * Names a frame received for the debug log: {@code rta.ack} (the subscription confirmed), {@code rta.ack.refused},
+     * {@code rta.event} (a presence change), {@code rta.resync}, or {@code rta.frame} for any other.
+     */
+    static String operationOf(String text) {
+        return switch (RtaFrames.parse(text)) {
+            case RtaFrames.SubscribeAck ack -> ack.status() == 0 ? "rta.ack" : "rta.ack.refused";
+            case RtaFrames.Event event -> "rta.event";
+            case RtaFrames.Resync resync -> "rta.resync";
+            case RtaFrames.Other other -> "rta.frame";
         };
     }
 

@@ -1115,6 +1115,14 @@ a[data-link].active {
     margin-bottom: 16px;
 }
 
+.admin-debug-filters .admin-debug-search {
+    grid-column: span 2;
+}
+
+.admin-debug-filters [data-debug-reset] {
+    align-self: center;
+}
+
 .admin-debug-exchange {
     cursor: pointer;
 }

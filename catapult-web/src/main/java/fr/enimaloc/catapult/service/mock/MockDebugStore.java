@@ -77,12 +77,12 @@ class MockDebugStore {
     /**
      * Whether catapult-api counts the exchange as failed: an outgoing call without status, with a status from 400
      * on, or with an error; an incoming message, which has no status, only with an error; what the browser recorded
-     * (OBS, Twitchat) only with an error.
+     * (OBS, Twitchat), and a WebSocket frame sent without status, only with an error.
      */
     static boolean isError(String method, String direction, Integer status, String errorMessage) {
         if (errorMessage != null) return true;
         if (CLIENT_METHODS.contains(method)) return false;
-        if (status == null) return !"IN".equalsIgnoreCase(direction);
+        if (status == null) return !"IN".equalsIgnoreCase(direction) && !"WS".equals(method);
         return status >= 400;
     }
 
@@ -141,6 +141,12 @@ class MockDebugStore {
                         || e.error() == "error".equals(filter.outcome().toLowerCase(Locale.ROOT)))
                 .filter(e -> filter.from() == null || !e.occurredAt().isBefore(filter.from()))
                 .filter(e -> filter.to() == null || !e.occurredAt().isAfter(filter.to()))
+                .filter(e -> statusMatches(filter.status(), e.status()))
+                .filter(e -> filter.minDurationMs() == null || e.durationMs() >= filter.minDurationMs())
+                .filter(e -> filter.maxDurationMs() == null || e.durationMs() <= filter.maxDurationMs())
+                .filter(e -> filter.method() == null || filter.method().equals(e.method()))
+                .filter(e -> filter.q() == null || contains(e.url(), filter.q()) || contains(e.operation(), filter.q()))
+                .filter(e -> filter.filtered() == null || e.filtered() == filter.filtered())
                 .sorted(Comparator.comparing(DebugExchangeDto::occurredAt).reversed())
                 .map(e -> new DebugExchangeSummaryDto(e.id(), e.occurredAt(), e.direction(), e.service(), e.operation(),
                         e.method(), e.url(), e.status(), e.error(), e.durationMs(), e.filtered()))
@@ -149,6 +155,18 @@ class MockDebugStore {
         int from = Math.min(number * PAGE_SIZE, matching.size());
         return new AdminPage<>(matching.subList(from, Math.min(from + PAGE_SIZE, matching.size())), number,
                 (matching.size() + PAGE_SIZE - 1) / PAGE_SIZE, matching.size());
+    }
+
+    /** As catapult-api reads {@code filter}: a code ({@code 404}), a class ({@code 4xx}) or {@code none}. */
+    static boolean statusMatches(String filter, Integer status) {
+        if (filter == null) return true;
+        if (filter.equals("none")) return status == null;
+        if (status == null) return false;
+        return filter.endsWith("xx") ? status / 100 == filter.charAt(0) - '0' : filter.equals(status.toString());
+    }
+
+    private static boolean contains(String text, String part) {
+        return text != null && text.toLowerCase(Locale.ROOT).contains(part.toLowerCase(Locale.ROOT));
     }
 
     /** Null when it is not this member's. */
