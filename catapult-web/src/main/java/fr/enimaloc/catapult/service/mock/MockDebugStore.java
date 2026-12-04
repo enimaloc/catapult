@@ -77,12 +77,12 @@ class MockDebugStore {
     /**
      * Whether catapult-api counts the exchange as failed: an outgoing call without status, with a status from 400
      * on, or with an error; an incoming message, which has no status, only with an error; what the browser recorded
-     * (OBS, Twitchat) only with an error.
+     * (OBS, Twitchat), and a WebSocket frame sent without status, only with an error.
      */
     static boolean isError(String method, String direction, Integer status, String errorMessage) {
         if (errorMessage != null) return true;
         if (CLIENT_METHODS.contains(method)) return false;
-        if (status == null) return !"IN".equalsIgnoreCase(direction);
+        if (status == null) return !"IN".equalsIgnoreCase(direction) && !"WS".equals(method);
         return status >= 400;
     }
 

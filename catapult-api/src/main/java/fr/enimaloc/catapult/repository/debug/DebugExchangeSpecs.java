@@ -25,7 +25,7 @@ public final class DebugExchangeSpecs {
     /**
      * @param outcome null (any), {@code true} for the exchanges {@link DebugExchange#isError()} calls
      *                errors (error set, or, but for what the browser recorded, an outgoing call without a
-     *                status or a status >= 400), {@code false} for the others
+     *                status, not a WebSocket frame, or a status >= 400), {@code false} for the others
      */
     public static Specification<DebugExchange> matching(UUID userId, String service, DebugExchange.Direction direction,
                                                         Boolean outcome, Instant from, Instant to) {
@@ -61,7 +61,8 @@ public final class DebugExchangeSpecs {
                 Predicate error = cb.or(cb.isNotNull(root.get("error")),
                         cb.and(cb.not(root.get("method").in(DebugExchange.CLIENT_METHODS)),
                                 cb.or(cb.and(cb.isNull(root.get("status")),
-                                                cb.notEqual(root.get("direction"), DebugExchange.Direction.IN)),
+                                                cb.notEqual(root.get("direction"), DebugExchange.Direction.IN),
+                                                cb.notEqual(root.get("method"), DebugExchange.FRAME_METHOD)),
                                         cb.and(cb.isNotNull(root.get("status")),
                                                 cb.greaterThanOrEqualTo(root.<Integer>get("status"),
                                                         FIRST_ERROR_STATUS)))));
