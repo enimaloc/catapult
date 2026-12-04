@@ -73,7 +73,7 @@ public class SimulatedBlizzardClient implements BlizzardClient {
         WowCharacter character = wowCharacter(region, realmSlug, name, locale);
         List<WowAchievements.Recent> recent = new java.util.ArrayList<>();
         for (int n = matches.played(); n >= 1 && recent.size() < 5; n--) {
-            recent.add(new WowAchievements.Recent("sim-" + n, "Haut fait simulé " + n, matches.endOf(n)));
+            recent.add(new WowAchievements.Recent("sim-" + n, "Simulated feat " + n, matches.endOf(n)));
         }
         recent.add(new WowAchievements.Recent("1", "Simulated Glory", WHEN));
         recent.add(new WowAchievements.Recent("2", "Simulated Explorer", WHEN.minusSeconds(86_400)));

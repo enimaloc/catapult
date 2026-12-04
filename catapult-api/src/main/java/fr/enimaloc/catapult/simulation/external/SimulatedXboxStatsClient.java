@@ -69,7 +69,7 @@ public class SimulatedXboxStatsClient implements XboxStatsClient {
             long more = Duration.between(start, clock.instant()).toSeconds() / OTHER_UNLOCK_EVERY.toSeconds();
             int unlocked = (int) Math.min(OTHER_TOTAL, OTHER_UNLOCKED_AT_START + more);
             return java.util.stream.IntStream.rangeClosed(1, OTHER_TOTAL)
-                    .mapToObj(i -> new Achievement("" + i, "Succès simulé " + i, "Faire la chose " + i + ".",
+                    .mapToObj(i -> new Achievement("" + i, "Simulated achievement " + i, "Do the thing " + i + ".",
                             "https://example.invalid/xbox/" + i + ".png", i <= unlocked,
                             i <= unlocked ? start.plus(OTHER_UNLOCK_EVERY.multipliedBy(i - OTHER_UNLOCKED_AT_START))
                                     : null,

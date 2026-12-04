@@ -100,6 +100,6 @@ class SimulatedPublisherStatsTest {
         assertThat(mage.achievementPoints()).isEqualTo(28_785);
         WowAchievements feats = blizzard.wowAchievements(BlizzardRegion.values()[0], "realm", "simulatedmage", "fr_FR");
         assertThat(feats.recent()).extracting(WowAchievements.Recent::name)
-                .startsWith("Haut fait simulé 3", "Haut fait simulé 2", "Haut fait simulé 1");
+                .startsWith("Simulated feat 3", "Simulated feat 2", "Simulated feat 1");
     }
 }

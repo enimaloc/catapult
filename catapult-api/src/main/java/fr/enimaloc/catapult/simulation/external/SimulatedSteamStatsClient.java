@@ -41,10 +41,10 @@ public class SimulatedSteamStatsClient implements SteamStatsClient {
     private static final int OTHER_UNLOCKED_AT_START = 3;
     private static final Duration OTHER_UNLOCK_EVERY = Duration.ofMinutes(2);
     private static final List<SteamAchievementSchema.StatDefinition> OTHER_STATS = List.of(
-            new SteamAchievementSchema.StatDefinition("kills", "Ennemis vaincus"),
-            new SteamAchievementSchema.StatDefinition("deaths", "Morts"),
-            new SteamAchievementSchema.StatDefinition("distance", "Distance parcourue (m)"),
-            new SteamAchievementSchema.StatDefinition("level", "Niveau"));
+            new SteamAchievementSchema.StatDefinition("kills", "Enemies defeated"),
+            new SteamAchievementSchema.StatDefinition("deaths", "Deaths"),
+            new SteamAchievementSchema.StatDefinition("distance", "Distance travelled (m)"),
+            new SteamAchievementSchema.StatDefinition("level", "Level"));
 
     private final Clock clock;
     private final Instant start;
@@ -92,7 +92,7 @@ public class SimulatedSteamStatsClient implements SteamStatsClient {
     public Optional<SteamAchievementSchema> schema(String appId, String lang) {
         if (!APP_ID.equals(appId)) {
             List<Definition> all = IntStream.rangeClosed(1, OTHER_TOTAL)
-                    .mapToObj(i -> new Definition(apiName(i), "Succès simulé " + i, "Faire la chose " + i + ".",
+                    .mapToObj(i -> new Definition(apiName(i), "Simulated achievement " + i, "Do the thing " + i + ".",
                             "https://example.invalid/steam/" + i + ".jpg",
                             "https://example.invalid/steam/" + i + "_gray.jpg", false))
                     .toList();
