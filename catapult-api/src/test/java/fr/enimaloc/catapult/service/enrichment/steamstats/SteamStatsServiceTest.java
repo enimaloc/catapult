@@ -383,6 +383,22 @@ class SteamStatsServiceTest {
     }
 
     @Test
+    void aSchemaCachedBeforeTheStatsWereReadDoesNotHideThem() {
+        // A schema cached by an older version, stats unknown to it, still fresh: under the old key
+        GameEnrichmentCacheEntry old = new GameEnrichmentCacheEntry();
+        old.setSource("steam-schema");
+        old.setLookupKey("app:" + APP + ":french");
+        old.setPayload("{\"achievements\":[]}");
+        old.setFetchedAt(java.time.Instant.now());
+        store.put(old.getSource() + "|" + old.getLookupKey(), old);
+        when(client.schema(eq(APP), anyString())).thenReturn(Optional.of(new SteamAchievementSchema(List.of(),
+                List.of(new SteamAchievementSchema.StatDefinition("rocket_launched", "Fusées lancées")))));
+
+        assertThat(service.schemaStats(APP, Locale.FRANCE)).extracting(SteamAchievementSchema.StatDefinition::name)
+                .containsExactly("rocket_launched");
+    }
+
+    @Test
     void freshWithoutTheSchemaIsAnOutageNotAnEmptyReading() {
         when(client.schema(eq(APP), anyString())).thenThrow(new SteamStatsUnavailableException("down"));
 

@@ -118,7 +118,7 @@ public class SteamStatsService {
                         budget, () -> Optional.of(client.playerAchievements(steamId, appId, lang, personalKey))),
                 executor);
         CompletableFuture<Looked<SteamAchievementSchema>> schema = CompletableFuture.supplyAsync(() ->
-                look(EnrichmentSource.STEAM_SCHEMA, "app:" + appId + ":" + lang, SteamAchievementSchema.class,
+                look(EnrichmentSource.STEAM_SCHEMA, schemaKey(appId, lang), SteamAchievementSchema.class,
                         budget, () -> client.schema(appId, lang)), executor);
         CompletableFuture<Looked<Rarity>> rarity = CompletableFuture.supplyAsync(() ->
                 look(EnrichmentSource.STEAM_RARITY, "app:" + appId, Rarity.class, budget,
@@ -170,7 +170,7 @@ public class SteamStatsService {
             return Optional.empty();
         }
         String lang = SteamLanguage.fromLocale(locale).toString();
-        Looked<SteamAchievementSchema> looked = look(EnrichmentSource.STEAM_SCHEMA, "app:" + appId + ":" + lang,
+        Looked<SteamAchievementSchema> looked = look(EnrichmentSource.STEAM_SCHEMA, schemaKey(appId, lang),
                 SteamAchievementSchema.class, FetchBudget.UNLIMITED, () -> client.schema(appId, lang));
         if (looked.failed() && looked.value().isEmpty()) {
             // without the schema the unlocked achievements cannot be named: not a reading of none of them
@@ -209,9 +209,17 @@ public class SteamStatsService {
     /** The per-game stats Steam app {@code appId} publishes (cached schema); empty when none or unknown. */
     public List<SteamAchievementSchema.StatDefinition> schemaStats(String appId, Locale locale) {
         String lang = SteamLanguage.fromLocale(locale).toString();
-        return look(EnrichmentSource.STEAM_SCHEMA, "app:" + appId + ":" + lang, SteamAchievementSchema.class,
+        return look(EnrichmentSource.STEAM_SCHEMA, schemaKey(appId, lang), SteamAchievementSchema.class,
                 FetchBudget.UNLIMITED, () -> client.schema(appId, lang)).value()
                 .map(SteamAchievementSchema::stats).orElse(List.of());
+    }
+
+    /**
+     * The cache key of an app's schema in {@code lang}. Versioned: a schema cached before its stats were read
+     * ({@code app:<id>:<lang>}) would show none for as long as it is served, stale ones included.
+     */
+    private static String schemaKey(String appId, String lang) {
+        return "app:" + appId + ":" + lang + ":v2";
     }
 
     /** A call with the pool's key takes its part of {@code pooled} first; a personal key does not. */
