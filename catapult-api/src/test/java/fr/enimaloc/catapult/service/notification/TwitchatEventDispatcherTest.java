@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.notification;
 
+import fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatActionType;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatDispatch;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatEventActionDto;
@@ -570,5 +571,45 @@ class TwitchatEventDispatcherTest {
         dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.STREAM_STARTED, Instant.now(),
                 new OutboundData.None()));
         assertThat(published().eventType()).isEqualTo("STREAM_STARTED");
+    }
+
+    private static final OutboundData.GameRef CS = new OutboundData.GameRef("32399", "Counter-Strike", null, null);
+    private static final OutboundData.StatDelta ELO = new OutboundData.StatDelta("elo", "Elo", "1990", "2010",
+            new java.math.BigDecimal("1990"), new java.math.BigDecimal("2010"));
+
+    @Test
+    void outboundAchievement_fillsItsVariables() {
+        when(eventActionService.enabledActions(user, TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED)).thenReturn(List.of(
+                row("SEND_MESSAGE", "{\"message\":\"{{achievementName}}|{{achievementDescription}}|{{gameName}}|"
+                        + "{{provider}}|{{rarity}}|{{points}}\"}")));
+
+        dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.ACHIEVEMENT_UNLOCKED, Instant.now(),
+                new OutboundData.AchievementUnlocked(CS, "steam", new OutboundData.AchievementInfo("A", "Ace",
+                        "Tuer 5 ennemis", null, new java.math.BigDecimal("4.25"), 10, null))));
+
+        assertThat(published().payloads().getFirst().data().get("message"))
+                .isEqualTo("Ace|Tuer 5 ennemis|Counter-Strike|steam|4,3 %|10");
+    }
+
+    @Test
+    void outboundStatChanged_fillsItsVariables() {
+        when(eventActionService.enabledActions(user, TwitchatNotificationEventType.STAT_CHANGED)).thenReturn(List.of(
+                row("SEND_MESSAGE", "{\"message\":\"{{statName}} {{oldValue}}>{{newValue}} {{gameName}}\"}")));
+
+        dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.STATS_CHANGED, Instant.now(),
+                new OutboundData.StatChanged(CS, "faceit", ELO)));
+
+        assertThat(published().payloads().getFirst().data().get("message")).isEqualTo("Elo 1990>2010 Counter-Strike");
+    }
+
+    @Test
+    void outboundThreshold_fillsItsVariables() {
+        when(eventActionService.enabledActions(user, TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED)).thenReturn(
+                List.of(row("SEND_MESSAGE", "{\"message\":\"{{statName}} {{threshold}} {{newValue}}\"}")));
+
+        dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.STATS_THRESHOLD_CROSSED, Instant.now(),
+                new OutboundData.ThresholdCrossed(CS, "faceit", ELO, new java.math.BigDecimal("2000"), "up")));
+
+        assertThat(published().payloads().getFirst().data().get("message")).isEqualTo("Elo 2000 2010");
     }
 }

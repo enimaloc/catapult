@@ -117,6 +117,31 @@ class AdminGameMappingsRenderingTest {
     }
 
     @Test
+    void eventSources_listedByName_orAutomatic_andOfferedInTheForm() throws Exception {
+        UUID chosen = UUID.fromString("00000000-0000-0000-0000-000000000021");
+        UUID automatic = UUID.fromString("00000000-0000-0000-0000-000000000022");
+        Instant at = Instant.parse("2026-12-04T10:00:00Z");
+        when(apiService.adminGameMappings(0)).thenReturn(new AdminPage<>(List.of(
+                new GameMappingDto(chosen, "STEAM", "1118310", "RetroArch", null, null, null, null, 0, at, "a", false,
+                        null, null, Set.of("retroachievements")),
+                new GameMappingDto(automatic, "STEAM", "730", null, "32399", "Counter-Strike", null, null, 0, at,
+                        "a")), 0, 1, 2));
+
+        String en = render(Locale.ENGLISH);
+        String fr = render(Locale.FRENCH);
+
+        String chosenRow = en.substring(en.indexOf("data-id=\"" + chosen + "\""), en.indexOf("data-id=\"" + automatic + "\""));
+        assertThat(chosenRow).contains("data-event-providers-override=\"true\" data-event-providers=\"retroachievements\"",
+                ">RetroAchievements<");
+        String automaticRow = en.substring(en.indexOf("data-id=\"" + automatic + "\""));
+        assertThat(automaticRow.substring(0, automaticRow.indexOf("admin-row-actions")))
+                .doesNotContain("data-event-providers-override").contains(">Auto<");
+        assertThat(en).contains("data-gm-override=\"eventProviders\"", "value=\"steam\"", "value=\"supercell\"",
+                "Chess.com / Lichess", "Event sources", "Choose the sources");
+        assertThat(fr).doesNotContain("??").contains("Sources des événements", "Choisir les sources", ">Événements<");
+    }
+
+    @Test
     void form_hasTheIgdbPicker_andTheCategoryHint() throws Exception {
         String en = render(Locale.ENGLISH);
         String fr = render(Locale.FRENCH);

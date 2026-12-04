@@ -5,20 +5,29 @@ import fr.enimaloc.catapult.chat.TwPlaceholderRegistry;
 import fr.enimaloc.catapult.common.dto.admin.CacheEntryDto;
 import fr.enimaloc.catapult.common.dto.admin.CacheSummaryDto;
 import fr.enimaloc.catapult.domain.account.UserAccount;
+import fr.enimaloc.catapult.domain.enrichment.GameEnrichmentCacheEntry;
+import fr.enimaloc.catapult.domain.enrichment.GameEnrichmentCacheKey;
+import fr.enimaloc.catapult.domain.enrichment.GameEnrichmentCacheRow;
 import fr.enimaloc.catapult.domain.igdb.IgdbGameDetails;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.repository.chatcommand.ChatCommandDefinitionRepository;
+import fr.enimaloc.catapult.repository.enrichment.GameEnrichmentCacheRepository;
 import fr.enimaloc.catapult.repository.igdb.IgdbGameCclRepository;
 import fr.enimaloc.catapult.repository.igdb.IgdbGameDetailsRepository;
 import fr.enimaloc.catapult.repository.tw.TwDefinitionRepository;
 import fr.enimaloc.catapult.service.cache.AdminCacheService;
+import fr.enimaloc.catapult.service.enrichment.EnrichmentCache;
 import fr.enimaloc.catapult.service.igdb.IgdbService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -28,6 +37,9 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -43,8 +55,11 @@ class ApiAdminCacheControllerUnitTest {
     private final TwDefinitionRepository twDefinitions = mock(TwDefinitionRepository.class);
     private final ChatCommandDefinitionRepository commandDefinitions = mock(ChatCommandDefinitionRepository.class);
     private final UserAccountRepository accounts = mock(UserAccountRepository.class);
+    private final GameEnrichmentCacheRepository enrichments = mock(GameEnrichmentCacheRepository.class);
+    private final EnrichmentCache enrichmentCache = mock(EnrichmentCache.class);
     private final AdminCacheService caches = new AdminCacheService(
-            igdb, commands, tws, details, ccls, twDefinitions, commandDefinitions, accounts);
+            igdb, commands, tws, details, ccls, twDefinitions, commandDefinitions, accounts, enrichments,
+            enrichmentCache);
     private final ApiAdminCacheController controller = new ApiAdminCacheController(caches);
     private final UUID userId = UUID.randomUUID();
 
@@ -142,5 +157,58 @@ class ApiAdminCacheControllerUnitTest {
     void eviction_refusesReadOnlyAndUnknownCaches() {
         assertStatus(() -> controller.deleteEntry("tw-known-paths", "gore"), HttpStatus.BAD_REQUEST);
         assertStatus(() -> controller.deleteEntry("nope", "x"), HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    void theEnrichmentCacheIsListedWithItsRowCount() {
+        when(enrichments.count()).thenReturn(4L);
+
+        assertThat(controller.list()).extracting(CacheSummaryDto::name, CacheSummaryDto::size, CacheSummaryDto::deletable)
+                .contains(org.assertj.core.groups.Tuple.tuple("game-enrichment-cache", 4, true));
+    }
+
+    @Test
+    void theEnrichmentCacheEntriesArePagedAndSearchedInTheDatabase() {
+        Instant fetched = Instant.parse("2026-11-23T14:42:22.330091Z");
+        when(enrichments.findRows(eq("%427520%"), any())).thenReturn(new PageImpl<>(List.of(
+                new GameEnrichmentCacheRow("steam-schema", "app:427520:french:v2", fetched, false),
+                new GameEnrichmentCacheRow("steam-rarity", "app:427520", fetched, true)), PageRequest.of(1, 2), 5));
+
+        var page = controller.entries("game-enrichment-cache", "427520", 1, 2);
+
+        assertThat(page.getContent()).containsExactly(
+                new CacheEntryDto("steam-schema:app:427520:french:v2", "2026-11-23T14:42:22Z"),
+                new CacheEntryDto("steam-rarity:app:427520", "2026-11-23T14:42:22Z · absent"));
+        assertThat(page.getTotalElements()).isEqualTo(5);
+        verify(enrichments).findRows("%427520%", PageRequest.of(1, 2));
+        when(enrichments.findRows(eq("%"), any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
+        assertThat(controller.entries("game-enrichment-cache", " ", 0, 25)).isEmpty();
+    }
+
+    @Test
+    void theDetailOfAnEnrichmentEntryIsItsRowWithTheTimeLeft() {
+        GameEnrichmentCacheEntry entry = new GameEnrichmentCacheEntry("steam-schema", "app:440:french:v2", "{}",
+                Instant.now().minus(Duration.ofDays(1)));
+        when(enrichments.findById(new GameEnrichmentCacheKey("steam-schema", "app:440:french:v2")))
+                .thenReturn(Optional.of(entry));
+        when(enrichmentCache.ttlOf(entry)).thenReturn(Duration.ofDays(7));
+
+        var detail = controller.entryDetail("game-enrichment-cache", "steam-schema:app:440:french:v2");
+
+        assertThat(detail.detail()).isSameAs(entry);
+        assertThat(detail.expiresInSeconds()).isBetween(6L * 86_400 - 5, 6L * 86_400);
+        assertStatus(() -> controller.entryDetail("game-enrichment-cache", "steam-schema:nope"), HttpStatus.NOT_FOUND);
+        assertStatus(() -> controller.entryDetail("game-enrichment-cache", "no-separator"), HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void anEnrichmentEntryCanBeEvicted() {
+        GameEnrichmentCacheKey key = new GameEnrichmentCacheKey("steam-schema", "app:427520:french");
+        when(enrichments.existsById(key)).thenReturn(true);
+
+        assertThat(controller.deleteEntry("game-enrichment-cache", "steam-schema:app:427520:french").getStatusCode())
+                .isEqualTo(HttpStatus.NO_CONTENT);
+        verify(enrichments).deleteById(key);
+        assertStatus(() -> controller.deleteEntry("game-enrichment-cache", "steam-schema:gone"), HttpStatus.NOT_FOUND);
     }
 }

@@ -11,6 +11,7 @@ import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatEventAction;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType;
+import fr.enimaloc.catapult.event.outbound.GameEventVariables;
 import fr.enimaloc.catapult.event.outbound.OutboundData;
 import fr.enimaloc.catapult.event.outbound.OutboundEvent;
 import fr.enimaloc.catapult.service.ActivityLogService;
@@ -57,6 +58,13 @@ public class TwitchatEventDispatcher {
     /** What a test of RAIDED_BY_MEMBER shows in place of a real raider's session. */
     private static final Map<String, String> TEST_RAID = Map.of("raider", "Raideur de test",
             "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)", "sessionDuration", "3h30");
+
+    /** What a test of an achievement or stat event shows. */
+    private static final Map<String, String> TEST_GAME_EVENT = Map.ofEntries(Map.entry("gameName", "Jeu de test"),
+            Map.entry("provider", "steam"), Map.entry("achievementName", "Succès de test"),
+            Map.entry("achievementDescription", "Un succès pour essayer"), Map.entry("rarity", "4,2 %"),
+            Map.entry("points", "10"), Map.entry("statName", "Elo"), Map.entry("oldValue", "1990"),
+            Map.entry("newValue", "2010"), Map.entry("threshold", "2000"));
 
     private static final String DRY_RUN_PREFIX = "[dry run] ";
     private static final String DRY_RUN_MARK = DRY_RUN_PREFIX.stripTrailing();
@@ -183,6 +191,15 @@ public class TwitchatEventDispatcher {
                 OutboundData.Raid raid = (OutboundData.Raid) event.data();
                 onRaidedByMember(user, raid.raiderDisplayName(), raid.recap());
             }
+            case ACHIEVEMENT_UNLOCKED, STATS_CHANGED, STATS_THRESHOLD_CROSSED -> {
+                TwitchatNotificationEventType type = switch (event.type()) {
+                    case ACHIEVEMENT_UNLOCKED -> TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED;
+                    case STATS_CHANGED -> TwitchatNotificationEventType.STAT_CHANGED;
+                    default -> TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED;
+                };
+                Map<String, String> variables = GameEventVariables.of(event.data());
+                safely(user, "on" + type, () -> dispatch(user, type, variables, Map.of()));
+            }
         }
     }
 
@@ -307,7 +324,12 @@ public class TwitchatEventDispatcher {
     }
 
     private static Map<String, String> testVariables(TwitchatNotificationEventType type) {
-        return type == RAIDED_BY_MEMBER ? TEST_RAID : TEST_GAMES;
+        return switch (type) {
+            case RAIDED_BY_MEMBER -> TEST_RAID;
+            case TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED, TwitchatNotificationEventType.STAT_CHANGED,
+                 TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED -> TEST_GAME_EVENT;
+            default -> TEST_GAMES;
+        };
     }
 
     private static Map<String, String> games(String gameName, String previousGameName) {

@@ -2682,6 +2682,24 @@ public class MockApiService implements ApiService {
     }
 
     @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GameEventRulesStateDto> gameEventRules(String username, UUID bindingId) {
+        log.trace("gameEventRules({}, {})", username, bindingId);
+        return currentData().gameEvents().state(bindingId);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleDto> addGameEventRule(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleRequest request) {
+        log.trace("addGameEventRule({}, {})", username, bindingId);
+        return currentData().gameEvents().add(bindingId, request);
+    }
+
+    @Override
+    public int deleteGameEventRule(String username, UUID bindingId, UUID ruleId) {
+        log.trace("deleteGameEventRule({}, {}, {})", username, bindingId, ruleId);
+        return currentData().gameEvents().delete(bindingId, ruleId);
+    }
+
+    @Override
     public fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto webhooks(String username) {
         log.trace("webhooks({})", username);
         MockData data = currentData();

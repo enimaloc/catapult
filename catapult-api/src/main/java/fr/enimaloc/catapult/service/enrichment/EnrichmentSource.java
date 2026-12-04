@@ -67,6 +67,11 @@ public enum EnrichmentSource {
         this.key = key;
     }
 
+    /** The source whose {@link #key()} is {@code key}. */
+    public static java.util.Optional<EnrichmentSource> fromKey(String key) {
+        return java.util.Arrays.stream(values()).filter(source -> source.key.equals(key)).findFirst();
+    }
+
     /** Stable identifier used in the cache table and in the property names. */
     public String key() {
         return key;

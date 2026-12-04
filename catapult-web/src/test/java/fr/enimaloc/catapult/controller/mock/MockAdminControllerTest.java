@@ -40,6 +40,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -394,6 +396,19 @@ class MockAdminControllerTest {
                 "raider", "MockRaider",
                 "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)\n- Games+Demos (MOLTYN) (1h45)",
                 "sessionDuration", "5h15"));
+    }
+
+    @Test
+    void sendTwitchatEvent_achievement_getsASampleAchievement() throws Exception {
+        when(mockApiService.dispatchTwitchatEvent(anyString(), anyMap())).thenReturn(1);
+
+        mvc.perform(post("/mock/admin/twitchat").with(csrf()).param("event", "ACHIEVEMENT_UNLOCKED")
+                        .param("gameName", "Factorio"))
+                .andExpect(flash().attribute("twitchatResult", "1 payload(s) envoyé(s) à Twitchat."));
+
+        verify(mockApiService).dispatchTwitchatEvent(eq("ACHIEVEMENT_UNLOCKED"), argThat(variables ->
+                "Factorio".equals(variables.get("gameName")) && "Lancement".equals(variables.get("achievementName"))
+                        && "1990".equals(variables.get("oldValue"))));
     }
 
     @Test

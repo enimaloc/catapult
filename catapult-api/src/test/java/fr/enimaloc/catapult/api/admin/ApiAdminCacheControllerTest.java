@@ -12,7 +12,9 @@ import fr.enimaloc.catapult.repository.chatcommand.ChatCommandDefinitionReposito
 import fr.enimaloc.catapult.repository.igdb.IgdbGameCclRepository;
 import fr.enimaloc.catapult.repository.igdb.IgdbGameDetailsRepository;
 import fr.enimaloc.catapult.repository.tw.TwDefinitionRepository;
+import fr.enimaloc.catapult.repository.enrichment.GameEnrichmentCacheRepository;
 import fr.enimaloc.catapult.service.cache.AdminCacheService;
+import fr.enimaloc.catapult.service.enrichment.EnrichmentCache;
 import fr.enimaloc.catapult.service.igdb.IgdbService;
 import fr.enimaloc.catapult.service.igdb.IgdbService.IgdbGame;
 import org.junit.jupiter.api.Test;
@@ -59,6 +61,8 @@ class ApiAdminCacheControllerTest {
     @MockitoBean TwDefinitionRepository twDefinitionRepository;
     @MockitoBean ChatCommandDefinitionRepository chatCommandDefinitionRepository;
     @MockitoBean UserAccountRepository userAccountRepository;
+    @MockitoBean GameEnrichmentCacheRepository gameEnrichmentCacheRepository;
+    @MockitoBean EnrichmentCache enrichmentCache;
 
     private Map<String, String> fiveGameEntries() {
         Map<String, String> map = new LinkedHashMap<>();

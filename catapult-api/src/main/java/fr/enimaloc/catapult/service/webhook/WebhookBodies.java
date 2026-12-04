@@ -2,6 +2,7 @@ package fr.enimaloc.catapult.service.webhook;
 
 import fr.enimaloc.catapult.domain.webhook.Webhook;
 import fr.enimaloc.catapult.domain.webhook.WebhookFormat;
+import fr.enimaloc.catapult.event.outbound.GameEventVariables;
 import fr.enimaloc.catapult.event.outbound.OutboundData;
 import fr.enimaloc.catapult.event.outbound.OutboundEvent;
 import fr.enimaloc.catapult.event.outbound.OutboundEventType;
@@ -70,11 +71,47 @@ public class WebhookBodies {
                     game.put("durationSeconds", line.duration().toSeconds());
                 }
             }
+            case OutboundData.AchievementUnlocked unlocked -> {
+                node.set("game", game(unlocked.game()));
+                node.put("provider", unlocked.provider());
+                OutboundData.AchievementInfo info = unlocked.achievement();
+                ObjectNode achievement = node.putObject("achievement");
+                achievement.put("id", info.id());
+                achievement.put("name", info.name());
+                achievement.put("description", info.description());
+                achievement.put("iconUrl", info.iconUrl());
+                achievement.put("rarity", info.rarity());
+                achievement.put("points", info.points());
+                achievement.put("unlockedAt", info.unlockedAt() == null ? null : info.unlockedAt().toString());
+            }
+            case OutboundData.StatChanged changed -> {
+                node.set("game", game(changed.game()));
+                node.put("provider", changed.provider());
+                node.set("stat", stat(changed.stat()));
+            }
+            case OutboundData.ThresholdCrossed crossed -> {
+                node.set("game", game(crossed.game()));
+                node.put("provider", crossed.provider());
+                node.set("stat", stat(crossed.stat()));
+                node.put("threshold", crossed.threshold());
+                node.put("direction", crossed.direction());
+            }
             case OutboundData.None none -> {
                 // no data
             }
         }
         return node;
+    }
+
+    private ObjectNode stat(OutboundData.StatDelta delta) {
+        ObjectNode stat = json.createObjectNode();
+        stat.put("key", delta.key());
+        stat.put("name", delta.name());
+        stat.put("old", delta.oldValue());
+        stat.put("new", delta.newValue());
+        stat.put("oldNumber", delta.oldNumber());
+        stat.put("newNumber", delta.newNumber());
+        return stat;
     }
 
     private ObjectNode game(OutboundData.GameRef game) {
@@ -102,7 +139,11 @@ public class WebhookBodies {
             embed.put("description", description);
         }
         embed.put("color", color(event.type()));
-        String cover = event.data() instanceof OutboundData.CategoryChange change ? change.game().coverUrl() : null;
+        String cover = switch (event.data()) {
+            case OutboundData.CategoryChange change -> change.game().coverUrl();
+            case OutboundData.AchievementUnlocked unlocked -> unlocked.achievement().iconUrl();
+            default -> null;
+        };
         if (cover != null) {
             embed.putObject("thumbnail").put("url", cover);
         }
@@ -121,6 +162,11 @@ public class WebhookBodies {
             case BOT_DISABLED -> "Catapult désactivé";
             case NO_GAME_DETECTED -> "Aucun jeu détecté";
             case RAIDED_BY_MEMBER -> "Raid de " + ((OutboundData.Raid) event.data()).raiderDisplayName();
+            case ACHIEVEMENT_UNLOCKED -> "Succès débloqué : "
+                    + nullToEmpty(((OutboundData.AchievementUnlocked) event.data()).achievement().name());
+            case STATS_CHANGED -> "Stat modifiée : " + nullToEmpty(((OutboundData.StatChanged) event.data()).stat().name());
+            case STATS_THRESHOLD_CROSSED -> "Palier franchi : "
+                    + nullToEmpty(((OutboundData.ThresholdCrossed) event.data()).stat().name());
         };
     }
 
@@ -129,6 +175,22 @@ public class WebhookBodies {
             case OutboundData.CategoryChange change when change.previous() != null && change.previous().name() != null ->
                     "Avant : " + change.previous().name();
             case OutboundData.Raid raid -> raid.recap().gamesText() + "\n\nDurée : " + SessionRecap.format(raid.recap().total());
+            case OutboundData.AchievementUnlocked unlocked -> {
+                OutboundData.AchievementInfo info = unlocked.achievement();
+                StringBuilder text = new StringBuilder("Sur ").append(name(unlocked.game()));
+                if (info.description() != null && !info.description().isBlank()) {
+                    text.append("\n").append(info.description());
+                }
+                if (info.rarity() != null) {
+                    text.append("\nRareté : ").append(info.rarityText());
+                }
+                yield text.toString();
+            }
+            case OutboundData.StatChanged changed -> changed.stat().oldValue() + " → " + changed.stat().newValue()
+                    + "\nSur " + name(changed.game());
+            case OutboundData.ThresholdCrossed crossed -> (crossed.direction().equals("up") ? "Au-dessus de " : "Sous ")
+                    + crossed.threshold().toPlainString() + " : " + crossed.stat().newValue()
+                    + "\nSur " + name(crossed.game());
             default -> null;
         };
     }
@@ -140,6 +202,9 @@ public class WebhookBodies {
             case BOT_ENABLED, BOT_DISABLED -> 0x95A5A6;
             case NO_GAME_DETECTED -> 0xE67E22;
             case RAIDED_BY_MEMBER -> 0xE91E63;
+            case ACHIEVEMENT_UNLOCKED -> 0xF1C40F;
+            case STATS_CHANGED -> 0x3498DB;
+            case STATS_THRESHOLD_CROSSED -> 0x2ECC71;
         };
     }
 
@@ -152,6 +217,15 @@ public class WebhookBodies {
         variables.put("raider", "");
         variables.put("games", "");
         variables.put("sessionDuration", "");
+        variables.put("provider", "");
+        variables.put("achievementName", "");
+        variables.put("achievementDescription", "");
+        variables.put("rarity", "");
+        variables.put("points", "");
+        variables.put("statName", "");
+        variables.put("oldValue", "");
+        variables.put("newValue", "");
+        variables.put("threshold", "");
         switch (event.data()) {
             case OutboundData.CategoryChange change -> {
                 variables.put("gameName", nullToEmpty(change.game().name()));
@@ -162,11 +236,18 @@ public class WebhookBodies {
                 variables.put("games", raid.recap().gamesText());
                 variables.put("sessionDuration", SessionRecap.format(raid.recap().total()));
             }
+            case OutboundData.AchievementUnlocked unlocked -> variables.putAll(GameEventVariables.of(unlocked));
+            case OutboundData.StatChanged changed -> variables.putAll(GameEventVariables.of(changed));
+            case OutboundData.ThresholdCrossed crossed -> variables.putAll(GameEventVariables.of(crossed));
             case OutboundData.None none -> {
                 // only the channel
             }
         }
         return variables;
+    }
+
+    private static String name(OutboundData.GameRef game) {
+        return game == null ? "" : nullToEmpty(game.name());
     }
 
     private static String render(String template, Map<String, String> variables) {

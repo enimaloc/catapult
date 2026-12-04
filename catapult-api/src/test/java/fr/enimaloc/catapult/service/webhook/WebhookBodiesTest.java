@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -119,5 +120,78 @@ class WebhookBodiesTest {
         JsonNode body = render(webhook(WebhookFormat.DISCORD, "x".repeat(1995) + "{{gameName}}"), categoryChange(), false);
 
         assertThat(body.get("content").asString()).hasSize(2000);
+    }
+
+    private static final OutboundData.GameRef CS = new OutboundData.GameRef("32399", "Counter-Strike", null, null);
+    private static final OutboundData.StatDelta ELO = new OutboundData.StatDelta("elo", "Elo", "1990", "2010",
+            new BigDecimal("1990"), new BigDecimal("2010"));
+
+    private OutboundEvent achievement() {
+        return new OutboundEvent(user, OutboundEventType.ACHIEVEMENT_UNLOCKED, AT, new OutboundData.AchievementUnlocked(
+                new OutboundData.GameRef("1", "Factorio", null, null), "steam",
+                new OutboundData.AchievementInfo("ACH_ROCKET", "Lancement", "Lancer une fusée", "https://icon/a.jpg",
+                        new BigDecimal("4.2"), null, AT)));
+    }
+
+    @Test
+    void genericAchievementData() {
+        JsonNode body = render(webhook(WebhookFormat.GENERIC, null), achievement(), false);
+
+        assertThat(body.get("event").asString()).isEqualTo("achievement.unlocked");
+        assertThat(body.get("data")).isEqualTo(JSON.readTree("""
+                {"game":{"twitchId":"1","name":"Factorio","igdbId":null,"coverUrl":null},"provider":"steam",
+                 "achievement":{"id":"ACH_ROCKET","name":"Lancement","description":"Lancer une fusée",
+                   "iconUrl":"https://icon/a.jpg","rarity":4.2,"points":null,"unlockedAt":"2026-11-30T20:15:00Z"}}"""));
+    }
+
+    @Test
+    void genericThresholdData() {
+        OutboundEvent event = new OutboundEvent(user, OutboundEventType.STATS_THRESHOLD_CROSSED, AT,
+                new OutboundData.ThresholdCrossed(CS, "faceit", ELO, new BigDecimal("2000"), "up"));
+
+        JsonNode data = render(webhook(WebhookFormat.GENERIC, null), event, false).get("data");
+
+        assertThat(data).isEqualTo(JSON.readTree("""
+                {"game":{"twitchId":"32399","name":"Counter-Strike","igdbId":null,"coverUrl":null},"provider":"faceit",
+                 "stat":{"key":"elo","name":"Elo","old":"1990","new":"2010","oldNumber":1990,"newNumber":2010},
+                 "threshold":2000,"direction":"up"}"""));
+    }
+
+    @Test
+    void discordAchievementEmbed() {
+        JsonNode embed = render(webhook(WebhookFormat.DISCORD, "{{achievementName}} sur {{gameName}}"), achievement(),
+                false).get("embeds").get(0);
+        JsonNode body = render(webhook(WebhookFormat.DISCORD, "{{achievementName}} sur {{gameName}}"), achievement(),
+                false);
+
+        assertThat(embed.get("title").asString()).isEqualTo("Succès débloqué : Lancement");
+        assertThat(embed.get("description").asString()).contains("Factorio").contains("Lancer une fusée");
+        assertThat(embed.get("thumbnail").get("url").asString()).isEqualTo("https://icon/a.jpg");
+        assertThat(embed.get("color").asInt()).isEqualTo(0xF1C40F);
+        assertThat(body.get("content").asString()).isEqualTo("Lancement sur Factorio");
+    }
+
+    @Test
+    void discordStatChanged() {
+        OutboundEvent event = new OutboundEvent(user, OutboundEventType.STATS_CHANGED, AT,
+                new OutboundData.StatChanged(CS, "faceit", ELO));
+
+        JsonNode embed = render(webhook(WebhookFormat.DISCORD, null), event, false).get("embeds").get(0);
+
+        assertThat(embed.get("title").asString()).isEqualTo("Stat modifiée : Elo");
+        assertThat(embed.get("description").asString()).contains("1990 → 2010").contains("Counter-Strike");
+        assertThat(embed.get("color").asInt()).isEqualTo(0x3498DB);
+    }
+
+    @Test
+    void discordThreshold() {
+        OutboundEvent event = new OutboundEvent(user, OutboundEventType.STATS_THRESHOLD_CROSSED, AT,
+                new OutboundData.ThresholdCrossed(CS, "faceit", ELO, new BigDecimal("2000"), "up"));
+
+        JsonNode embed = render(webhook(WebhookFormat.DISCORD, null), event, false).get("embeds").get(0);
+
+        assertThat(embed.get("title").asString()).isEqualTo("Palier franchi : Elo");
+        assertThat(embed.get("description").asString()).contains("2000").contains("2010");
+        assertThat(embed.get("color").asInt()).isEqualTo(0x2ECC71);
     }
 }

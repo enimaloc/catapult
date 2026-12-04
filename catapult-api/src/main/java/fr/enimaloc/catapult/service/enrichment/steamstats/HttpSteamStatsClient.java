@@ -142,8 +142,17 @@ public class HttpSteamStatsClient implements SteamStatsClient {
             throw new SteamStatsUnavailableException("Steam answered no game object");
         }
         JsonNode achievements = game.path("availableGameStats").path("achievements");
-        if (!achievements.isArray()) {
+        JsonNode stats = game.path("availableGameStats").path("stats");
+        if (!achievements.isArray() && !stats.isArray()) {
             return Optional.empty();
+        }
+        List<SteamAchievementSchema.StatDefinition> statDefinitions = new ArrayList<>();
+        for (JsonNode node : stats) {
+            if (node.hasNonNull("name")) {
+                String name = node.get("name").asString();
+                String display = text(node.path("displayName"));
+                statDefinitions.add(new SteamAchievementSchema.StatDefinition(name, display == null ? name : display));
+            }
         }
         List<SteamAchievementSchema.Definition> definitions = new ArrayList<>();
         for (JsonNode node : achievements) {
@@ -154,7 +163,28 @@ public class HttpSteamStatsClient implements SteamStatsClient {
                     text(node.path("displayName")), text(node.path("description")), text(node.path("icon")),
                     text(node.path("icongray")), node.path("hidden").asInt(0) == 1));
         }
-        return Optional.of(new SteamAchievementSchema(List.copyOf(definitions)));
+        return Optional.of(new SteamAchievementSchema(List.copyOf(definitions), List.copyOf(statDefinitions)));
+    }
+
+    @Override
+    public Optional<Map<String, BigDecimal>> userStats(String steamId, String appId, String personalKeyOrNull) {
+        Answer answer = get(personalKeyOrNull, STATS + "/GetUserStatsForGame/v2/?key={key}&steamid={id}&appid={app}",
+                steamId, appId);
+        int status = answer.status().value();
+        if (status == 400 || status == 403) {
+            if (refusal(answer.body()).isPresent()) {
+                return Optional.empty();
+            }
+            throw new SteamStatsUnavailableException("Steam answered " + status);
+        }
+        JsonNode stats = json(requireSuccess(answer)).path("playerstats").path("stats");
+        Map<String, BigDecimal> values = new HashMap<>();
+        for (JsonNode stat : stats) {
+            if (stat.hasNonNull("name") && stat.path("value").isNumber()) {
+                values.put(stat.get("name").asString(), stat.get("value").decimalValue());
+            }
+        }
+        return Optional.of(Map.copyOf(values));
     }
 
     @Override

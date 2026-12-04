@@ -349,4 +349,30 @@ class XboxStatsServiceTest {
         verify(client, times(1)).achievements(any(), any(), anyString(), any());
         verify(client, times(1)).minutesPlayed(any(), any(), anyString());
     }
+
+    @Test
+    void freshAchievementsSkipTheCache() {
+        service.freshAchievements(user, "1791712750", Locale.FRANCE);
+        List<Achievement> all = service.freshAchievements(user, "1791712750", Locale.FRANCE).orElseThrow();
+
+        verify(client, org.mockito.Mockito.times(2)).achievements(any(), any(), eq("1791712750"), any());
+        assertThat(all).extracting(Achievement::id).containsExactly("1", "2", "3");
+        assertThat(all.get(2).name()).isNull();
+    }
+
+    @Test
+    void freshAchievementsOfAnUnlinkedMemberAreEmpty() {
+        when(oauth.findByUserAndProvider(user, OAuthToken.Provider.XBOX)).thenReturn(Optional.empty());
+
+        assertThat(service.freshAchievements(user, "1791712750", Locale.FRANCE)).isEmpty();
+    }
+
+    @Test
+    void freshAchievementsRefusedAreEmptyAndRemembered() {
+        when(client.achievements(any(), any(), anyString(), any())).thenThrow(new XboxStatsForbiddenException("403"));
+
+        assertThat(service.freshAchievements(user, "1791712750", Locale.FRANCE)).isEmpty();
+        assertThat(service.freshAchievements(user, "1791712750", Locale.FRANCE)).isEmpty();
+        verify(client, org.mockito.Mockito.times(1)).achievements(any(), any(), anyString(), any());
+    }
 }

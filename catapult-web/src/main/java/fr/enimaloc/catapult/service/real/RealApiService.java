@@ -2169,6 +2169,27 @@ public class RealApiService implements ApiService {
     }
 
     @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GameEventRulesStateDto> gameEventRules(String username, UUID bindingId) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.GET,
+                "/api/internal/users/{userId}/bindings/{bindingId}/event-rules", null, JsonNode.class, userId, bindingId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.GameEventRulesStateDto.class);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleDto> addGameEventRule(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleRequest request) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.POST,
+                "/api/internal/users/{userId}/bindings/{bindingId}/event-rules", request, JsonNode.class, userId, bindingId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleDto.class);
+    }
+
+    @Override
+    public int deleteGameEventRule(String username, UUID bindingId, UUID ruleId) {
+        return onChannel(username, userId -> client.delete(
+                "/api/internal/users/{userId}/bindings/{bindingId}/event-rules/{ruleId}", userId, bindingId, ruleId),
+                status -> status);
+    }
+
+    @Override
     public fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto webhooks(String username) {
         return readChannel(username, id -> client.getResult("/api/internal/users/{userId}/webhooks",
                 fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto.class, id));

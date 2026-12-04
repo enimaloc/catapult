@@ -1,0 +1,185 @@
+package fr.enimaloc.catapult.service.gameevents;
+
+import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Achievement;
+import fr.enimaloc.catapult.service.gameevents.GameEventDiff.DiffResult;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class GameEventDiffTest {
+
+    private static final ProviderKey P = ProviderKey.XBOX;
+
+    private static Achievement unlocked(String id, String at) {
+        return new Achievement(id, "n" + id, null, null, true, at == null ? null : Instant.parse(at), null, 10, false);
+    }
+
+    private static Snapshot snapshot(List<Achievement> achievements, Map<String, StatValue> stats) {
+        Map<String, Achievement> byId = new HashMap<>();
+        achievements.forEach(a -> byId.put(a.id(), a));
+        return new Snapshot(byId, stats);
+    }
+
+    private static Map<String, StatValue> stat(String key, String value) {
+        return Map.of(key, StatValue.of(key, new BigDecimal(value)));
+    }
+
+    private static DiffResult diff(Snapshot before, Snapshot after, Set<String> notable, List<RuleSpec> rules) {
+        return GameEventDiff.diff(P, before, after, notable, rules, 10);
+    }
+
+    private static RuleSpec threshold(String key, String value, RuleSpec.Direction direction) {
+        return new RuleSpec(P, key, new BigDecimal(value), direction);
+    }
+
+    @Test
+    void firstReadingEmitsNothing() {
+        DiffResult result = diff(null, snapshot(List.of(unlocked("1", null)), stat("gamerscore", "10")),
+                Set.of("gamerscore"), List.of());
+
+        assertThat(result.events()).isEmpty();
+        assertThat(result.burst()).isFalse();
+    }
+
+    @Test
+    void newAchievementsInUnlockOrder() {
+        Snapshot before = snapshot(List.of(unlocked("1", null)), Map.of());
+        Snapshot after = snapshot(List.of(unlocked("1", null), unlocked("3", null),
+                unlocked("2", "2026-12-03T20:01:00Z"), unlocked("4", "2026-12-03T20:00:00Z")), Map.of());
+
+        List<GameEvent> events = diff(before, after, Set.of(), List.of()).events();
+
+        assertThat(events).extracting(e -> ((GameEvent.AchievementUnlocked) e).achievement().id())
+                .containsExactly("4", "2", "3");
+    }
+
+    @Test
+    void burstOverLimitEmitsNothing() {
+        List<Achievement> many = new java.util.ArrayList<>();
+        for (int i = 0; i < 11; i++) {
+            many.add(unlocked("a" + i, null));
+        }
+        DiffResult result = diff(snapshot(List.of(), stat("gamerscore", "0")), snapshot(many, stat("gamerscore", "110")),
+                Set.of("gamerscore"), List.of(threshold("gamerscore", "100", RuleSpec.Direction.UP)));
+
+        assertThat(result.events()).isEmpty();
+        assertThat(result.burst()).isTrue();
+    }
+
+    @Test
+    void exactlyTenStillEmits() {
+        List<Achievement> ten = new java.util.ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            ten.add(unlocked("a" + i, null));
+        }
+        DiffResult result = diff(snapshot(List.of(), Map.of()), snapshot(ten, Map.of()), Set.of(), List.of());
+
+        assertThat(result.events()).hasSize(10);
+        assertThat(result.burst()).isFalse();
+    }
+
+    @Test
+    void notableChangeEmitsOnce() {
+        List<GameEvent> events = diff(snapshot(List.of(), stat("gamerscore", "10")),
+                snapshot(List.of(), stat("gamerscore", "20")), Set.of("gamerscore"), List.of()).events();
+
+        assertThat(events).singleElement().isInstanceOfSatisfying(GameEvent.StatChanged.class, change -> {
+            assertThat(change.key()).isEqualTo("gamerscore");
+            assertThat(change.before().display()).isEqualTo("10");
+            assertThat(change.after().display()).isEqualTo("20");
+        });
+    }
+
+    @Test
+    void unchangedStatEmitsNothing() {
+        assertThat(diff(snapshot(List.of(), stat("elo", "10")), snapshot(List.of(), stat("elo", "10.0")),
+                Set.of("elo"), List.of()).events()).isEmpty();
+    }
+
+    @Test
+    void ruleWithoutThresholdEmitsStatChange() {
+        List<GameEvent> events = diff(snapshot(List.of(), stat("total_kills", "1")),
+                snapshot(List.of(), stat("total_kills", "2")), Set.of(),
+                List.of(new RuleSpec(P, "total_kills", null, null))).events();
+
+        assertThat(events).singleElement().isInstanceOf(GameEvent.StatChanged.class);
+    }
+
+    @Test
+    void notableAndRuleNoDuplicate() {
+        List<GameEvent> events = diff(snapshot(List.of(), stat("gamerscore", "1")),
+                snapshot(List.of(), stat("gamerscore", "2")), Set.of("gamerscore"),
+                List.of(new RuleSpec(P, "gamerscore", null, null))).events();
+
+        assertThat(events).hasSize(1);
+    }
+
+    @Test
+    void untrackedStatEmitsNothing() {
+        assertThat(diff(snapshot(List.of(), stat("x", "1")), snapshot(List.of(), stat("x", "2")), Set.of(),
+                List.of()).events()).isEmpty();
+    }
+
+    @Test
+    void thresholdUpCrossed() {
+        List<GameEvent> events = diff(snapshot(List.of(), stat("elo", "990")), snapshot(List.of(), stat("elo", "1010")),
+                Set.of(), List.of(threshold("elo", "1000", RuleSpec.Direction.UP))).events();
+
+        assertThat(events).singleElement().isInstanceOfSatisfying(GameEvent.ThresholdCrossed.class, crossed -> {
+            assertThat(crossed.threshold()).isEqualByComparingTo("1000");
+            assertThat(crossed.direction()).isEqualTo(RuleSpec.Direction.UP);
+        });
+    }
+
+    @Test
+    void thresholdEqualCountsAndReArmsOnlyAfterGoingBack() {
+        List<RuleSpec> rule = List.of(threshold("elo", "1000", RuleSpec.Direction.UP));
+        assertThat(diff(snapshot(List.of(), stat("elo", "990")), snapshot(List.of(), stat("elo", "1000")), Set.of(),
+                rule).events()).hasSize(1);
+        assertThat(diff(snapshot(List.of(), stat("elo", "1000")), snapshot(List.of(), stat("elo", "1005")), Set.of(),
+                rule).events()).isEmpty();
+        assertThat(diff(snapshot(List.of(), stat("elo", "1005")), snapshot(List.of(), stat("elo", "995")), Set.of(),
+                rule).events()).isEmpty();
+        assertThat(diff(snapshot(List.of(), stat("elo", "995")), snapshot(List.of(), stat("elo", "1001")), Set.of(),
+                rule).events()).hasSize(1);
+    }
+
+    @Test
+    void thresholdDown() {
+        List<RuleSpec> rule = List.of(threshold("globalRank", "1000", RuleSpec.Direction.DOWN));
+        assertThat(diff(snapshot(List.of(), stat("globalRank", "1200")), snapshot(List.of(), stat("globalRank", "999")),
+                Set.of(), rule).events()).singleElement().isInstanceOf(GameEvent.ThresholdCrossed.class);
+        assertThat(diff(snapshot(List.of(), stat("globalRank", "999")), snapshot(List.of(), stat("globalRank", "1200")),
+                Set.of(), rule).events()).isEmpty();
+    }
+
+    @Test
+    void nonNumericNeverThresholds() {
+        Map<String, StatValue> before = Map.of("solo", new StatValue("Solo", null, "GOLD II"));
+        Map<String, StatValue> after = Map.of("solo", new StatValue("Solo", null, "GOLD I"));
+
+        List<GameEvent> events = diff(snapshot(List.of(), before), snapshot(List.of(), after), Set.of("solo"),
+                List.of(threshold("solo", "1", RuleSpec.Direction.UP))).events();
+
+        assertThat(events).singleElement().isInstanceOf(GameEvent.StatChanged.class);
+    }
+
+    @Test
+    void statMissingAfterIsIgnored() {
+        assertThat(diff(snapshot(List.of(), stat("elo", "10")), snapshot(List.of(), Map.of()), Set.of("elo"),
+                List.of(threshold("elo", "5", RuleSpec.Direction.DOWN))).events()).isEmpty();
+    }
+
+    @Test
+    void rulesOfAnotherProviderAreIgnored() {
+        assertThat(diff(snapshot(List.of(), stat("elo", "1")), snapshot(List.of(), stat("elo", "2")), Set.of(),
+                List.of(new RuleSpec(ProviderKey.FACEIT, "elo", null, null))).events()).isEmpty();
+    }
+}

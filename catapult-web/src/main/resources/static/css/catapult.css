@@ -2428,7 +2428,7 @@ mdui-snackbar.broadcast-warning { --mdui-color-inverse-surface: var(--mdui-color
 /* The admin game mappings tab. */
 .admin-gm-hint { margin: 0 0 16px; }
 .admin-gm-missing-header { margin-top: 24px; }
-.admin-gm-row, .admin-table:has(> .admin-gm-row) { grid-template-columns: 7.5rem minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 5.5rem 9rem auto; }
+.admin-gm-row, .admin-table:has(> .admin-gm-row) { grid-template-columns: 7.5rem minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) minmax(6.5rem, 1fr) 5.5rem 9rem auto; }
 .admin-gm-missing-row, .admin-table:has(> .admin-gm-missing-row) { grid-template-columns: 7.5rem minmax(0, 1fr) minmax(0, 2fr) 6rem auto; }
 .admin-bv-row, .admin-table:has(> .admin-bv-row) { grid-template-columns: 4.5rem minmax(0, 1fr) 9rem minmax(0, 1.5fr) minmax(0, 1.5fr) 9.5rem 9rem auto; }
 .admin-bv-pattern { white-space: pre; display: block; }
@@ -3140,6 +3140,23 @@ mdui-text-field[data-title-highlight].title-highlighted::part(input) {
 @media (max-width: 720px) { .admin-em-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 
 /* Webhooks card (channel-tab/webhooks.html, channel-webhooks.js) */
+.binding-events-panel { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.binding-events-open { align-self: flex-start; }
+.binding-events-body { display: flex; flex-direction: column; gap: 8px; }
+.game-events-hint { margin: 0; color: rgb(var(--mdui-color-on-surface-variant)); font-size: 0.875rem; }
+.game-event-rules { display: flex; flex-direction: column; gap: 4px; }
+.game-event-rule { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.game-event-rule-provider { font-size: 0.75rem; color: rgb(var(--mdui-color-on-surface-variant)); }
+.game-event-rule-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.game-event-empty { margin: 0; font-style: italic; }
+.game-event-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.game-event-form select, .game-event-form input {
+    min-height: 36px; max-width: 100%; padding: 4px 8px; border-radius: 4px; font: inherit;
+    background: rgb(var(--mdui-color-surface-container)); color: rgb(var(--mdui-color-on-surface));
+    border: 1px solid rgb(var(--mdui-color-outline));
+}
+.game-event-form input[name="threshold"] { width: 12em; }
+.game-event-form :disabled { opacity: 0.5; }
 .webhooks-section { margin-top: 16px; }
 .webhooks-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .webhooks-card .title-row { display: flex; align-items: center; gap: 8px; }

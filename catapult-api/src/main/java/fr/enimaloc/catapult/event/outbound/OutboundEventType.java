@@ -11,7 +11,10 @@ public enum OutboundEventType {
     BOT_ENABLED("bot.enabled"),
     BOT_DISABLED("bot.disabled"),
     NO_GAME_DETECTED("game.none_detected"),
-    RAIDED_BY_MEMBER("raid.received_from_member");
+    RAIDED_BY_MEMBER("raid.received_from_member"),
+    ACHIEVEMENT_UNLOCKED("achievement.unlocked"),
+    STATS_CHANGED("stats.changed"),
+    STATS_THRESHOLD_CROSSED("stats.threshold_crossed");
 
     private final String wireName;
 

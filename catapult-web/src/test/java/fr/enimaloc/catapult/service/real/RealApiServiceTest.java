@@ -3064,4 +3064,32 @@ class RealApiServiceTest {
                 .andRespond(withStatus(HttpStatus.FORBIDDEN));
         assertThat(service.webhookDeliveries("streamer", WH_ID)).isNull();
     }
+
+    @Test
+    void gameEventRules_goToTheInternalRoutes_andKeepARefusalsCode() {
+        java.util.UUID binding = java.util.UUID.fromString("00000000-0000-0000-0000-00000000b001");
+        java.util.UUID rule = java.util.UUID.fromString("00000000-0000-0000-0000-00000000e001");
+        String base = channel("streamer") + "/bindings/" + binding + "/event-rules";
+        respond(HttpMethod.GET, base, "{\"rules\":[],\"options\":[{\"provider\":\"faceit\",\"statKey\":\"elo\","
+                + "\"label\":\"Elo\",\"numeric\":true}],\"limit\":10}");
+        expect(HttpMethod.POST, base)
+                .andExpect(content().json("{\"provider\":\"faceit\",\"statKey\":\"elo\",\"threshold\":2000,"
+                        + "\"direction\":\"UP\"}"))
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"id\":\"" + rule + "\",\"provider\":\"faceit\",\"statKey\":\"elo\","
+                                + "\"statName\":\"Elo\",\"threshold\":2000,\"direction\":\"UP\"}"));
+        expect(HttpMethod.POST, base).andRespond(withStatus(HttpStatus.CONFLICT)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body("{\"status\":409,\"detail\":\"max\",\"code\":\"limit_reached\"}"));
+        expectDelete(base + "/" + rule);
+
+        var request = new fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleRequest("faceit", "elo",
+                new java.math.BigDecimal("2000"), "UP");
+        assertThat(service.gameEventRules("streamer", binding).body().options()).hasSize(1);
+        assertThat(service.addGameEventRule("streamer", binding, request).body().statName()).isEqualTo("Elo");
+        var refused = service.addGameEventRule("streamer", binding, request);
+        assertThat(refused.status()).isEqualTo(409);
+        assertThat(refused.code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.LIMIT_REACHED);
+        assertThat(service.deleteGameEventRule("streamer", binding, rule)).isEqualTo(204);
+    }
 }

@@ -2,6 +2,7 @@ package fr.enimaloc.catapult.service.notification;
 
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatActionType;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,5 +44,26 @@ class TwitchatDefaultPayloadsTest {
         assertThat(payload.icon()).isEqualTo("raid");
         assertThat(payload.authorName()).isEqualTo("Catapult");
         assertThat(payload.actions()).isEmpty();
+    }
+
+    @Test
+    void gameEvents_haveFrenchDefaultsWithoutAction() {
+        var achievement = TwitchatDefaultPayloads.DEFAULTS.get(TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED);
+        var stat = TwitchatDefaultPayloads.DEFAULTS.get(TwitchatNotificationEventType.STAT_CHANGED);
+        var threshold = TwitchatDefaultPayloads.DEFAULTS.get(TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED);
+
+        assertThat(achievement.message()).isEqualTo("{{achievementName}} débloqué sur {{gameName}} !");
+        assertThat(stat.message()).isEqualTo("{{statName}} : {{oldValue}} → {{newValue}}");
+        assertThat(threshold.message()).isEqualTo("{{statName}} a passé {{threshold}} ({{newValue}})");
+        assertThat(List.of(achievement, stat, threshold)).allSatisfy(payload -> {
+            assertThat(payload.authorName()).isEqualTo("Catapult");
+            assertThat(payload.actions()).isEmpty();
+        });
+    }
+
+    @Test
+    void gameEvents_areNotSeeded() {
+        assertThat(TwitchatEventDefaults.SEEDED).doesNotContain(TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED,
+                TwitchatNotificationEventType.STAT_CHANGED, TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED);
     }
 }

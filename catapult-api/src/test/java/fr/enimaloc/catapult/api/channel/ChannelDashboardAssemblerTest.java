@@ -133,6 +133,8 @@ class ChannelDashboardAssemblerTest {
     private final fr.enimaloc.catapult.service.binding.CustomBindingService customBindings =
             mock(fr.enimaloc.catapult.service.binding.CustomBindingService.class);
     private final TwitchCategoryCacheRepository categoryCache = mock(TwitchCategoryCacheRepository.class);
+    private final fr.enimaloc.catapult.service.gameevents.GameEventsGate gameEventsGate =
+            org.mockito.Mockito.mock(fr.enimaloc.catapult.service.gameevents.GameEventsGate.class);
     private final fr.enimaloc.catapult.service.webhook.WebhookService webhookService =
             org.mockito.Mockito.mock(fr.enimaloc.catapult.service.webhook.WebhookService.class);
     private final fr.enimaloc.catapult.service.gueststar.GuestStarConsent guestStarConsent =
@@ -163,7 +165,7 @@ class ChannelDashboardAssemblerTest {
                         org.mockito.Mockito.mock(fr.enimaloc.catapult.service.premium.PremiumService.class)), categoryCache,
                 streamTitle, dropsGate, dropsCatalog, speedrunAccounts, raAccounts, java.util.Optional.of(blizzardAccounts),
                 bungieLinks, riotAccounts, faceitAccounts, chessAccounts, osuLinks, hypixelAccounts,
-                supercellAccounts, guestStarConsent, webhookService);
+                supercellAccounts, guestStarConsent, webhookService, gameEventsGate);
         ReflectionTestUtils.setField(assembler, "xboxEnabled", xboxEnabled);
         return assembler;
     }
@@ -304,6 +306,16 @@ class ChannelDashboardAssemblerTest {
             assertThat(state.bindings()).extracting(b -> b.name()).containsExactly("Art");
 
             assertThat(assembler().page(moderator, owner, "streamer", 0, null, null).customBindings()).isNull();
+        }
+
+        @Test
+        void gameEvents_areTheOwnersOnlyWhenOpen() {
+            when(gameEventsGate.enabled(owner)).thenReturn(true);
+
+            assertThat(assembler().page(owner, owner, "streamer", 0, null, null).gameEvents()).isTrue();
+            assertThat(assembler().page(moderator, owner, "streamer", 0, null, null).gameEvents()).isNull();
+            when(gameEventsGate.enabled(owner)).thenReturn(false);
+            assertThat(assembler().page(owner, owner, "streamer", 0, null, null).gameEvents()).isNull();
         }
 
         @Test

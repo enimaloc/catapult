@@ -28,6 +28,9 @@ public interface SteamStatsClient {
     /** The achievements an app defines; empty when Steam knows none. */
     Optional<SteamAchievementSchema> schema(String appId, String lang);
 
+    /** The member's per-game stats by API name ({@code GetUserStatsForGame}); empty when private or none. */
+    Optional<Map<String, BigDecimal>> userStats(String steamId, String appId, String personalKeyOrNull);
+
     /** The share of players (in percent) who unlocked each achievement of an app, by API name. */
     Map<String, BigDecimal> globalPercentages(String appId);
 }

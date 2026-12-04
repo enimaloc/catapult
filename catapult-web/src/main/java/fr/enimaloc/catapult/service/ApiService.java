@@ -836,6 +836,12 @@ public interface ApiService {
     /** catapult-api's status (204), 502 when unreachable. */
     int deactivateCustomBinding(String username);
 
+    /** A game card's event rules and the stats they can follow; catapult-api's status (403 closed, 404 unknown). */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GameEventRulesStateDto> gameEventRules(String username, UUID bindingId);
+    /** Adds a rule to a game card; catapult-api's status (201, or 400/403/404/409) with the saved rule. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleDto> addGameEventRule(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleRequest request);
+    /** Deletes a rule of a game card; catapult-api's status. */
+    int deleteGameEventRule(String username, UUID bindingId, UUID ruleId);
     /** The owner's webhooks; null when catapult-api fails or refuses (experiment closed to the channel). */
     fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto webhooks(String username);
     /** Creates one; catapult-api's status (201, or 400/403/409) with the webhook and its secret, shown once. */

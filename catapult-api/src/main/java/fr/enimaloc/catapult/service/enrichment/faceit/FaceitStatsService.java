@@ -73,8 +73,12 @@ public class FaceitStatsService {
     /** The member's stats on the game being played; empty when it is no FACEIT game. */
     public Optional<FaceitStats> forDetected(UserAccount user, DetectedGame detected, String igdbId,
                                              FetchBudget budget) {
-        return PublisherGames.faceit(detected, igdbId, properties.getFaceit().getCs2IgdbId())
-                .flatMap(game -> forGame(user, game, budget, false));
+        return gameOf(detected, igdbId).flatMap(game -> forGame(user, game, budget, false));
+    }
+
+    /** The FACEIT game of a detected one; empty when it is none. */
+    public Optional<FaceitGame> gameOf(DetectedGame detected, String igdbId) {
+        return PublisherGames.faceit(detected, igdbId, properties.getFaceit().getCs2IgdbId());
     }
 
     /**

@@ -246,7 +246,7 @@ class WebhookServiceTest {
         WebhooksStateDto hidden = service.state(user);
         assertThat(hidden.limit()).isNull();
         assertThat(hidden.premiumUi()).isFalse();
-        assertThat(hidden.eventTypes()).hasSize(7).contains("stream.started");
+        assertThat(hidden.eventTypes()).hasSize(10).contains("stream.started", "achievement.unlocked");
 
         when(premiumUi.isOpenFor(user)).thenReturn(true);
         assertThat(service.state(user).limit()).isEqualTo(2);
@@ -319,5 +319,19 @@ class WebhookServiceTest {
         order.verify(users).lockById(user.getId());
         order.verify(deliveries).existsByWebhookUserAndTestTrueAndCreatedAtAfter(user, NOW.minusSeconds(10));
         order.verify(enqueuer).enqueue(eq(webhook), any(), eq(true));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"achievement.unlocked", "stats.changed",
+            "stats.threshold_crossed"})
+    void sampleCoversNewEvents(String wire) {
+        Webhook webhook = stored("Discord");
+
+        service.test(user, webhook.getId(), new WebhookTestRequest(wire));
+
+        ArgumentCaptor<OutboundEvent> event = ArgumentCaptor.forClass(OutboundEvent.class);
+        verify(enqueuer).enqueue(eq(webhook), event.capture(), eq(true));
+        assertThat(event.getValue().type().wireName()).isEqualTo(wire);
+        assertThat(new WebhookBodies().render(webhook, event.getValue(), UUID.randomUUID(), true)).isNotBlank();
     }
 }

@@ -13,6 +13,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -115,8 +116,54 @@ class OutboundEventPublisherTest {
     void wireNames_areThePublicContract() {
         assertThat(Arrays.stream(OutboundEventType.values()).map(OutboundEventType::wireName)).containsExactly(
                 "category.changed_by_catapult", "category.changed_manually", "stream.started", "bot.enabled",
-                "bot.disabled", "game.none_detected", "raid.received_from_member");
+                "bot.disabled", "game.none_detected", "raid.received_from_member", "achievement.unlocked",
+                "stats.changed", "stats.threshold_crossed");
         assertThat(OutboundEventType.fromWire("stream.started")).contains(OutboundEventType.STREAM_STARTED);
         assertThat(OutboundEventType.fromWire("nope")).isEmpty();
+    }
+
+    private static final OutboundData.StatDelta ELO = new OutboundData.StatDelta("elo", "Elo", "1990", "2010",
+            new BigDecimal("1990"), new BigDecimal("2010"));
+
+    @Test
+    void achievementUnlocked_completesTheGameFromTheCache() {
+        TwitchCategoryCache cached = new TwitchCategoryCache("33214", "Fortnite", null);
+        cached.setIgdbId("1905");
+        when(categories.findById("33214")).thenReturn(Optional.of(cached));
+        OutboundData.AchievementInfo info = new OutboundData.AchievementInfo("ACH_WIN", "Victoire", "Gagner une partie",
+                "https://icon", new BigDecimal("12.5"), 10, NOW);
+
+        publisher.achievementUnlocked(user, "33214", "Fortnite", "steam", info);
+
+        OutboundEvent event = published();
+        assertThat(event.type()).isEqualTo(OutboundEventType.ACHIEVEMENT_UNLOCKED);
+        assertThat(event.data()).isEqualTo(new OutboundData.AchievementUnlocked(
+                new OutboundData.GameRef("33214", "Fortnite", "1905", null), "steam", info));
+    }
+
+    @Test
+    void statChanged_carriesBothValues() {
+        publisher.statChanged(user, "32399", "Counter-Strike", "faceit", ELO);
+
+        OutboundEvent event = published();
+        assertThat(event.type()).isEqualTo(OutboundEventType.STATS_CHANGED);
+        assertThat(event.data()).isEqualTo(new OutboundData.StatChanged(
+                new OutboundData.GameRef("32399", "Counter-Strike", null, null), "faceit", ELO));
+    }
+
+    @Test
+    void thresholdCrossed_carriesTheDirection() {
+        publisher.thresholdCrossed(user, "32399", "Counter-Strike", "faceit", ELO, new BigDecimal("2000"), true);
+        publisher.thresholdCrossed(user, "32399", "Counter-Strike", "faceit", ELO, new BigDecimal("2000"), false);
+
+        ArgumentCaptor<OutboundEvent> events = ArgumentCaptor.forClass(OutboundEvent.class);
+        verify(this.events, org.mockito.Mockito.times(2)).publishEvent(events.capture());
+        OutboundData.ThresholdCrossed up = (OutboundData.ThresholdCrossed) events.getAllValues().get(0).data();
+        OutboundData.ThresholdCrossed down = (OutboundData.ThresholdCrossed) events.getAllValues().get(1).data();
+        assertThat(events.getAllValues().get(0).type()).isEqualTo(OutboundEventType.STATS_THRESHOLD_CROSSED);
+        assertThat(up.direction()).isEqualTo("up");
+        assertThat(down.direction()).isEqualTo("down");
+        assertThat(up.threshold()).isEqualByComparingTo("2000");
+        assertThat(up.stat()).isEqualTo(ELO);
     }
 }
