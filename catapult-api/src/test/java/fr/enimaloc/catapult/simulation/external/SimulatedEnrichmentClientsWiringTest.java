@@ -350,6 +350,37 @@ class SimulatedEnrichmentClientsWiringTest {
     }
 
     @Test
+    void simulatedRetroAchievements_progressWhileTheGameIsPlayed() {
+        var clock = new MovingClock(java.time.Instant.parse("2026-12-04T12:00:00Z"));
+        var ra = new SimulatedRetroAchievementsClient(clock);
+        var key = new RaCredentials("valid", true);
+        var ulid = ra.profile("simulated", key).orElseThrow().ulid();
+        int points = ra.profile(ulid, key).orElseThrow().totalPoints();
+
+        clock.advance(java.time.Duration.ofMinutes(5));
+
+        var progress = ra.progress(228, ulid, key).orElseThrow();
+        assertThat(progress.numAwardedToUser()).isEqualTo(12);
+        assertThat(progress.numAwardedToUserHardcore()).isEqualTo(10);
+        assertThat(progress.achievements()).filteredOn(a -> a.dateEarned() != null).hasSize(12);
+        assertThat(progress.achievements()).filteredOn(a -> a.dateEarnedHardcore() != null).hasSize(10);
+        assertThat(progress.achievements().get(10).dateEarned())
+                .isEqualTo(java.time.Instant.parse("2026-12-04T12:02:00Z"));
+        assertThat(progress.userCompletion()).isEqualTo("30.00%");
+        var recent = ra.recentlyPlayed(ulid, 1, key).getFirst();
+        assertThat(recent.numAchieved()).isEqualTo(12);
+        assertThat(recent.numAchievedHardcore()).isEqualTo(10);
+        assertThat(recent.lastPlayed()).isEqualTo(clock.instant().minusSeconds(120));
+        assertThat(ra.profile(ulid, key).orElseThrow().totalPoints()).isEqualTo(points + 20);
+        assertThat(ra.recentAchievements(ulid, 3, key)).extracting(a -> a.id()).containsExactly(1012);
+        assertThat(ra.recentAchievements(ulid, 60, key)).extracting(a -> a.id()).containsExactly(1011, 1012);
+
+        clock.advance(java.time.Duration.ofDays(1));
+
+        assertThat(ra.progress(228, ulid, key).orElseThrow().numAwardedToUser()).isEqualTo(40);
+    }
+
+    @Test
     void simulatedOsu_answersDeterministically() {
         var osu = new SimulatedOsuClient();
         assertThat(osu.refresh("any").refreshToken()).isNotBlank();
