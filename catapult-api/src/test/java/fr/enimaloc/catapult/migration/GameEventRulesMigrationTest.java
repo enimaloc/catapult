@@ -16,7 +16,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** V140's constraints and cascade, which the H2 tests never execute. */
+/** V141's constraints and cascade, which the H2 tests never execute. */
 @Testcontainers
 class GameEventRulesMigrationTest {
 

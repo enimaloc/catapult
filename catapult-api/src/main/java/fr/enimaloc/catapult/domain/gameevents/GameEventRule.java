@@ -17,7 +17,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
-/** A rule of a game card (see V140). */
+/** A rule of a game card (see V141). */
 @Entity
 @Table(name = "game_event_rule")
 @Getter
