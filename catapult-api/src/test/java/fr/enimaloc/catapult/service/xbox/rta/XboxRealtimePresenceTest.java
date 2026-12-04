@@ -252,8 +252,18 @@ class XboxRealtimePresenceTest {
             org.mockito.ArgumentMatchers.eq("xbox"));
         assertThat(raw.getValue().requestHeaders()).isNull();
         verify(debugRecorder).record(org.mockito.ArgumentMatchers.eq(a.getId()), org.mockito.ArgumentMatchers.eq(Direction.IN),
-            any(), org.mockito.ArgumentMatchers.eq("rta.frame"), org.mockito.ArgumentMatchers.eq(false),
+            any(), org.mockito.ArgumentMatchers.eq("rta.event"), org.mockito.ArgumentMatchers.eq(false),
             org.mockito.ArgumentMatchers.eq("xbox"));
+    }
+
+    @Test
+    void framesAreNamedByTheirType() {
+        assertThat(XboxRealtimePresence.operationOf("[1,1,0,42,{}]")).isEqualTo("rta.ack");
+        assertThat(XboxRealtimePresence.operationOf("[1,1,1015,\"refused\"]")).isEqualTo("rta.ack.refused");
+        assertThat(XboxRealtimePresence.operationOf("[3,42,{\"devices\":[]}]")).isEqualTo("rta.event");
+        assertThat(XboxRealtimePresence.operationOf("[4,1]")).isEqualTo("rta.resync");
+        assertThat(XboxRealtimePresence.operationOf("[9]")).isEqualTo("rta.frame");
+        assertThat(XboxRealtimePresence.operationOf("not json")).isEqualTo("rta.frame");
     }
 
     @Test
