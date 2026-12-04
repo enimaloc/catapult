@@ -24,6 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.lang.reflect.Field;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -287,18 +288,14 @@ public class AdminDataService {
         }
         // Composite id: build the @IdClass instance from the entity's own @Id-annotated fields.
         try {
-            Class<?> idClass = entityType.getIdType().getJavaType();
-            Object pk = idClass.getDeclaredConstructor().newInstance();
+            Map<String, Object> values = new HashMap<>();
             for (SingularAttribute<?, ?> idAttr : entityType.getIdClassAttributes()) {
                 Object entityValue = readField(entity, idAttr.getName());
-                Object idValue = idAttr.isAssociation() ? readId(entityValue,
-                    entityManager.getMetamodel().entity(idAttr.getJavaType())) : entityValue;
-                Field f = idClass.getDeclaredField(idAttr.getName());
-                f.setAccessible(true);
-                f.set(pk, idValue);
+                values.put(idAttr.getName(), idAttr.isAssociation() ? readId(entityValue,
+                    entityManager.getMetamodel().entity(idAttr.getJavaType())) : entityValue);
             }
-            return pk;
-        } catch (ReflectiveOperationException e) {
+            return IdCodec.newId(entityType.getIdType().getJavaType(), values);
+        } catch (IllegalStateException e) {
             throw new IllegalStateException("Cannot build composite id for " + entityType.getJavaType(), e);
         }
     }
