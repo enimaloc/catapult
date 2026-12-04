@@ -1,6 +1,7 @@
 /**
  * A debugged member's exchanges page (#members/{id}/debug, the members tab's sub-view admin-tabs.js loads). Its
- * filters (service, direction, outcome, period) and its page go to the query string: the request for the list's
+ * filters (service, direction, outcome, period, status, duration, method, text, grouped calls; a typed one once the
+ * typing pauses) and its page go to the query string: the request for the list's
  * fragment and the address bar, which admin-tabs.js hands back to the fragment on a reload. The period's fields are
  * in the browser's local time, the query string in ISO instants (the fragment gives the instants back as
  * data-iso). A filter or a page swaps only [data-debug-results]. A row opens the exchange (a JSON read of it) in
@@ -11,12 +12,17 @@
  * with the sub-view.
  */
 window.CatapultAdminMemberDebug = (function () {
-    const FILTERS = ["service", "direction", "outcome", "from", "to"];
+    const FILTERS = ["service", "direction", "outcome", "from", "to", "status", "minDurationMs", "maxDurationMs",
+        "method", "filtered", "q"];
+    // typed in: the list follows a pause in the typing, not each key
+    const TYPED_FILTERS = new Set(["status", "minDurationMs", "maxDurationMs", "method", "q"]);
+    const TYPING_DELAY = 400;
     const INSTANT_FILTERS = new Set(["from", "to"]);
     // a select's "all" option: mdui-select never selects an item whose value is blank
     const ALL = "all";
     const listening = new WeakSet();
     let latest = 0; // the latest list asked: an older answer is dropped
+    let typing = null; // the pending reload of a filter being typed in
 
     const pad = n => String(n).padStart(2, "0");
 
@@ -141,6 +147,15 @@ window.CatapultAdminMemberDebug = (function () {
         root.querySelector("[data-admin-back]")?.click();
     }
 
+    /** Every filter back to unset, then the list again. */
+    function reset(root) {
+        clearTimeout(typing);
+        root.querySelectorAll("[data-debug-filter]").forEach(field => {
+            field.value = field.localName === "mdui-select" ? ALL : "";
+        });
+        load(root, 0);
+    }
+
     function copy(field) {
         navigator.clipboard?.writeText(field.textContent).then(
             () => window.mdui?.snackbar?.({ message: field.closest("[data-copied]")?.dataset.copied ?? "" }),
@@ -155,20 +170,28 @@ window.CatapultAdminMemberDebug = (function () {
             const field = root.querySelector(`[data-debug-filter="${name}"]`);
             if (field?.dataset.iso) field.value = toLocalInput(field.dataset.iso);
         });
+        root.addEventListener("input", event => {
+            const field = event.target.closest?.("[data-debug-filter]");
+            if (!field || !TYPED_FILTERS.has(field.dataset.debugFilter)) return;
+            clearTimeout(typing);
+            typing = setTimeout(() => load(root, 0), TYPING_DELAY);
+        });
         root.addEventListener("change", event => {
             const field = event.target.closest?.("[data-debug-filter]");
             if (!field) return;
+            clearTimeout(typing);
             // picking the selected option again unselects it: it shows "all" again, as it now means
             if (field.localName === "mdui-select" && field.value === "") field.value = ALL;
             load(root, 0);
         });
         root.addEventListener("click", event => {
-            const target = event.target.closest?.("[data-debug-page],[data-debug-exchange],[data-debug-clear],[data-debug-copy],[data-debug-close]");
+            const target = event.target.closest?.("[data-debug-page],[data-debug-exchange],[data-debug-clear],[data-debug-copy],[data-debug-close],[data-debug-reset]");
             if (!target || !root.contains(target) || target.disabled) return;
             if (target.hasAttribute("data-debug-page")) load(root, Number(target.dataset.debugPage));
             else if (target.hasAttribute("data-debug-exchange")) openExchange(root, target.dataset.debugExchange);
             else if (target.hasAttribute("data-debug-clear")) clear(root, target);
             else if (target.hasAttribute("data-debug-close")) target.closest("mdui-dialog").open = false;
+            else if (target.hasAttribute("data-debug-reset")) reset(root);
             else copy(target);
         });
     }

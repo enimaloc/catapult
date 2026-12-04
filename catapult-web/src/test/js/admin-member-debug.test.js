@@ -25,6 +25,13 @@ function fragment(rows = `<div data-debug-exchange="${E1}"></div>`) {
         <input data-debug-filter="outcome" value="">
         <input type="datetime-local" data-debug-filter="from" data-iso="2026-10-24T08:00:00Z">
         <input type="datetime-local" data-debug-filter="to">
+        <input data-debug-filter="status" value="">
+        <input data-debug-filter="minDurationMs" value="">
+        <input data-debug-filter="maxDurationMs" value="">
+        <input data-debug-filter="method" value="">
+        <input data-debug-filter="filtered" value="">
+        <input data-debug-filter="q" value="">
+        <button data-debug-reset></button>
         <button data-debug-clear></button>
         ${results(rows)}
         <div id="admin-debug-detail">
@@ -102,6 +109,53 @@ describe("admin-member-debug", () => {
         expect(location.hash).toBe(`#members/${ID}%2Fdebug`);
         expect(root()).toBe(before);
         expect(document.querySelector("[data-debug-results]").textContent).toBe("fresh");
+    });
+
+    it("sends the status, duration, method, grouped calls and text filters", async () => {
+        page();
+        filter("from").value = "";
+
+        await change("status", "4xx");
+        await change("minDurationMs", "100");
+        await change("maxDurationMs", "900");
+        await change("method", "WS");
+        await change("filtered", "true");
+        await change("q", "helix users");
+
+        const query = new URLSearchParams({ status: "4xx", minDurationMs: "100", maxDurationMs: "900", method: "WS",
+            filtered: "true", q: "helix users" }).toString();
+        expect(urls().at(-1)).toBe(`/spa/admin/members/${ID}/debug?${query}`);
+    });
+
+    it("waits for the typing to pause before asking the list of a typed filter", async () => {
+        vi.useFakeTimers();
+        try {
+            page();
+            filter("from").value = "";
+            for (const text of ["h", "he", "hel"]) {
+                filter("q").value = text;
+                filter("q").dispatchEvent(new Event("input", { bubbles: true }));
+                vi.advanceTimersByTime(100);
+            }
+            expect(fetched).not.toHaveBeenCalled();
+
+            vi.advanceTimersByTime(400);
+            expect(urls()).toEqual([`/spa/admin/members/${ID}/debug?q=hel`]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("resets every filter, then asks the list again", async () => {
+        page();
+        await change("status", "5xx");
+        await change("service", "steam");
+
+        document.querySelector("[data-debug-reset]").click();
+        await flush();
+
+        expect(filter("status").value).toBe("");
+        expect(urls().at(-1)).toBe(`/spa/admin/members/${ID}/debug`);
     });
 
     it("leaves a blank filter out, and asks the page it was given with the filters it has", async () => {

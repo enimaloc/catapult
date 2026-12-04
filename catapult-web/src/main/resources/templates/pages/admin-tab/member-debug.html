@@ -5,7 +5,7 @@
 <!--/*@thymesVar id="filter" type="fr.enimaloc.catapult.service.DebugExchangeFilter"*/-->
 <!--/*
   A debugged member's recorded exchanges (#members/{id}/debug): the mode's state, the filters (service, direction,
-  outcome, period), one page of exchanges, and a dialog an exchange opens in. The filters and the page travel in the
+  outcome, period, status, duration, method, text, grouped calls), one page of exchanges, and a dialog an exchange opens in. The filters and the page travel in the
   query string (admin-member-debug.js), only [data-debug-results] is swapped by them. A select's "all" is the value
   "all": mdui-select never selects an item whose value is blank. The dialog's texts come
   from the exchange JSON, by textContent only. Driven by admin-member-debug.js.
@@ -56,6 +56,23 @@
                              th:attr="label=#{admin.debug.filter.from},data-iso=${filter.from()}"></mdui-text-field>
             <mdui-text-field data-debug-filter="to" type="datetime-local" variant="outlined"
                              th:attr="label=#{admin.debug.filter.to},data-iso=${filter.to()}"></mdui-text-field>
+            <mdui-text-field data-debug-filter="status" variant="outlined" clearable maxlength="4"
+                             th:attr="label=#{admin.debug.filter.status},helper=#{admin.debug.filter.status.helper},value=${filter.status()}"></mdui-text-field>
+            <mdui-text-field data-debug-filter="minDurationMs" type="number" min="0" variant="outlined" clearable
+                             th:attr="label=#{admin.debug.filter.min-duration},value=${filter.minDurationMs()}"></mdui-text-field>
+            <mdui-text-field data-debug-filter="maxDurationMs" type="number" min="0" variant="outlined" clearable
+                             th:attr="label=#{admin.debug.filter.max-duration},value=${filter.maxDurationMs()}"></mdui-text-field>
+            <mdui-text-field data-debug-filter="method" variant="outlined" clearable maxlength="16"
+                             th:attr="label=#{admin.debug.filter.method},helper=#{admin.debug.filter.method.helper},value=${filter.method()}"></mdui-text-field>
+            <mdui-select data-debug-filter="filtered" variant="outlined"
+                         th:attr="label=#{admin.debug.filter.share},value=${filter.filtered() == null ? 'all' : filter.filtered()}">
+                <mdui-menu-item value="all" th:text="#{admin.debug.filter.all}">all</mdui-menu-item>
+                <mdui-menu-item value="true" th:text="#{admin.debug.share.only}">shares</mdui-menu-item>
+                <mdui-menu-item value="false" th:text="#{admin.debug.share.none}">without</mdui-menu-item>
+            </mdui-select>
+            <mdui-text-field data-debug-filter="q" class="admin-debug-search" variant="outlined" clearable icon="search"
+                             th:attr="label=#{admin.debug.filter.search},value=${filter.q()}"></mdui-text-field>
+            <mdui-button variant="text" icon="filter_alt_off" data-debug-reset th:text="#{admin.debug.filter.reset}">Reset</mdui-button>
         </div>
 
         <div data-debug-results>
