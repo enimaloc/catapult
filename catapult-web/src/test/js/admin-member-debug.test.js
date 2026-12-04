@@ -4,7 +4,7 @@
  * a dialog (bodies pretty-printed when JSON, every text through textContent) and the recording is deleted once
  * confirmed.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flush, html, load, response } from "./helpers.js";
 
 const ID = "00000000-0000-0000-0000-000000000001";
@@ -32,6 +32,8 @@ function fragment(rows = `<div data-debug-exchange="${E1}"></div>`) {
         <input data-debug-filter="filtered" value="">
         <input data-debug-filter="q" value="">
         <button data-debug-reset></button>
+        <button data-debug-live></button>
+        <button data-debug-refresh data-label="Refresh" data-label-new="Refresh ({0} new)">Refresh</button>
         <button data-debug-clear></button>
         ${results(rows)}
         <div id="admin-debug-detail">
@@ -156,6 +158,74 @@ describe("admin-member-debug", () => {
 
         expect(filter("status").value).toBe("");
         expect(urls().at(-1)).toBe(`/spa/admin/members/${ID}/debug`);
+    });
+
+    describe("live", () => {
+        const recorded = (memberId = ID) => CatapultAdminMemberDebug.onRecorded({ memberId, id: E1 });
+        const refresh = () => document.querySelector("[data-debug-refresh]");
+
+        beforeEach(() => vi.useFakeTimers());
+        afterEach(() => vi.useRealTimers());
+
+        it("reloads the first page once a burst of the member's exchanges is over", async () => {
+            page();
+            recorded();
+            await vi.advanceTimersByTimeAsync(500);
+            recorded();
+            recorded();
+            expect(fetched).not.toHaveBeenCalled();
+
+            await vi.advanceTimersByTimeAsync(1000);
+
+            expect(fetched).toHaveBeenCalledTimes(1);
+            expect(urls()[0]).toMatch(new RegExp(`^/spa/admin/members/${ID}/debug\\?from=`));
+            expect(document.querySelector("[data-debug-results]").textContent).toBe("fresh");
+        });
+
+        it("ignores another member's exchanges", async () => {
+            page();
+            recorded("00000000-0000-0000-0000-000000000002");
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(fetched).not.toHaveBeenCalled();
+            expect(refresh().textContent).toBe("Refresh");
+        });
+
+        it("counts the exchanges on the refresh button while paused, and reloads from it", async () => {
+            page();
+            document.querySelector("[data-debug-live]").selected = false;
+            recorded();
+            recorded();
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(fetched).not.toHaveBeenCalled();
+            expect(refresh().textContent).toBe("Refresh (2 new)");
+
+            refresh().click();
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(fetched).toHaveBeenCalledTimes(1);
+            expect(refresh().textContent).toBe("Refresh");
+        });
+
+        it("counts instead of reloading while an exchange is open or on another page", async () => {
+            page();
+            document.getElementById("admin-debug-detail").open = true;
+            recorded();
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(fetched).not.toHaveBeenCalled();
+            expect(refresh().textContent).toBe("Refresh (1 new)");
+
+            document.getElementById("admin-debug-detail").open = false;
+            document.querySelector("[data-debug-page]").click();
+            await vi.advanceTimersByTimeAsync(0);
+            recorded();
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(fetched).toHaveBeenCalledTimes(1);
+            expect(refresh().textContent).toBe("Refresh (1 new)");
+
+            refresh().click();
+            await vi.advanceTimersByTimeAsync(0);
+            expect(urls().at(-1)).toMatch(/&page=2$/);
+        });
     });
 
     it("leaves a blank filter out, and asks the page it was given with the filters it has", async () => {

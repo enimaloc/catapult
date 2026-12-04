@@ -3,6 +3,7 @@ package fr.enimaloc.catapult.controller;
 import fr.enimaloc.catapult.cluster.InstanceBus;
 import fr.enimaloc.catapult.common.dto.channel.ChannelDto;
 import fr.enimaloc.catapult.event.ChannelLiveStateEvent;
+import fr.enimaloc.catapult.event.DebugExchangeRecordedEvent;
 import fr.enimaloc.catapult.event.DegradedStateChangedEvent;
 import fr.enimaloc.catapult.event.NavChannelsChangedEvent;
 import fr.enimaloc.catapult.event.notification.BroadcastStreamEvent;
@@ -52,7 +53,9 @@ import java.util.function.Supplier;
  *     stream opening during an announced maintenance gets it first (see {@link BroadcastState}), and
  *     every stream gets {@code maintenance.imminent} when this server shuts down;</li>
  *     <li>to every page, whether catapult runs degraded as {@code Degraded} ({@link DegradedView}): sent
- *     when a stream opens, even when it does not, and again whenever it changes.</li>
+ *     when a stream opens, even when it does not, and again whenever it changes;</li>
+ *     <li>to an admin's pages only, {@code DebugExchangeRecorded} ({@code {memberId, id}}) when an exchange was
+ *     stored for a member in debug mode: that member's debug page reloads its list.</li>
  * </ul>
  * A session keeps at most a few streams ({@link SessionStreams}); visitors' streams are bounded per
  * address and overall, and closed after a while ({@link AnonymousStreams}): past the overall bound
@@ -70,6 +73,7 @@ public class NavEventStreamController {
     static final String BROADCAST = "Broadcast";
     static final String DEGRADED = "Degraded";
     static final String IMMINENT = "maintenance.imminent";
+    static final String DEBUG_EXCHANGE = "DebugExchangeRecorded";
 
     /** A {@link #LIVE} event's data. */
     record NavChannelLive(String username, boolean live) {}
@@ -83,7 +87,7 @@ public class NavEventStreamController {
      * written back to the session from outside its requests: it may be gone, or served by another instance),
      * and those streams.
      */
-    private record Nav(String sessionId, HttpSession session, UUID account, String token,
+    private record Nav(String sessionId, HttpSession session, UUID account, String token, boolean admin,
                        AtomicReference<List<ChannelDto>> channels, List<SseEmitter> emitters) {}
 
     /** What {@link #remember} tells every instance: a session's navbar now lists {@code channels}. */
@@ -140,6 +144,8 @@ public class NavEventStreamController {
         String sessionId = session.getId();
         UUID account = apiService.currentUserId();
         String token = tokenOf(session);
+        // read from the login's token: a session logged in again is a new Nav, which reads it again
+        boolean admin = apiService.isAdmin();
         SseEmitter emitter = emitters.apply(SseStreams.TIMEOUT.toMillis());
         List<SseEmitter> former = new ArrayList<>();
         // Added within compute: remove() drops an emptied Nav atomically too. A session now logged in
@@ -148,7 +154,7 @@ public class NavEventStreamController {
             Nav current = nav;
             if (current == null || !Objects.equals(current.account(), account) || !Objects.equals(current.token(), token)) {
                 if (current != null) former.addAll(current.emitters());
-                current = new Nav(sessionId, session, account, token, new AtomicReference<>(listed(session)),
+                current = new Nav(sessionId, session, account, token, admin, new AtomicReference<>(listed(session)),
                         new CopyOnWriteArrayList<>());
             }
             current.emitters().add(emitter);
@@ -241,6 +247,17 @@ public class NavEventStreamController {
                 .filter(nav -> event.accountId().equals(nav.account()))
                 .forEach(nav -> isolated(nav, () -> {
                     if (stillLoggedIn(nav)) send(nav, event.name(), event.data());
+                }));
+    }
+
+    /** An exchange stored for a member in debug mode (AdminEventRedisBridge): to the admins' streams alone. */
+    @EventListener
+    public void onDebugExchange(DebugExchangeRecordedEvent event) {
+        Map<String, String> data = Map.of("memberId", event.memberId().toString(), "id", event.id().toString());
+        navsBySession.values().stream()
+                .filter(Nav::admin)
+                .forEach(nav -> isolated(nav, () -> {
+                    if (stillLoggedIn(nav)) send(nav, DEBUG_EXCHANGE, data);
                 }));
     }
 

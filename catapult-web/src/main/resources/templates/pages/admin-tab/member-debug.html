@@ -7,7 +7,8 @@
   A debugged member's recorded exchanges (#members/{id}/debug): the mode's state, the filters (service, direction,
   outcome, period, status, duration, method, text, grouped calls), one page of exchanges, and a dialog an exchange opens in. The filters and the page travel in the
   query string (admin-member-debug.js), only [data-debug-results] is swapped by them. A select's "all" is the value
-  "all": mdui-select never selects an item whose value is blank. The dialog's texts come
+  "all": mdui-select never selects an item whose value is blank. "En direct" reloads the first page as exchanges are
+  stored (DebugExchangeRecorded on the page's live stream); paused, or on another page, the refresh button counts them. The dialog's texts come
   from the exchange JSON, by textContent only. Driven by admin-member-debug.js.
 */-->
 <div th:fragment="content" class="admin-view admin-debug" th:with="name=${member.twitchUsername() ?: '—'}"
@@ -18,6 +19,13 @@
     <div class="section-header admin-subheader">
         <mdui-button-icon icon="arrow_back" data-admin-back th:attr="aria-label=#{admin.back}"></mdui-button-icon>
         <h2 th:text="#{admin.debug.title(${name})}">Débug</h2>
+        <th:block th:if="${debugState != null}">
+            <mdui-chip data-debug-live selectable selected icon="sensors" selected-icon="sensors"
+                       th:attr="title=#{admin.debug.live.hint}" th:text="#{admin.debug.live}">En direct</mdui-chip>
+            <mdui-button variant="tonal" icon="refresh" data-debug-refresh
+                         th:attr="data-label=#{admin.debug.refresh},data-label-new=#{admin.debug.refresh.new('{0}')}"
+                         th:text="#{admin.debug.refresh}">Rafraîchir</mdui-button>
+        </th:block>
         <mdui-button variant="text" icon="delete_sweep" data-debug-clear th:if="${debugState != null}"
                      th:text="#{admin.debug.clear}">Supprimer l'enregistrement</mdui-button>
     </div>
