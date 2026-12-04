@@ -7,6 +7,7 @@ import org.springframework.data.jpa.domain.Specification;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -28,6 +29,17 @@ public final class DebugExchangeSpecs {
      */
     public static Specification<DebugExchange> matching(UUID userId, String service, DebugExchange.Direction direction,
                                                         Boolean outcome, Instant from, Instant to) {
+        return matching(userId, new DebugExchangeCriteria(service, direction, outcome, from, to, null, null, null,
+                null, null, null));
+    }
+
+    /** The member's exchanges that {@code criteria} keeps (see {@link DebugExchangeCriteria}). */
+    public static Specification<DebugExchange> matching(UUID userId, DebugExchangeCriteria criteria) {
+        String service = criteria.service();
+        DebugExchange.Direction direction = criteria.direction();
+        Boolean outcome = criteria.errorsOnly();
+        Instant from = criteria.from();
+        Instant to = criteria.to();
         return (root, query, cb) -> {
             List<Predicate> all = new ArrayList<>();
             all.add(cb.equal(root.get("userId"), userId));
@@ -55,7 +67,34 @@ public final class DebugExchangeSpecs {
                                                         FIRST_ERROR_STATUS)))));
                 all.add(outcome ? error : cb.not(error));
             }
+            DebugExchangeCriteria.StatusFilter status = criteria.status();
+            if (status != null) {
+                all.add(status.none() ? cb.isNull(root.get("status"))
+                        : cb.between(root.<Integer>get("status"), status.from(), status.to()));
+            }
+            if (criteria.minDurationMs() != null) {
+                all.add(cb.greaterThanOrEqualTo(root.<Long>get("durationMs"), criteria.minDurationMs()));
+            }
+            if (criteria.maxDurationMs() != null) {
+                all.add(cb.lessThanOrEqualTo(root.<Long>get("durationMs"), criteria.maxDurationMs()));
+            }
+            if (criteria.method() != null) {
+                all.add(cb.equal(root.get("method"), criteria.method()));
+            }
+            if (criteria.text() != null) {
+                String pattern = "%" + escapeLike(criteria.text().toLowerCase(Locale.ROOT)) + "%";
+                all.add(cb.or(cb.like(cb.lower(root.<String>get("url")), pattern, '\\'),
+                        cb.like(cb.lower(cb.coalesce(root.<String>get("operation"), "")), pattern, '\\')));
+            }
+            if (criteria.filtered() != null) {
+                all.add(cb.equal(root.get("filtered"), criteria.filtered()));
+            }
             return cb.and(all.toArray(Predicate[]::new));
         };
+    }
+
+    /** {@code text} matched literally by a LIKE escaping with a backslash. */
+    private static String escapeLike(String text) {
+        return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 }

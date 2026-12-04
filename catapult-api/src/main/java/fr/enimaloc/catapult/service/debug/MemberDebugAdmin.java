@@ -7,6 +7,7 @@ import fr.enimaloc.catapult.common.dto.admin.MemberDebugStateDto;
 import fr.enimaloc.catapult.domain.debug.DebugExchange;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.repository.debug.DebugExchangeRepository;
+import fr.enimaloc.catapult.repository.debug.DebugExchangeCriteria;
 import fr.enimaloc.catapult.repository.debug.DebugExchangeSpecs;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -55,14 +56,11 @@ public class MemberDebugAdmin {
         return debugService.stateDto(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
-    /** The member's exchanges, newest first; {@code errorsOnly} null keeps both outcomes. */
-    public AdminPage<DebugExchangeSummaryDto> exchanges(UUID id, String service, DebugExchange.Direction direction,
-                                                        Boolean errorsOnly, Instant from, Instant to,
-                                                        int page, int size) {
+    /** The member's exchanges that {@code criteria} keeps, newest first. */
+    public AdminPage<DebugExchangeSummaryDto> exchanges(UUID id, DebugExchangeCriteria criteria, int page, int size) {
         PageRequest request = PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE),
                 Sort.by(Sort.Direction.DESC, "occurredAt"));
-        Page<DebugExchange> found = exchanges.findAll(DebugExchangeSpecs.matching(id,
-                service == null || service.isBlank() ? null : service, direction, errorsOnly, from, to), request);
+        Page<DebugExchange> found = exchanges.findAll(DebugExchangeSpecs.matching(id, criteria), request);
         return new AdminPage<>(found.getContent().stream().map(MemberDebugAdmin::summary).toList(),
                 found.getNumber(), found.getTotalPages(), found.getTotalElements());
     }
