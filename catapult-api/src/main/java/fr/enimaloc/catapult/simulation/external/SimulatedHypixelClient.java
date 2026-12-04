@@ -9,10 +9,12 @@ import fr.enimaloc.catapult.service.enrichment.hypixel.HypixelModels.HypixelSess
 import fr.enimaloc.catapult.service.enrichment.hypixel.HypixelModels.MinecraftProfile;
 import fr.enimaloc.catapult.service.enrichment.hypixel.HypixelModels.SkyWarsRaw;
 import fr.enimaloc.catapult.service.enrichment.hypixel.HypixelNotFoundException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
@@ -23,6 +25,8 @@ import java.util.UUID;
  * Hypixel and Mojang in the mock profile: every Minecraft name exists (its UUID is derived from it) except
  * {@code ghost}, which Mojang does not know, and {@code stranger}, who never joined Hypixel; each player is network
  * level 87, 4★ Bed Wars, 12★ SkyWars and playing Bed Wars now, except {@code hidden}, who hides their online status.
+ * Its network experience and its Bed Wars and SkyWars stars then grow with a simulated game every 10 minutes
+ * (see {@link SimulatedMatches}).
  */
 @Primary
 @Component
@@ -39,6 +43,17 @@ public class SimulatedHypixelClient implements HypixelClient {
         return uuid.toString().replace("-", "");
     }
 
+
+    private final SimulatedMatches matches;
+
+    @Autowired
+    public SimulatedHypixelClient() {
+        this(Clock.systemUTC());
+    }
+
+    SimulatedHypixelClient(Clock clock) {
+        this.matches = new SimulatedMatches(clock);
+    }
     @Override
     public MinecraftProfile profileByName(String name) {
         if (name.equalsIgnoreCase("ghost")) {
@@ -55,9 +70,10 @@ public class SimulatedHypixelClient implements HypixelClient {
         boolean hidden = uuid.equals(HIDDEN);
         Instant login = hidden ? null : Instant.parse("2026-11-23T18:00:00Z");
         return new HypixelPlayer(uuid, hidden ? "hidden" : "SimPlayer",
-                "MVP_PLUS", 10_000_000L, 1_234_567, 5_420, hidden, login,
+                "MVP_PLUS", 10_000_000L + matches.played() * 40_000L, 1_234_567, 5_420, hidden, login,
                 hidden ? null : Instant.parse("2026-11-23T17:00:00Z"),
-                new BedWarsRaw(4, 120, 98, 310, 102, 145), new SkyWarsRaw(12, 64, 210, 380, 260));
+                new BedWarsRaw(4 + matches.won() / 2, 120 + matches.won(), 98 + matches.lost(), 310, 102, 145),
+                new SkyWarsRaw(12 + matches.played() / 4, 64, 210, 380, 260));
     }
 
     @Override

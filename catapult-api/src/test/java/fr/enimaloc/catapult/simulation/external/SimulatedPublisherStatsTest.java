@@ -1,0 +1,105 @@
+package fr.enimaloc.catapult.simulation.external;
+
+import fr.enimaloc.catapult.service.enrichment.blizzard.BlizzardRegion;
+import fr.enimaloc.catapult.service.enrichment.blizzard.WowAchievements;
+import fr.enimaloc.catapult.service.enrichment.riot.RiotPlatform;
+import fr.enimaloc.catapult.service.enrichment.supercell.SupercellGame;
+import org.junit.jupiter.api.Test;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** The publishers' simulated accounts progress: a match every 10 minutes, two won then one lost. */
+class SimulatedPublisherStatsTest {
+
+    /** A clock the test moves forward. */
+    private static final class MovingClock extends Clock {
+        private Instant now = Instant.parse("2026-12-04T12:00:00Z");
+
+        void advance(Duration by) {
+            now = now.plus(by);
+        }
+
+        @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(ZoneId zone) { return this; }
+        @Override public Instant instant() { return now; }
+    }
+
+    private final MovingClock clock = new MovingClock();
+
+    @Test
+    void matchesAreTwoWonThenOneLost() {
+        SimulatedMatches matches = new SimulatedMatches(clock);
+        assertThat(matches.played()).isZero();
+
+        clock.advance(Duration.ofMinutes(30));
+
+        assertThat(matches.won()).isEqualTo(2);
+        assertThat(matches.lost()).isEqualTo(1);
+        assertThat(matches.rating(100, 10, 5)).isEqualTo(115);
+        assertThat(matches.endOf(3)).isEqualTo(Instant.parse("2026-12-04T12:30:00Z"));
+    }
+
+    @Test
+    void faceitEloAndLevel() {
+        SimulatedFaceitClient faceit = new SimulatedFaceitClient(clock);
+        assertThat(faceit.player(SimulatedFaceitClient.PLAYER_ID).cs2().elo()).isEqualTo(1850);
+        assertThat(faceit.player(SimulatedFaceitClient.PLAYER_ID).cs2().skillLevel()).isEqualTo(8);
+
+        clock.advance(Duration.ofMinutes(30));
+        assertThat(faceit.player(SimulatedFaceitClient.PLAYER_ID).cs2().elo()).isEqualTo(1880);
+
+        clock.advance(Duration.ofHours(6));
+        assertThat(faceit.player(SimulatedFaceitClient.PLAYER_ID).cs2().skillLevel()).isEqualTo(10);
+    }
+
+    @Test
+    void riotRanksCrossDivisions() {
+        SimulatedRiotClient riot = new SimulatedRiotClient(clock);
+        RiotPlatform platform = RiotPlatform.values()[0];
+        assertThat(riot.lolLeague(platform, "p", "k").getFirst())
+                .extracting(e -> e.tier(), e -> e.rank(), e -> e.leaguePoints()).containsExactly("GOLD", "II", 57);
+
+        clock.advance(Duration.ofMinutes(60));
+
+        var solo = riot.lolLeague(platform, "p", "k").getFirst();
+        assertThat(solo).extracting(e -> e.tier(), e -> e.rank(), e -> e.leaguePoints(), e -> e.wins())
+                .containsExactly("GOLD", "I", 9, 65);
+    }
+
+    @Test
+    void osuSupercellChessHypixelBungieAndBlizzardMove() {
+        SimulatedOsuClient osu = new SimulatedOsuClient(clock);
+        SimulatedSupercellClient supercell = new SimulatedSupercellClient(clock);
+        SimulatedChessClient chess = new SimulatedChessClient(clock);
+        SimulatedHypixelClient hypixel = new SimulatedHypixelClient(clock);
+        SimulatedBungieClient bungie = new SimulatedBungieClient(clock);
+        SimulatedBlizzardClient blizzard = new SimulatedBlizzardClient(clock);
+
+        clock.advance(Duration.ofMinutes(30));
+
+        assertThat(osu.me("t").statistics().pp()).isEqualTo(4_341.0);
+        assertThat(osu.me("t").statistics().globalRank()).isEqualTo(12_240);
+        var coc = supercell.player(SupercellGame.CLASH_OF_CLANS, "#ABC").clashOfClans();
+        assertThat(coc.trophies()).isEqualTo(5_240);
+        assertThat(coc.bestTrophies()).isEqualTo(5_600);
+        assertThat(chess.chesscomStats("someone").modes().get("rapid").rating()).isEqualTo(1_521);
+        var player = hypixel.player(SimulatedHypixelClient.uuidOf("someone"));
+        assertThat(player.bedWars().stars()).isEqualTo(5);
+        assertThat(player.networkExp()).isEqualTo(10_120_000L);
+        assertThat(bungie.triumphScore(3, SimulatedBungieClient.DESTINY_ID, "t")).isEqualTo(18_355);
+        assertThat(bungie.profile(3, SimulatedBungieClient.DESTINY_ID, "t").characters().getFirst().light())
+                .isEqualTo(2011);
+        var mage = blizzard.wowCharacter(BlizzardRegion.values()[0], "realm", "simulatedmage", "fr_FR");
+        assertThat(mage.mythicRating()).isEqualTo(2_430.0);
+        assertThat(mage.achievementPoints()).isEqualTo(28_785);
+        WowAchievements feats = blizzard.wowAchievements(BlizzardRegion.values()[0], "realm", "simulatedmage", "fr_FR");
+        assertThat(feats.recent()).extracting(WowAchievements.Recent::name)
+                .startsWith("Haut fait simulé 3", "Haut fait simulé 2", "Haut fait simulé 1");
+    }
+}
