@@ -10,7 +10,6 @@ import fr.enimaloc.catapult.service.gameevents.ProviderKey;
 import fr.enimaloc.catapult.service.gameevents.Snapshot;
 import fr.enimaloc.catapult.service.gameevents.StatValue;
 import fr.enimaloc.catapult.service.gameevents.StatsReader;
-import fr.enimaloc.catapult.service.igdb.IgdbService;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -24,12 +23,10 @@ import java.util.Set;
 public class SteamReader implements StatsReader {
 
     private final SteamStatsService steam;
-    private final IgdbService igdb;
     private final PollerShare share;
 
-    public SteamReader(SteamStatsService steam, IgdbService igdb, PollerShare share) {
+    public SteamReader(SteamStatsService steam, PollerShare share) {
         this.steam = steam;
-        this.igdb = igdb;
         this.share = share;
     }
 
@@ -39,14 +36,17 @@ public class SteamReader implements StatsReader {
     }
 
     @Override
+    public boolean covers(DetectedGame game, String igdbId) {
+        return game.getSourceType() == GameBinding.SourceType.STEAM;
+    }
+
+    @Override
     public Optional<Resolved> resolve(UserAccount user, DetectedGame game, String igdbId) {
-        if (user.getSteamId() == null || user.getSteamId().isBlank()) {
+        if (user.getSteamId() == null || user.getSteamId().isBlank() || !covers(game, igdbId)) {
             return Optional.empty();
         }
-        Optional<String> appId = game.getSourceType() == GameBinding.SourceType.STEAM
-                ? Optional.ofNullable(game.getSourceId())
-                : Optional.ofNullable(igdbId).flatMap(id -> igdb.findExternalUid(id, GameBinding.SourceType.STEAM));
-        return appId.filter(id -> !id.isBlank()).map(id -> new Resolved(ProviderKey.STEAM, id));
+        return Optional.ofNullable(game.getSourceId()).filter(id -> !id.isBlank())
+                .map(id -> new Resolved(ProviderKey.STEAM, id));
     }
 
     @Override

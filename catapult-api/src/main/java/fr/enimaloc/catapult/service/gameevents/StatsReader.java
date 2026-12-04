@@ -11,6 +11,12 @@ public interface StatsReader {
 
     ProviderKey provider();
 
+    /**
+     * Whether this provider follows {@code game}: a store or a console only the games detected on it, a publisher
+     * only the games it knows ({@code igdbId} may be null). Never calls out.
+     */
+    boolean covers(DetectedGame game, String igdbId);
+
     /** What to read for {@code game} on this provider (its id there), once per game session; empty when nothing. */
     Optional<Resolved> resolve(UserAccount user, DetectedGame game, String igdbId);
 

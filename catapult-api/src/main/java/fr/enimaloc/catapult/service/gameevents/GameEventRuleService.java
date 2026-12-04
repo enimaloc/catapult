@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -38,22 +39,25 @@ public class GameEventRuleService {
     private final GameBindingRepository bindings;
     private final UserAccountRepository users;
     private final SteamStatsService steam;
+    private final GameEventSources sources;
     private final GameEventsProperties properties;
     private final Clock clock;
 
     @Autowired
     public GameEventRuleService(GameEventRuleRepository rules, GameBindingRepository bindings,
-                                UserAccountRepository users, SteamStatsService steam,
+                                UserAccountRepository users, SteamStatsService steam, GameEventSources sources,
                                 GameEventsProperties properties) {
-        this(rules, bindings, users, steam, properties, Clock.systemUTC());
+        this(rules, bindings, users, steam, sources, properties, Clock.systemUTC());
     }
 
     GameEventRuleService(GameEventRuleRepository rules, GameBindingRepository bindings, UserAccountRepository users,
-                         SteamStatsService steam, GameEventsProperties properties, Clock clock) {
+                         SteamStatsService steam, GameEventSources sources, GameEventsProperties properties,
+                         Clock clock) {
         this.rules = rules;
         this.bindings = bindings;
         this.users = users;
         this.steam = steam;
+        this.sources = sources;
         this.properties = properties;
         this.clock = clock;
     }
@@ -181,12 +185,14 @@ public class GameEventRuleService {
     }
 
     /**
-     * The stats a rule of {@code binding} can follow: every provider's followed stats and, for a Steam game, the
-     * stats it publishes. A rule on a provider that does not cover the game never fires.
+     * The stats a rule of {@code binding} can follow: those of the providers that cover its game (see
+     * {@link GameEventSources}) and, for a Steam game, the stats it publishes.
      */
     private List<GameEventStatOptionDto> options(GameBinding binding) {
+        Set<ProviderKey> covering = sources.covering(new DetectedGame(binding.getSourceId(), binding.getSourceType(),
+                binding.getSourceName()));
         List<GameEventStatOptionDto> options = new ArrayList<>();
-        if (binding.getSourceType() == GameBinding.SourceType.STEAM && binding.getSourceId() != null) {
+        if (covering.contains(ProviderKey.STEAM) && binding.getSourceId() != null) {
             try {
                 steam.schemaStats(binding.getSourceId(), Locale.FRANCE).forEach(stat -> options.add(
                         new GameEventStatOptionDto(ProviderKey.STEAM.wire(), stat.name(), stat.displayName(), true)));
@@ -195,7 +201,7 @@ public class GameEventRuleService {
                         e.getClass().getSimpleName());
             }
         }
-        for (ProviderKey provider : ProviderKey.values()) {
+        for (ProviderKey provider : covering) {
             NotableStats.of(provider).forEach(stat -> options.add(
                     new GameEventStatOptionDto(provider.wire(), stat.key(), stat.name(), stat.numeric())));
         }
@@ -206,7 +212,10 @@ public class GameEventRuleService {
         String name = options.stream()
                 .filter(option -> option.provider().equals(rule.getProvider())
                         && option.statKey().equals(rule.getStatKey()))
-                .map(GameEventStatOptionDto::label).findFirst().orElse(rule.getStatKey());
+                .map(GameEventStatOptionDto::label).findFirst()
+                .or(() -> ProviderKey.fromWire(rule.getProvider())
+                        .flatMap(provider -> NotableStats.find(provider, rule.getStatKey())).map(NotableStats.Stat::name))
+                .orElse(rule.getStatKey());
         return new GameEventRuleDto(rule.getId(), rule.getProvider(), rule.getStatKey(), name, rule.getThreshold(),
                 rule.getDirection());
     }

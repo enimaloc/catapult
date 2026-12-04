@@ -69,21 +69,38 @@ class CoreReadersTest {
     // --- Steam ---
 
     @Test
-    void steamResolvesTheDetectedAppElseIgdbsMapping() {
-        SteamReader reader = new SteamReader(steam, igdb, share);
-        when(igdb.findExternalUid("1905", GameBinding.SourceType.STEAM)).thenReturn(Optional.of("730"));
+    void steamResolvesTheDetectedApp() {
+        SteamReader reader = new SteamReader(steam, share);
 
         assertThat(reader.resolve(user, new DetectedGame("440", GameBinding.SourceType.STEAM, "TF2"), null))
                 .contains(new Resolved(ProviderKey.STEAM, "440"));
-        assertThat(reader.resolve(user, new DetectedGame("x", GameBinding.SourceType.XBOX, "CS"), "1905"))
-                .contains(new Resolved(ProviderKey.STEAM, "730"));
         user.setSteamId(null);
         assertThat(reader.resolve(user, new DetectedGame("440", GameBinding.SourceType.STEAM, "TF2"), null)).isEmpty();
     }
 
     @Test
+    void eachPlatformCoversOnlyTheGamesDetectedOnIt() {
+        SteamReader steamReader = new SteamReader(steam, share);
+        XboxReader xboxReader = new XboxReader(xbox, igdb);
+        RetroAchievementsReader raReader = new RetroAchievementsReader(ra, share);
+        DetectedGame onSteam = new DetectedGame("730", GameBinding.SourceType.STEAM, "Counter-Strike 2");
+        DetectedGame onXbox = new DetectedGame("1234", GameBinding.SourceType.XBOX, "Halo Infinite");
+        DetectedGame manual = new DetectedGame("m", GameBinding.SourceType.MANUAL, "Super Mario World");
+        DetectedGame onBattleNet = new DetectedGame("WoW", GameBinding.SourceType.BATTLENET, "WoW");
+
+        assertThat(steamReader.covers(onSteam, "1905")).isTrue();
+        assertThat(steamReader.covers(onXbox, "1905")).isFalse();
+        assertThat(steamReader.covers(onBattleNet, "123")).isFalse();
+        assertThat(xboxReader.covers(onXbox, null)).isTrue();
+        assertThat(xboxReader.covers(onSteam, "1905")).isFalse();
+        assertThat(raReader.covers(manual, null)).isTrue();
+        assertThat(raReader.covers(onSteam, null)).isFalse();
+        assertThat(raReader.covers(onXbox, null)).isFalse();
+    }
+
+    @Test
     void steamUnlockedOnlyAndRuleStats() {
-        SteamReader reader = new SteamReader(steam, igdb, share);
+        SteamReader reader = new SteamReader(steam, share);
         when(steam.fresh(eq(user), eq("730"), any(), eq(Set.of("total_kills")), any())).thenReturn(Optional.of(
                 new SteamFresh(List.of(achievement("A", true, null)), Map.of("total_kills", new BigDecimal("42")),
                         Map.of("total_kills", "Kills"))));
@@ -98,7 +115,7 @@ class CoreReadersTest {
 
     @Test
     void steamPoolShareRefusedSkips() {
-        SteamReader reader = new SteamReader(steam, igdb, share);
+        SteamReader reader = new SteamReader(steam, share);
         when(share.tryAcquire(PollerShare.Pool.STEAM_POOL)).thenReturn(false);
         when(steam.fresh(any(), anyString(), any(), any(), any())).thenAnswer(inv -> {
             FetchBudget pooled = inv.getArgument(4);
@@ -114,7 +131,7 @@ class CoreReadersTest {
 
     @Test
     void steamOutageOrPrivateSkips() {
-        SteamReader reader = new SteamReader(steam, igdb, share);
+        SteamReader reader = new SteamReader(steam, share);
         when(steam.fresh(any(), anyString(), any(), any(), any())).thenThrow(new SteamStatsUnavailableException("x"));
         assertThat(reader.read(user, new Resolved(ProviderKey.STEAM, "730"), Set.of()))
                 .isInstanceOf(ReadResult.Skipped.class);

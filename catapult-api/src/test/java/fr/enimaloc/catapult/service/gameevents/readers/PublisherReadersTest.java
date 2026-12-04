@@ -76,6 +76,35 @@ class PublisherReadersTest {
     }
 
     @Test
+    void aPublisherCoversOnlyTheGamesItKnows() {
+        DetectedGame cs2 = new DetectedGame("730", GameBinding.SourceType.STEAM, "Counter-Strike 2");
+        DetectedGame hades = new DetectedGame("1145360", GameBinding.SourceType.STEAM, "Hades");
+        DetectedGame wow = new DetectedGame("WoW", GameBinding.SourceType.BATTLENET, "World of Warcraft");
+        DetectedGame wowVariant = new DetectedGame("WoW:Forever", GameBinding.SourceType.BATTLENET, "WoW Forever");
+        DetectedGame destiny = new DetectedGame("1085660", GameBinding.SourceType.STEAM, "Destiny 2");
+        when(faceit.gameOf(cs2, "1905")).thenReturn(Optional.of(
+                fr.enimaloc.catapult.service.enrichment.publisher.PublisherGames.FaceitGame.CS2));
+        when(riot.gameOf("115")).thenReturn(Optional.of(
+                fr.enimaloc.catapult.service.enrichment.publisher.PublisherGames.RiotGame.LOL));
+
+        assertThat(covering(cs2, "1905")).containsExactly(ProviderKey.FACEIT);
+        assertThat(covering(hades, "113112")).isEmpty();
+        assertThat(covering(hades, null)).isEmpty();
+        assertThat(covering(wow, null)).containsExactly(ProviderKey.BLIZZARD);
+        assertThat(covering(wowVariant, null)).containsExactly(ProviderKey.BLIZZARD);
+        assertThat(covering(destiny, "25657")).containsExactly(ProviderKey.BUNGIE);
+        assertThat(covering(new DetectedGame("x", GameBinding.SourceType.MANUAL, "League of Legends"), "115"))
+                .containsExactly(ProviderKey.RIOT);
+        assertThat(covering(new DetectedGame("x", GameBinding.SourceType.MANUAL, "Chess"), null))
+                .containsExactly(ProviderKey.CHESS);
+    }
+
+    private List<ProviderKey> covering(DetectedGame detected, String igdbId) {
+        return readers.all().stream().filter(reader -> reader.covers(detected, igdbId))
+                .map(StatsReader::provider).toList();
+    }
+
+    @Test
     void riotRankIsNonNumeric() {
         RiotStats stats = mock(RiotStats.class);
         RiotStats.LolStats lol = mock(RiotStats.LolStats.class);

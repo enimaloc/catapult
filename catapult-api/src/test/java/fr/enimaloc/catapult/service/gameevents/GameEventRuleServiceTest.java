@@ -4,6 +4,7 @@ import fr.enimaloc.catapult.api.error.ApiProblem;
 import fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleDto;
 import fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleRequest;
 import fr.enimaloc.catapult.common.dto.gameevents.GameEventRulesStateDto;
+import fr.enimaloc.catapult.common.dto.gameevents.GameEventStatOptionDto;
 import fr.enimaloc.catapult.common.error.ErrorCode;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
@@ -42,13 +43,14 @@ class GameEventRuleServiceTest {
     private final GameBindingRepository bindings = mock(GameBindingRepository.class);
     private final UserAccountRepository users = mock(UserAccountRepository.class);
     private final SteamStatsService steam = mock(SteamStatsService.class);
+    private final GameEventSources sources = mock(GameEventSources.class);
     private GameEventRuleService service;
     private UserAccount user;
     private GameBinding binding;
 
     @BeforeEach
     void setUp() {
-        service = new GameEventRuleService(rules, bindings, users, steam, new GameEventsProperties(),
+        service = new GameEventRuleService(rules, bindings, users, steam, sources, new GameEventsProperties(),
                 Clock.fixed(Instant.parse("2026-12-03T20:00:00Z"), ZoneOffset.UTC));
         user = new UserAccount();
         user.setId(UUID.randomUUID());
@@ -60,6 +62,7 @@ class GameEventRuleServiceTest {
             rule.setId(UUID.randomUUID());
             return rule;
         });
+        when(sources.covering(any())).thenReturn(java.util.Set.of(ProviderKey.STEAM, ProviderKey.FACEIT));
         when(steam.schemaStats(eq("730"), any())).thenReturn(List.of(
                 new SteamAchievementSchema.StatDefinition("total_kills", "Kills")));
     }
@@ -152,6 +155,40 @@ class GameEventRuleServiceTest {
         assertThat(state.limit()).isEqualTo(10);
         assertThat(service.add(user, binding.getId(), new GameEventRuleRequest("steam", "total_kills", null, null))
                 .statName()).isEqualTo("Kills");
+    }
+
+    @Test
+    void optionsKeepOnlyTheSourcesThatCoverTheCardsGame() {
+        GameEventRulesStateDto state = service.state(user, binding.getId());
+
+        assertThat(state.options()).extracting(GameEventStatOptionDto::provider).containsOnly("steam", "faceit");
+        verify(sources).covering(new DetectedGame("730", GameBinding.SourceType.STEAM, null));
+        assertThatThrownBy(() -> service.add(user, binding.getId(), new GameEventRuleRequest("xbox", "gamerscore",
+                null, null))).isInstanceOfSatisfying(ApiProblem.class,
+                e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID));
+    }
+
+    @Test
+    void aCardOffSteamListsNoSteamStats() {
+        GameBinding onXbox = binding(GameBinding.SourceType.XBOX, "1234");
+        when(bindings.findByIdAndUser(onXbox.getId(), user)).thenReturn(Optional.of(onXbox));
+        when(sources.covering(any())).thenReturn(java.util.Set.of(ProviderKey.XBOX));
+
+        GameEventRulesStateDto state = service.state(user, onXbox.getId());
+
+        assertThat(state.options()).extracting(GameEventStatOptionDto::provider).containsOnly("xbox");
+        verify(steam, never()).schemaStats(any(), any());
+    }
+
+    @Test
+    void aRuleOnASourceNoLongerOfferedKeepsItsName() {
+        GameEventRule old = rule(binding, "riot", "solo", null, null);
+        when(rules.findByBindingOrderByCreatedAt(binding)).thenReturn(List.of(old));
+        String solo = NotableStats.of(ProviderKey.RIOT).stream().filter(stat -> stat.key().equals("solo"))
+                .findFirst().orElseThrow().name();
+
+        assertThat(service.state(user, binding.getId()).rules()).singleElement()
+                .satisfies(rule -> assertThat(rule.statName()).isEqualTo(solo));
     }
 
     @Test

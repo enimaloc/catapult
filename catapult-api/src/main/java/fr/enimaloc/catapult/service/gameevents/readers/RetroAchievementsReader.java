@@ -1,6 +1,7 @@
 package fr.enimaloc.catapult.service.gameevents.readers;
 
 import fr.enimaloc.catapult.domain.account.UserAccount;
+import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.getter.DetectedGame;
 import fr.enimaloc.catapult.service.enrichment.FetchBudget;
 import fr.enimaloc.catapult.service.enrichment.rastats.RetroAchievementsStatsService;
@@ -32,6 +33,12 @@ public class RetroAchievementsReader implements StatsReader {
     @Override
     public ProviderKey provider() {
         return ProviderKey.RETROACHIEVEMENTS;
+    }
+
+    /** An emulated game is never detected by a store or a console: the member sets it by hand. */
+    @Override
+    public boolean covers(DetectedGame game, String igdbId) {
+        return game.getSourceType() == GameBinding.SourceType.MANUAL;
     }
 
     @Override

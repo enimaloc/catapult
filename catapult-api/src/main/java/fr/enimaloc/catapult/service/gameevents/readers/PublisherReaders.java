@@ -16,6 +16,7 @@ import fr.enimaloc.catapult.service.enrichment.hypixel.HypixelStats;
 import fr.enimaloc.catapult.service.enrichment.hypixel.HypixelStatsService;
 import fr.enimaloc.catapult.service.enrichment.osu.OsuStats;
 import fr.enimaloc.catapult.service.enrichment.osu.OsuStatsService;
+import fr.enimaloc.catapult.service.enrichment.publisher.PublisherGames;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotStats;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotStatsService;
 import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Achievement;
@@ -36,6 +37,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 
 /**
@@ -51,27 +53,35 @@ public class PublisherReaders {
                             FaceitStatsService faceit, ChessStatsService chess, OsuStatsService osu,
                             HypixelStatsService hypixel, SupercellStatsService supercell) {
         add(new Reader<BlizzardStats>(ProviderKey.BLIZZARD, BlizzardStats::status,
+                (game, igdbId) -> PublisherGames.blizzard(game, igdbId).isPresent()
+                        || PublisherGames.isBlizzardVariant(game),
                 (target, user) -> blizzard.forDetected(user, target.game(), target.igdbId(), Locale.FRANCE,
                         FetchBudget.UNLIMITED), PublisherReaders::blizzard));
         add(new Reader<BungieStats>(ProviderKey.BUNGIE, BungieStats::status,
+                (game, igdbId) -> PublisherGames.bungie(igdbId).isPresent(),
                 (target, user) -> bungie.forDetected(user, target.igdbId(), Locale.FRANCE, FetchBudget.UNLIMITED),
                 PublisherReaders::bungie));
         add(new Reader<RiotStats>(ProviderKey.RIOT, RiotStats::status,
+                (game, igdbId) -> riot.gameOf(igdbId).isPresent(),
                 (target, user) -> riot.forDetected(user, target.igdbId(), Locale.FRANCE, FetchBudget.UNLIMITED),
                 PublisherReaders::riot));
         add(new Reader<FaceitStats>(ProviderKey.FACEIT, FaceitStats::status,
+                (game, igdbId) -> faceit.gameOf(game, igdbId).isPresent(),
                 (target, user) -> faceit.forDetected(user, target.game(), target.igdbId(), FetchBudget.UNLIMITED),
                 PublisherReaders::faceit));
-        add(new Reader<ChessStats>(ProviderKey.CHESS, ChessStats::status,
+        add(new Reader<ChessStats>(ProviderKey.CHESS, ChessStats::status, PublisherGames::chess,
                 (target, user) -> chess.forDetected(user, target.game(), target.igdbId(), FetchBudget.UNLIMITED),
                 PublisherReaders::chess));
         add(new Reader<OsuStats>(ProviderKey.OSU, OsuStats::status,
+                (game, igdbId) -> PublisherGames.osu(igdbId).isPresent(),
                 (target, user) -> osu.forDetected(user, target.igdbId(), FetchBudget.UNLIMITED),
                 PublisherReaders::osu));
         add(new Reader<HypixelStats>(ProviderKey.HYPIXEL, HypixelStats::status,
+                (game, igdbId) -> hypixel.gameOf(game, igdbId).isPresent(),
                 (target, user) -> hypixel.forDetected(user, target.game(), target.igdbId(), FetchBudget.UNLIMITED),
                 PublisherReaders::hypixel));
         add(new Reader<SupercellStats>(ProviderKey.SUPERCELL, SupercellStats::status,
+                (game, igdbId) -> supercell.gameOf(igdbId, game.getSourceName()).isPresent(),
                 (target, user) -> supercell.forDetected(user, target.igdbId(), target.game().getSourceName(),
                         FetchBudget.UNLIMITED), PublisherReaders::supercell));
     }
@@ -100,12 +110,15 @@ public class PublisherReaders {
     private static final class Reader<T> implements StatsReader {
         private final ProviderKey provider;
         private final Function<T, Status> status;
+        private final BiPredicate<DetectedGame, String> covers;
         private final Fetch<T> fetch;
         private final Extract<T> extract;
 
-        Reader(ProviderKey provider, Function<T, Status> status, Fetch<T> fetch, Extract<T> extract) {
+        Reader(ProviderKey provider, Function<T, Status> status, BiPredicate<DetectedGame, String> covers,
+               Fetch<T> fetch, Extract<T> extract) {
             this.provider = provider;
             this.status = status;
+            this.covers = covers;
             this.fetch = fetch;
             this.extract = extract;
         }
@@ -113,6 +126,11 @@ public class PublisherReaders {
         @Override
         public ProviderKey provider() {
             return provider;
+        }
+
+        @Override
+        public boolean covers(DetectedGame game, String igdbId) {
+            return covers.test(game, igdbId);
         }
 
         @Override

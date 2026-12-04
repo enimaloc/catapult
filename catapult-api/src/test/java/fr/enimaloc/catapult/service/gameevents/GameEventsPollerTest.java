@@ -109,6 +109,7 @@ class GameEventsPollerTest {
         when(igdb.resolveDetected(any(), any(), any())).thenReturn(Optional.empty());
         when(rules.rulesFor(eq(user), any())).thenReturn(List.of());
         when(steam.provider()).thenReturn(ProviderKey.STEAM);
+        when(steam.covers(any(), any())).thenReturn(true);
         when(steam.resolve(eq(user), any(), any())).thenReturn(Optional.of(new Resolved(ProviderKey.STEAM, "730")));
         when(steam.read(eq(user), any(), any())).thenAnswer(inv -> readings.isEmpty()
                 ? new ReadResult.Skipped("none") : readings.removeFirst());
@@ -133,6 +134,18 @@ class GameEventsPollerTest {
     private void tick(Duration later) {
         now.set(now.get().plus(later));
         poller.tick();
+    }
+
+    @Test
+    void aSourceThatDoesNotCoverTheGameIsNeitherResolvedNorRead() {
+        when(igdb.resolveDetected(any(), any(), any())).thenReturn(Optional.of(new IgdbService.IgdbGame("1905",
+                "Counter-Strike 2")));
+        when(steam.covers(cs2, "1905")).thenReturn(false);
+
+        poller.tick();
+
+        verify(steam, never()).resolve(any(), any(), any());
+        verify(steam, never()).read(any(), any(), any());
     }
 
     @Test

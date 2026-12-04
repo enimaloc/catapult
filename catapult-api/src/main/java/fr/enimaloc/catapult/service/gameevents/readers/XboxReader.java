@@ -38,6 +38,11 @@ public class XboxReader implements StatsReader {
     }
 
     @Override
+    public boolean covers(DetectedGame game, String igdbId) {
+        return game.getSourceType() == GameBinding.SourceType.XBOX;
+    }
+
+    @Override
     public Optional<Resolved> resolve(UserAccount user, DetectedGame game, String igdbId) {
         Optional<String> storeId = igdbId == null ? Optional.empty()
                 : igdb.findExternalUid(igdbId, GameBinding.SourceType.XBOX);

@@ -252,6 +252,9 @@ public class GameEventsPoller {
                 .map(IgdbService.IgdbGame::id).orElse(null);
         Map<ProviderKey, Resolved> targets = new EnumMap<>(ProviderKey.class);
         for (StatsReader reader : readers) {
+            if (!reader.covers(game, igdbId)) {
+                continue;
+            }
             try {
                 reader.resolve(user, game, igdbId).ifPresent(target -> targets.put(reader.provider(), target));
             } catch (RuntimeException e) {
