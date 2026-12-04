@@ -17,6 +17,7 @@ import fr.enimaloc.catapult.service.enrichment.steamstats.SteamAchievementSchema
 import fr.enimaloc.catapult.service.enrichment.steamstats.SteamStatsService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -180,6 +181,16 @@ class GameEventRuleServiceTest {
             assertThat(option.statKey()).isEqualTo("achievements");
             assertThat(option.numeric()).isTrue();
         });
+    }
+
+    /** The state reads a Steam schema through the enrichment cache, which a read-only transaction never stores. */
+    @Test
+    void theStateMayStoreTheSteamSchemaItReads() throws NoSuchMethodException {
+        Transactional tx = GameEventRuleService.class.getMethod("state", UserAccount.class, UUID.class)
+                .getAnnotation(Transactional.class);
+
+        assertThat(tx).isNotNull();
+        assertThat(tx.readOnly()).isFalse();
     }
 
     @Test

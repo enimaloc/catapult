@@ -62,7 +62,9 @@ public class GameEventRuleService {
         this.clock = clock;
     }
 
-    @Transactional(readOnly = true)
+    // Not read-only: the options read a Steam schema through the enrichment cache, whose store a read-only
+    // transaction drops without a word (every opening of the panel would then ask Steam again).
+    @Transactional
     public GameEventRulesStateDto state(UserAccount user, UUID bindingId) {
         GameBinding binding = card(user, bindingId);
         List<GameEventStatOptionDto> options = options(binding);
