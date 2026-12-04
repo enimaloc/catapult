@@ -44,7 +44,11 @@ public class RetroAchievementsReader implements StatsReader {
     @Override
     public Optional<Resolved> resolve(UserAccount user, DetectedGame game, String igdbId) {
         try {
-            return ra.resolveGame(user, game, game.getSourceName(), FetchBudget.UNLIMITED)
+            // Chosen by an admin for a game detected elsewhere (an emulator's app): played as a game set by hand,
+            // whose RetroAchievements game is the one played now when its name matches none
+            DetectedGame played = covers(game, igdbId) ? game
+                    : new DetectedGame(game.getSourceId(), GameBinding.SourceType.MANUAL, game.getSourceName());
+            return ra.resolveGame(user, played, game.getSourceName(), FetchBudget.UNLIMITED)
                     .map(id -> new Resolved(ProviderKey.RETROACHIEVEMENTS, String.valueOf(id)));
         } catch (RuntimeException e) {
             return Optional.empty();

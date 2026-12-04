@@ -10,6 +10,7 @@ import fr.enimaloc.catapult.service.gameevents.ProviderKey;
 import fr.enimaloc.catapult.service.gameevents.Snapshot;
 import fr.enimaloc.catapult.service.gameevents.StatValue;
 import fr.enimaloc.catapult.service.gameevents.StatsReader;
+import fr.enimaloc.catapult.service.igdb.IgdbService;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -23,9 +24,11 @@ import java.util.Set;
 public class SteamReader implements StatsReader {
 
     private final SteamStatsService steam;
+    private final IgdbService igdb;
     private final PollerShare share;
 
-    public SteamReader(SteamStatsService steam, PollerShare share) {
+    public SteamReader(SteamStatsService steam, IgdbService igdb, PollerShare share) {
+        this.igdb = igdb;
         this.steam = steam;
         this.share = share;
     }
@@ -40,13 +43,16 @@ public class SteamReader implements StatsReader {
         return game.getSourceType() == GameBinding.SourceType.STEAM;
     }
 
+    /** The detected Steam app; for a game detected elsewhere (an admin's choice), IGDB's Steam app of it. */
     @Override
     public Optional<Resolved> resolve(UserAccount user, DetectedGame game, String igdbId) {
-        if (user.getSteamId() == null || user.getSteamId().isBlank() || !covers(game, igdbId)) {
+        if (user.getSteamId() == null || user.getSteamId().isBlank()) {
             return Optional.empty();
         }
-        return Optional.ofNullable(game.getSourceId()).filter(id -> !id.isBlank())
-                .map(id -> new Resolved(ProviderKey.STEAM, id));
+        Optional<String> appId = covers(game, igdbId)
+                ? Optional.ofNullable(game.getSourceId())
+                : Optional.ofNullable(igdbId).flatMap(id -> igdb.findExternalUid(id, GameBinding.SourceType.STEAM));
+        return appId.filter(id -> !id.isBlank()).map(id -> new Resolved(ProviderKey.STEAM, id));
     }
 
     @Override

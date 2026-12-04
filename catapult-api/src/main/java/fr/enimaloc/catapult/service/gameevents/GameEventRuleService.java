@@ -185,12 +185,12 @@ public class GameEventRuleService {
     }
 
     /**
-     * The stats a rule of {@code binding} can follow: those of the providers that cover its game (see
+     * The stats a rule of {@code binding} can follow: those of its game's providers (see
      * {@link GameEventSources}) and, for a Steam game, the stats it publishes.
      */
     private List<GameEventStatOptionDto> options(GameBinding binding) {
-        Set<ProviderKey> covering = sources.covering(new DetectedGame(binding.getSourceId(), binding.getSourceType(),
-                binding.getSourceName()));
+        Set<ProviderKey> covering = sources.coverage(new DetectedGame(binding.getSourceId(), binding.getSourceType(),
+                binding.getSourceName())).providers();
         List<GameEventStatOptionDto> options = new ArrayList<>();
         if (covering.contains(ProviderKey.STEAM) && binding.getSourceId() != null) {
             try {

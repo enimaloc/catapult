@@ -20,7 +20,6 @@ import fr.enimaloc.catapult.service.gameevents.GameEventDiff.DiffResult;
 import fr.enimaloc.catapult.service.gameevents.StatsReader.ReadResult;
 import fr.enimaloc.catapult.service.gameevents.StatsReader.Resolved;
 import fr.enimaloc.catapult.service.gameevents.readers.PublisherReaders;
-import fr.enimaloc.catapult.service.igdb.IgdbService;
 import fr.enimaloc.catapult.service.notification.TwitchatEventActionService;
 import fr.enimaloc.catapult.service.notification.TwitchatWidgetSettingsService;
 import fr.enimaloc.catapult.service.premium.PremiumService;
@@ -76,7 +75,7 @@ public class GameEventsPoller {
     private final WebhookRepository webhooks;
     private final TwitchatWidgetSettingsService widget;
     private final TwitchatEventActionService twitchatActions;
-    private final IgdbService igdb;
+    private final GameEventSources sources;
     private final GameEventRuleService rules;
     private final OutboundEventPublisher publisher;
     private final ActivityLogService activityLog;
@@ -100,12 +99,12 @@ public class GameEventsPoller {
                             PremiumService premium, SiteRole siteRole, GameEventsGate gate,
                             GameBindingRepository bindings, EmergencyStopService emergency,
                             WebhookRepository webhooks, TwitchatWidgetSettingsService widget,
-                            TwitchatEventActionService twitchatActions, IgdbService igdb, GameEventRuleService rules,
+                            TwitchatEventActionService twitchatActions, GameEventSources sources, GameEventRuleService rules,
                             OutboundEventPublisher publisher, ActivityLogService activityLog,
                             GameEventsProperties properties, List<StatsReader> platformReaders,
                             PublisherReaders publisherReaders) {
         this(gameState, streams, users, premium, siteRole, gate, bindings, emergency, webhooks, widget,
-                twitchatActions, igdb, rules, publisher, activityLog, properties,
+                twitchatActions, sources, rules, publisher, activityLog, properties,
                 concat(platformReaders, publisherReaders.all()), Executors.newVirtualThreadPerTaskExecutor(),
                 Clock.systemUTC());
     }
@@ -113,7 +112,7 @@ public class GameEventsPoller {
     GameEventsPoller(GameStateService gameState, StreamStateService streams, UserAccountRepository users,
                      PremiumService premium, SiteRole siteRole, GameEventsGate gate, GameBindingRepository bindings,
                      EmergencyStopService emergency, WebhookRepository webhooks, TwitchatWidgetSettingsService widget,
-                     TwitchatEventActionService twitchatActions, IgdbService igdb, GameEventRuleService rules,
+                     TwitchatEventActionService twitchatActions, GameEventSources sources, GameEventRuleService rules,
                      OutboundEventPublisher publisher, ActivityLogService activityLog,
                      GameEventsProperties properties, List<StatsReader> readers, Executor executor, Clock clock) {
         this.gameState = gameState;
@@ -127,7 +126,7 @@ public class GameEventsPoller {
         this.webhooks = webhooks;
         this.widget = widget;
         this.twitchatActions = twitchatActions;
-        this.igdb = igdb;
+        this.sources = sources;
         this.rules = rules;
         this.publisher = publisher;
         this.activityLog = activityLog;
@@ -248,11 +247,11 @@ public class GameEventsPoller {
     }
 
     private Map<ProviderKey, Resolved> resolve(UserAccount user, DetectedGame game, List<StatsReader> readers) {
-        String igdbId = igdb.resolveDetected(game.getSourceType(), game.getSourceId(), game.getSourceName())
-                .map(IgdbService.IgdbGame::id).orElse(null);
+        GameEventSources.Coverage coverage = sources.coverage(game);
+        String igdbId = coverage.igdbId();
         Map<ProviderKey, Resolved> targets = new EnumMap<>(ProviderKey.class);
         for (StatsReader reader : readers) {
-            if (!reader.covers(game, igdbId)) {
+            if (!coverage.providers().contains(reader.provider())) {
                 continue;
             }
             try {

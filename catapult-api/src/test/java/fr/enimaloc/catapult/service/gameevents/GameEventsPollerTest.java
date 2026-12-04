@@ -2,6 +2,7 @@ package fr.enimaloc.catapult.service.gameevents;
 
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
+import fr.enimaloc.catapult.domain.binding.GameMapping;
 import fr.enimaloc.catapult.domain.binding.GetterConfig;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType;
 import fr.enimaloc.catapult.domain.webhook.Webhook;
@@ -18,6 +19,7 @@ import fr.enimaloc.catapult.service.emergency.EmergencyStopService;
 import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Achievement;
 import fr.enimaloc.catapult.service.gameevents.StatsReader.ReadResult;
 import fr.enimaloc.catapult.service.gameevents.StatsReader.Resolved;
+import fr.enimaloc.catapult.repository.binding.GameMappingRepository;
 import fr.enimaloc.catapult.service.igdb.IgdbService;
 import fr.enimaloc.catapult.service.notification.TwitchatEventActionService;
 import fr.enimaloc.catapult.service.notification.TwitchatWidgetSettingsService;
@@ -73,6 +75,7 @@ class GameEventsPollerTest {
     private final TwitchatWidgetSettingsService widget = mock(TwitchatWidgetSettingsService.class);
     private final TwitchatEventActionService twitchatActions = mock(TwitchatEventActionService.class);
     private final IgdbService igdb = mock(IgdbService.class);
+    private final GameMappingRepository mappings = mock(GameMappingRepository.class);
     private final GameEventRuleService rules = mock(GameEventRuleService.class);
     private final OutboundEventPublisher publisher = mock(OutboundEventPublisher.class);
     private final ActivityLogService activityLog = mock(ActivityLogService.class);
@@ -115,7 +118,8 @@ class GameEventsPollerTest {
                 ? new ReadResult.Skipped("none") : readings.removeFirst());
 
         poller = new GameEventsPoller(gameState, streams, users, premium, siteRole, gate, bindings, emergency, webhooks,
-                widget, twitchatActions, igdb, rules, publisher, activityLog, new GameEventsProperties(),
+                widget, twitchatActions, new GameEventSources(List.of(steam), igdb, mappings), rules, publisher,
+                activityLog, new GameEventsProperties(),
                 List.of(steam), Runnable::run, clock);
     }
 
@@ -146,6 +150,19 @@ class GameEventsPollerTest {
 
         verify(steam, never()).resolve(any(), any(), any());
         verify(steam, never()).read(any(), any(), any());
+    }
+
+    @Test
+    void anAdminsChoiceOfSourcesWinsOverTheCoverage() {
+        when(steam.covers(any(), any())).thenReturn(false);
+        GameMapping mapping = new GameMapping();
+        mapping.setEventProvidersOverridden(true);
+        mapping.getEventProviders().add("steam");
+        when(mappings.findBySourceTypeAndSourceId(GameBinding.SourceType.STEAM, "730")).thenReturn(Optional.of(mapping));
+
+        poller.tick();
+
+        verify(steam).resolve(eq(user), eq(cs2), any());
     }
 
     @Test

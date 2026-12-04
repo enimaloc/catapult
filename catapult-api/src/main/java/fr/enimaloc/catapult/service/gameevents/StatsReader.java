@@ -17,7 +17,10 @@ public interface StatsReader {
      */
     boolean covers(DetectedGame game, String igdbId);
 
-    /** What to read for {@code game} on this provider (its id there), once per game session; empty when nothing. */
+    /**
+     * What to read for {@code game} on this provider (its id there), once per game session; empty when nothing. Also
+     * asked for a game it does not cover, when an admin chose this provider for it.
+     */
     Optional<Resolved> resolve(UserAccount user, DetectedGame game, String igdbId);
 
     /** One reading; {@code ruleStats} are the extra stats the member's rules follow (Steam's per-game stats). */

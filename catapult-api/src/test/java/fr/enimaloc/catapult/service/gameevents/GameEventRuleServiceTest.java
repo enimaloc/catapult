@@ -62,7 +62,8 @@ class GameEventRuleServiceTest {
             rule.setId(UUID.randomUUID());
             return rule;
         });
-        when(sources.covering(any())).thenReturn(java.util.Set.of(ProviderKey.STEAM, ProviderKey.FACEIT));
+        when(sources.coverage(any())).thenReturn(new GameEventSources.Coverage(null,
+                java.util.Set.of(ProviderKey.STEAM, ProviderKey.FACEIT)));
         when(steam.schemaStats(eq("730"), any())).thenReturn(List.of(
                 new SteamAchievementSchema.StatDefinition("total_kills", "Kills")));
     }
@@ -162,7 +163,7 @@ class GameEventRuleServiceTest {
         GameEventRulesStateDto state = service.state(user, binding.getId());
 
         assertThat(state.options()).extracting(GameEventStatOptionDto::provider).containsOnly("steam", "faceit");
-        verify(sources).covering(new DetectedGame("730", GameBinding.SourceType.STEAM, null));
+        verify(sources).coverage(new DetectedGame("730", GameBinding.SourceType.STEAM, null));
         assertThatThrownBy(() -> service.add(user, binding.getId(), new GameEventRuleRequest("xbox", "gamerscore",
                 null, null))).isInstanceOfSatisfying(ApiProblem.class,
                 e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID));
@@ -172,7 +173,7 @@ class GameEventRuleServiceTest {
     void aCardOffSteamListsNoSteamStats() {
         GameBinding onXbox = binding(GameBinding.SourceType.XBOX, "1234");
         when(bindings.findByIdAndUser(onXbox.getId(), user)).thenReturn(Optional.of(onXbox));
-        when(sources.covering(any())).thenReturn(java.util.Set.of(ProviderKey.XBOX));
+        when(sources.coverage(any())).thenReturn(new GameEventSources.Coverage(null, java.util.Set.of(ProviderKey.XBOX)));
 
         GameEventRulesStateDto state = service.state(user, onXbox.getId());
 

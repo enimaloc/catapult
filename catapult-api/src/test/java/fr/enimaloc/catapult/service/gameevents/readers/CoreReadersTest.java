@@ -69,18 +69,33 @@ class CoreReadersTest {
     // --- Steam ---
 
     @Test
-    void steamResolvesTheDetectedApp() {
-        SteamReader reader = new SteamReader(steam, share);
+    void steamResolvesTheDetectedAppElseIgdbsMapping() {
+        SteamReader reader = new SteamReader(steam, igdb, share);
+        when(igdb.findExternalUid("1905", GameBinding.SourceType.STEAM)).thenReturn(Optional.of("730"));
 
         assertThat(reader.resolve(user, new DetectedGame("440", GameBinding.SourceType.STEAM, "TF2"), null))
                 .contains(new Resolved(ProviderKey.STEAM, "440"));
+        // An admin chose Steam for a game detected elsewhere: its Steam app is IGDB's
+        assertThat(reader.resolve(user, new DetectedGame("x", GameBinding.SourceType.XBOX, "CS"), "1905"))
+                .contains(new Resolved(ProviderKey.STEAM, "730"));
         user.setSteamId(null);
         assertThat(reader.resolve(user, new DetectedGame("440", GameBinding.SourceType.STEAM, "TF2"), null)).isEmpty();
     }
 
     @Test
+    void raChosenForAGameDetectedElsewhere_takesTheGamePlayedNow() {
+        RetroAchievementsReader reader = new RetroAchievementsReader(ra, share);
+        DetectedGame retroArch = new DetectedGame("1118310", GameBinding.SourceType.STEAM, "RetroArch");
+        when(ra.resolveGame(eq(user), any(), eq("RetroArch"), any())).thenAnswer(inv ->
+                inv.<DetectedGame>getArgument(1).getSourceType() == GameBinding.SourceType.MANUAL
+                        ? Optional.of(1446) : Optional.empty());
+
+        assertThat(reader.resolve(user, retroArch, null)).contains(new Resolved(ProviderKey.RETROACHIEVEMENTS, "1446"));
+    }
+
+    @Test
     void eachPlatformCoversOnlyTheGamesDetectedOnIt() {
-        SteamReader steamReader = new SteamReader(steam, share);
+        SteamReader steamReader = new SteamReader(steam, igdb, share);
         XboxReader xboxReader = new XboxReader(xbox, igdb);
         RetroAchievementsReader raReader = new RetroAchievementsReader(ra, share);
         DetectedGame onSteam = new DetectedGame("730", GameBinding.SourceType.STEAM, "Counter-Strike 2");
@@ -100,7 +115,7 @@ class CoreReadersTest {
 
     @Test
     void steamUnlockedOnlyAndRuleStats() {
-        SteamReader reader = new SteamReader(steam, share);
+        SteamReader reader = new SteamReader(steam, igdb, share);
         when(steam.fresh(eq(user), eq("730"), any(), eq(Set.of("total_kills")), any())).thenReturn(Optional.of(
                 new SteamFresh(List.of(achievement("A", true, null)), Map.of("total_kills", new BigDecimal("42")),
                         Map.of("total_kills", "Kills"))));
@@ -115,7 +130,7 @@ class CoreReadersTest {
 
     @Test
     void steamPoolShareRefusedSkips() {
-        SteamReader reader = new SteamReader(steam, share);
+        SteamReader reader = new SteamReader(steam, igdb, share);
         when(share.tryAcquire(PollerShare.Pool.STEAM_POOL)).thenReturn(false);
         when(steam.fresh(any(), anyString(), any(), any(), any())).thenAnswer(inv -> {
             FetchBudget pooled = inv.getArgument(4);
@@ -131,7 +146,7 @@ class CoreReadersTest {
 
     @Test
     void steamOutageOrPrivateSkips() {
-        SteamReader reader = new SteamReader(steam, share);
+        SteamReader reader = new SteamReader(steam, igdb, share);
         when(steam.fresh(any(), anyString(), any(), any(), any())).thenThrow(new SteamStatsUnavailableException("x"));
         assertThat(reader.read(user, new Resolved(ProviderKey.STEAM, "730"), Set.of()))
                 .isInstanceOf(ReadResult.Skipped.class);
