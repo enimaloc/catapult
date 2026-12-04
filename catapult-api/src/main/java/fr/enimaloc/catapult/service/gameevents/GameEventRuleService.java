@@ -199,8 +199,7 @@ public class GameEventRuleService {
                 steam.schemaStats(binding.getSourceId(), Locale.FRANCE).forEach(stat -> options.add(
                         new GameEventStatOptionDto(ProviderKey.STEAM.wire(), stat.name(), stat.displayName(), true)));
             } catch (RuntimeException e) {
-                log.debug("Game events: Steam stats of {} not listed ({})", binding.getSourceId(),
-                        e.getClass().getSimpleName());
+                log.warn("Game events: Steam stats of {} not listed: {}", binding.getSourceId(), e.toString());
             }
         }
         for (ProviderKey provider : covering) {

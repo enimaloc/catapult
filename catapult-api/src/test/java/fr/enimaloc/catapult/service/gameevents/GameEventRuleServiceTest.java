@@ -15,8 +15,13 @@ import fr.enimaloc.catapult.repository.binding.GameBindingRepository;
 import fr.enimaloc.catapult.repository.gameevents.GameEventRuleRepository;
 import fr.enimaloc.catapult.service.enrichment.steamstats.SteamAchievementSchema;
 import fr.enimaloc.catapult.service.enrichment.steamstats.SteamStatsService;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -181,6 +186,26 @@ class GameEventRuleServiceTest {
             assertThat(option.statKey()).isEqualTo("achievements");
             assertThat(option.numeric()).isTrue();
         });
+    }
+
+    @Test
+    void aFailedReadOfTheSteamStatsIsLoggedAsAWarning() {
+        when(steam.schemaStats(eq("730"), any())).thenThrow(new IllegalStateException("Steam down"));
+        Logger logger = (Logger) LoggerFactory.getLogger(GameEventRuleService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            GameEventRulesStateDto state = service.state(user, binding.getId());
+
+            assertThat(state.options()).extracting(GameEventStatOptionDto::statKey).doesNotContain("total_kills");
+            assertThat(appender.list).anySatisfy(event -> {
+                assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                assertThat(event.getFormattedMessage()).contains("730").contains("Steam down");
+            });
+        } finally {
+            logger.detachAppender(appender);
+        }
     }
 
     /** The state reads a Steam schema through the enrichment cache, which a read-only transaction never stores. */
