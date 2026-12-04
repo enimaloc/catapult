@@ -246,7 +246,66 @@ class SimulatedEnrichmentClientsWiringTest {
         assertThat(steam.playerAchievements("1", "440", "en", null).unlocked()).hasSize(12);
         assertThat(steam.schema("440", "en").orElseThrow().achievements()).hasSize(50);
         assertThat(steam.globalPercentages("440").get("ACH_1")).isEqualByComparingTo("0.4");
-        assertThat(steam.schema("1", "en")).isEmpty();
+    }
+
+    /** A clock the test moves forward. */
+    private static final class MovingClock extends java.time.Clock {
+        private java.time.Instant now;
+
+        MovingClock(java.time.Instant now) {
+            this.now = now;
+        }
+
+        void advance(java.time.Duration by) {
+            now = now.plus(by);
+        }
+
+        @Override public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+        @Override public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+        @Override public java.time.Instant instant() { return now; }
+    }
+
+    @Test
+    void simulatedSteamStats_followAnyOtherGame_andProgressWhileItIsPlayed() {
+        var clock = new MovingClock(java.time.Instant.parse("2026-12-04T12:00:00Z"));
+        var steam = new SimulatedSteamStatsClient(clock);
+
+        var schema = steam.schema("427520", "french").orElseThrow();
+        assertThat(schema.achievements()).hasSize(20);
+        assertThat(schema.stats()).extracting(s -> s.name()).containsExactly("kills", "deaths", "distance", "level");
+        assertThat(steam.playerAchievements("1", "427520", "french", null).unlocked()).hasSize(3);
+        assertThat(steam.userStats("1", "427520", null).orElseThrow())
+                .containsEntry("kills", java.math.BigDecimal.valueOf(100))
+                .containsEntry("level", java.math.BigDecimal.ONE);
+
+        clock.advance(java.time.Duration.ofMinutes(10));
+
+        assertThat(steam.playerAchievements("1", "427520", "french", null).unlocked()).hasSize(8);
+        assertThat(steam.userStats("1", "427520", null).orElseThrow())
+                .containsEntry("kills", java.math.BigDecimal.valueOf(130))
+                .containsEntry("level", java.math.BigDecimal.valueOf(3));
+        clock.advance(java.time.Duration.ofDays(1));
+        assertThat(steam.playerAchievements("1", "427520", "french", null).unlocked()).hasSize(20);
+        assertThat(steam.playerAchievements("private", "427520", "french", null).status())
+                .isEqualTo(fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Status.PRIVATE);
+        assertThat(steam.globalPercentages("427520")).hasSize(20);
+    }
+
+    @Test
+    void simulatedXboxStats_followAnyOtherTitle_andProgressWhileItIsPlayed() {
+        var clock = new MovingClock(java.time.Instant.parse("2026-12-04T12:00:00Z"));
+        var xbox = new SimulatedXboxStatsClient(clock);
+        var session = new XstsSession("t", "h", "x");
+        var id = java.util.UUID.randomUUID();
+
+        assertThat(xbox.achievements(id, session, "1234", java.util.Locale.FRANCE)).hasSize(10)
+                .filteredOn(a -> a.unlocked()).hasSize(2);
+        clock.advance(java.time.Duration.ofMinutes(6));
+        var later = xbox.achievements(id, session, "1234", java.util.Locale.FRANCE);
+        assertThat(later).filteredOn(a -> a.unlocked()).hasSize(5);
+        assertThat(later.stream().filter(a -> a.unlocked()).mapToInt(a -> a.points()).sum()).isEqualTo(500);
+        clock.advance(java.time.Duration.ofDays(1));
+        assertThat(xbox.achievements(id, session, "1234", java.util.Locale.FRANCE)).allMatch(a -> a.unlocked());
     }
 
     @Test
