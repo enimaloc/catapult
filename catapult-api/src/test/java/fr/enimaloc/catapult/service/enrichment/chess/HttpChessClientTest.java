@@ -1,5 +1,10 @@
 package fr.enimaloc.catapult.service.enrichment.chess;
 
+import org.slf4j.LoggerFactory;
+import ch.qos.logback.core.read.ListAppender;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.Level;
 import fr.enimaloc.catapult.service.enrichment.EnrichmentUserAgent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -445,10 +450,36 @@ class HttpChessClientTest {
         small.expect(requestTo(CHESSCOM + "hikaru/games/2026/03")).andExpect(header(HttpHeaders.IF_NONE_MATCH,
                 "\"big\"")).andRespond(withStatus(HttpStatus.NOT_MODIFIED));
 
-        assertThat(capped.chesscomArchive("hikaru", YearMonth.of(2026, 3))).isEmpty();
-        // still known as too big: not downloaded again
-        assertThat(capped.chesscomArchive("hikaru", YearMonth.of(2026, 3))).isEmpty();
+        Logger logger = (Logger) LoggerFactory.getLogger(HttpChessClient.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            assertThat(capped.chesscomArchive("hikaru", YearMonth.of(2026, 3))).isEmpty();
+            // still known as too big: not downloaded again
+            assertThat(capped.chesscomArchive("hikaru", YearMonth.of(2026, 3))).isEmpty();
+        } finally {
+            logger.detachAppender(logs);
+        }
         small.verify();
+        assertThat(logs.list).filteredOn(e -> e.getLevel() == Level.WARN).hasSize(1);
+    }
+
+    @Test
+    void aChesscomArchiveOverTheCapWithoutValidatorsIsNotAskedAgainThatMonth() throws IOException {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer small = MockRestServiceServer.bindTo(builder).build();
+        HttpChessClient capped = new HttpChessClient(builder.build(), limiter, 64);
+        small.expect(requestTo(CHESSCOM + "hikaru/games/2026/03")).andRespond(withSuccess(
+                fixture("chesscom-archive.json"), MediaType.APPLICATION_JSON));
+        small.expect(requestTo(CHESSCOM + "hikaru/games/2026/04")).andRespond(withSuccess(
+                "{\"games\":[]}", MediaType.APPLICATION_JSON));
+
+        assertThat(capped.chesscomArchive("hikaru", YearMonth.of(2026, 3))).isEmpty();
+        assertThat(capped.chesscomArchive("hikaru", YearMonth.of(2026, 3))).isEmpty();
+        assertThat(capped.chesscomArchive("hikaru", YearMonth.of(2026, 4))).isEmpty();
+        small.verify();
+        assertThat(limiter.callsNow).hasSize(2);
     }
 
     @Test

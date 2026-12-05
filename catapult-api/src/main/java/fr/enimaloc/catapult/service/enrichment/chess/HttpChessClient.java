@@ -276,6 +276,10 @@ public class HttpChessClient implements ChessClient {
         synchronized (archives) {
             known = archives.get(key);
         }
+        if (known != null && known.tooBig() && known.etag() == null && known.lastModified() == null) {
+            // too big and nothing to ask conditionally with: a month's archive only grows, not asked again
+            return List.of();
+        }
         Map<String, String> conditions = new LinkedHashMap<>();
         if (known != null && known.etag() != null) {
             conditions.put(HttpHeaders.IF_NONE_MATCH, known.etag());
