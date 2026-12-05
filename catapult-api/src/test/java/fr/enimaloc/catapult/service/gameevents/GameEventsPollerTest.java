@@ -540,6 +540,27 @@ class GameEventsPollerTest {
     }
 
     @Test
+    void aRatingDeltaRebuildsTheRiotSummary() {
+        when(steam.provider()).thenReturn(ProviderKey.RIOT);
+        when(steam.resolve(eq(user), any(), any())).thenReturn(Optional.of(new Resolved(ProviderKey.RIOT, "115")));
+        when(steam.producesMatches()).thenReturn(true);
+        Map<String, Object> detail = Map.of("queue", "solo", "champion", "Ahri", "kills", 8, "deaths", 2,
+                "assists", 11, "kda", "8/2/11", "cs", 202);
+        Match fresh = new Match("EUW1_2", null, Instant.parse("2026-12-03T20:01:00Z"), "win", 1834,
+                "Victoire — Ahri 8/2/11", detail);
+        when(steam.ratingDelta(eq(user), any(), eq(fresh))).thenReturn(Optional.of(Map.of("lpDelta", 21)));
+        readings.add(matchReading());
+        readings.add(matchReading(fresh));
+
+        poller.tick();
+        tick(Duration.ofSeconds(120));
+
+        verify(publisher).matchEnded(eq(user), eq("32399"), eq("Counter-Strike"), eq("riot"),
+                org.mockito.ArgumentMatchers.argThat(info -> info.summary()
+                        .equals("Victoire — Ahri 8/2/11 (+21 LP)")), any());
+    }
+
+    @Test
     void aMatchBeforeTheSessionStartIsNotPublished() {
         when(steam.producesMatches()).thenReturn(true);
         readings.add(matchReading());

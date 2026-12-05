@@ -73,6 +73,34 @@ class SimulatedPublisherStatsTest {
     }
 
     @Test
+    void riotMatchesComeEveryTenMinutesWithStableIdsAndMatchTheLp() {
+        SimulatedRiotClient riot = new SimulatedRiotClient(clock);
+        RiotPlatform.Cluster europe = RiotPlatform.Cluster.EUROPE;
+        assertThat(riot.lolMatchIds(europe, "p", 5, "k")).isEmpty();
+
+        clock.advance(Duration.ofMinutes(30));
+
+        var ids = riot.lolMatchIds(europe, "p", 5, "k");
+        assertThat(ids).hasSize(3);
+        assertThat(riot.lolMatchIds(europe, "p", 5, "k")).isEqualTo(ids);
+        var latest = riot.lolMatch(europe, ids.getFirst(), "p", "k").orElseThrow();
+        assertThat(latest.win()).isFalse();
+        assertThat(latest.gameEnd()).isEqualTo(Instant.parse("2026-12-04T12:30:00Z"));
+        assertThat(latest.queueId()).isEqualTo(420);
+        assertThat(riot.lolMatch(europe, ids.get(1), "p", "k").orElseThrow().win()).isTrue();
+        assertThat(riot.lolMatch(europe, "SIML_99", "p", "k")).isEmpty();
+        // two won (+22 each), one lost (-18): Gold II 57 LP + 26
+        assertThat(riot.lolLeague(RiotPlatform.EUW1, "p", "k").getFirst().leaguePoints()).isEqualTo(83);
+
+        clock.advance(Duration.ofMinutes(60));
+        assertThat(riot.lolMatchIds(europe, "p", 5, "k")).hasSize(5).doesNotContain(ids.get(2));
+        var tftIds = riot.tftMatchIds(europe, "p", 5, "k");
+        assertThat(tftIds).hasSize(5);
+        assertThat(riot.tftMatch(europe, tftIds.getFirst(), "p", "k").orElseThrow().placement()).isGreaterThan(4);
+        assertThat(riot.tftMatch(europe, tftIds.get(1), "p", "k").orElseThrow().placement()).isLessThanOrEqualTo(4);
+    }
+
+    @Test
     void osuSupercellChessHypixelBungieAndBlizzardMove() {
         SimulatedOsuClient osu = new SimulatedOsuClient(clock);
         SimulatedSupercellClient supercell = new SimulatedSupercellClient(clock);

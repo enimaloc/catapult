@@ -55,7 +55,8 @@ class PublisherReadersTest {
 
     @BeforeEach
     void setUp() {
-        readers = new PublisherReaders(blizzard, bungie, riot, faceit, chess, osu, hypixel, supercell);
+        readers = new PublisherReaders(blizzard, bungie, riot, faceit, chess, osu, hypixel, supercell,
+                mock(fr.enimaloc.catapult.service.gameevents.PollerShare.class));
         user = new UserAccount();
         user.setId(UUID.randomUUID());
     }

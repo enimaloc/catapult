@@ -8,6 +8,7 @@ import fr.enimaloc.catapult.service.enrichment.EnrichmentCache;
 import fr.enimaloc.catapult.service.enrichment.EnrichmentProperties;
 import fr.enimaloc.catapult.service.enrichment.EnrichmentSource;
 import fr.enimaloc.catapult.service.enrichment.FetchBudget;
+import fr.enimaloc.catapult.service.enrichment.UpstreamBudgetExceededException;
 import fr.enimaloc.catapult.service.enrichment.publisher.PublisherGames;
 import fr.enimaloc.catapult.service.enrichment.publisher.PublisherGames.RiotGame;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.Champion;
@@ -15,7 +16,9 @@ import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.Champions;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.LeagueEntry;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.Leagues;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.LiveGame;
+import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.LolMatch;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.LolSummoner;
+import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.RiotMatch;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotStats.CurrentGame;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotStats.LolStats;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotStats.Queue;
@@ -27,8 +30,12 @@ import fr.enimaloc.catapult.service.riot.RiotAccountService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
@@ -52,6 +59,10 @@ public class RiotStatsService {
     static final String SOLO = "RANKED_SOLO_5x5";
     static final String FLEX = "RANKED_FLEX_SR";
     static final String TFT = "RANKED_TFT";
+    /** How many of the member's latest matches a reading lists. */
+    static final int MATCH_COUNT = 5;
+    /** How many match details are remembered, so that a match is only fetched once. */
+    static final int KNOWN_MATCHES = 2_000;
 
     /** A summoner, or null for one Riot does not know (cached as a value, under the source's TTL). */
     public record SummonerCell(LolSummoner value) {
@@ -90,6 +101,14 @@ public class RiotStatsService {
     private final RiotAccountService accountService;
     private final RiotGameDataService gameData;
     private final EnrichmentProperties properties;
+    /** The matches already fetched, by member and id (a match never changes once finished). */
+    private final Map<String, RiotMatch> knownMatches = Collections.synchronizedMap(
+            new LinkedHashMap<>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, RiotMatch> eldest) {
+                    return size() > KNOWN_MATCHES;
+                }
+            });
 
     public RiotStatsService(EnrichmentCache cache, RiotClient client, RiotApiKeyRotator keys,
                             RiotAccountRepository accounts, RiotAccountService accountService,
@@ -165,6 +184,115 @@ public class RiotStatsService {
             } catch (Stale twice) {
                 return Optional.of(absent(game, again.get(), platform.get(), Status.UNAVAILABLE));
             }
+        }
+    }
+
+    /**
+     * The member's latest finished matches on the Riot game of {@code igdbId} (League of Legends or Teamfight
+     * Tactics), most recent first, read straight from Riot without the shared cache: the list of ids each time, the
+     * detail only of an id not fetched before. Each Riot call is asked of {@code budget} first. Empty when there is
+     * nothing to read (no Riot game, the source off, no key for the member's cluster, no Riot ID declared).
+     *
+     * @throws UpstreamBudgetExceededException when {@code budget} refuses a call
+     * @throws RiotUnavailableException and the other Riot failures, the reading is then to be skipped
+     */
+    public Optional<List<RiotMatch>> matches(UserAccount user, String igdbId, FetchBudget budget) {
+        Optional<RiotGame> game = gameOf(igdbId);
+        if (game.isEmpty() || game.get() == RiotGame.VALORANT) {
+            return Optional.empty();
+        }
+        Optional<Member> member = member(user, game.get());
+        if (member.isEmpty()) {
+            return Optional.empty();
+        }
+        RiotAccount account = member.get().account();
+        RiotPlatform.Cluster cluster = member.get().platform().cluster();
+        String puuid = account.getPuuid();
+        String keyId = account.getPuuidKeyId();
+        boolean lol = game.get() == RiotGame.LOL;
+        charge(budget);
+        List<String> ids = lol ? client.lolMatchIds(cluster, puuid, MATCH_COUNT, keyId)
+                : client.tftMatchIds(cluster, puuid, MATCH_COUNT, keyId);
+        List<RiotMatch> matches = new ArrayList<>();
+        for (String id : ids) {
+            String known = user.getId() + ":" + id;
+            RiotMatch match = knownMatches.get(known);
+            if (match == null) {
+                charge(budget);
+                Optional<? extends RiotMatch> fetched = lol ? client.lolMatch(cluster, id, puuid, keyId)
+                        : client.tftMatch(cluster, id, puuid, keyId);
+                if (fetched.isEmpty()) {
+                    continue;
+                }
+                match = fetched.get() instanceof LolMatch l ? localized(l) : fetched.get();
+                knownMatches.put(known, match);
+            }
+            matches.add(match);
+        }
+        return Optional.of(matches);
+    }
+
+    /**
+     * The member's ranked queues on {@code game} read straight from Riot, without the shared cache (neither read nor
+     * written); empty when there is nothing to read.
+     *
+     * @throws UpstreamBudgetExceededException when {@code budget} refuses the call
+     */
+    public Optional<List<LeagueEntry>> freshLeague(UserAccount user, RiotGame game, FetchBudget budget) {
+        if (game == RiotGame.VALORANT) {
+            return Optional.empty();
+        }
+        Optional<Member> member = member(user, game);
+        if (member.isEmpty()) {
+            return Optional.empty();
+        }
+        RiotAccount account = member.get().account();
+        charge(budget);
+        return Optional.of(game == RiotGame.LOL
+                ? client.lolLeague(member.get().platform(), account.getPuuid(), account.getPuuidKeyId())
+                : client.tftLeague(member.get().platform(), account.getPuuid(), account.getPuuidKeyId()));
+    }
+
+    /** A member the Riot source can read: their declared account and its platform. */
+    private record Member(RiotAccount account, RiotPlatform platform) {
+    }
+
+    private Optional<Member> member(UserAccount user, RiotGame game) {
+        if (!properties.riotEnabled() || (game == RiotGame.TFT && !tftOn())) {
+            return Optional.empty();
+        }
+        Optional<RiotAccount> row = accounts.findById(user.getId());
+        if (row.isEmpty() || row.get().getPuuid() == null) {
+            return Optional.empty();
+        }
+        Optional<RiotPlatform> platform = RiotPlatform.parse(row.get().getPlatform());
+        if (platform.isEmpty() || !keys.serves(platform.get().cluster())) {
+            return Optional.empty();
+        }
+        return Optional.of(new Member(row.get(), platform.get()));
+    }
+
+    private static void charge(FetchBudget budget) {
+        if (!budget.tryAcquire()) {
+            throw new UpstreamBudgetExceededException(budget.retryAfter());
+        }
+    }
+
+    /** The match with its champion named as Data Dragon names it in French; Riot's name when that fails. */
+    private LolMatch localized(LolMatch match) {
+        if (match.champion() == null) {
+            return match;
+        }
+        try {
+            return gameData.champions(Locale.FRANCE, FetchBudget.UNLIMITED)
+                    .flatMap(all -> all.byKey().values().stream().filter(c -> match.champion().equals(c.id()))
+                            .findFirst())
+                    .map(champion -> new LolMatch(match.id(), match.queueId(), match.gameStart(), match.gameEnd(),
+                            match.durationSeconds(), champion.name(), match.kills(), match.deaths(),
+                            match.assists(), match.cs(), match.win()))
+                    .orElse(match);
+        } catch (RuntimeException e) {
+            return match;
         }
     }
 

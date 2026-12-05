@@ -33,6 +33,11 @@ final class SimulatedMatches {
         return played() / 3;
     }
 
+    /** Whether the {@code n}th match (from 1) was lost: every third one, as {@link #lost()} counts them. */
+    boolean lostMatch(int n) {
+        return n % 3 == 0;
+    }
+
     /** {@code base}, plus {@code gain} for each match won, minus {@code loss} for each one lost. */
     int rating(int base, int gain, int loss) {
         return base + won() * gain - lost() * loss;

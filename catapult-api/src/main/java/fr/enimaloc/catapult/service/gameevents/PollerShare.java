@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.gameevents;
 
+import fr.enimaloc.catapult.getter.riot.RiotApiKeyRotator;
 import fr.enimaloc.catapult.getter.steam.SteamApiKeyRotator;
 import fr.enimaloc.catapult.getter.steam.SteamRateLimiter;
 import fr.enimaloc.catapult.service.enrichment.EnrichmentProperties;
@@ -24,21 +25,27 @@ import java.util.function.IntSupplier;
 @Component
 public class PollerShare {
 
-    /** The quotas the poller shares. A member's own Steam key is not one. */
-    public enum Pool { RETROACHIEVEMENTS, STEAM_POOL }
+    /**
+     * The quotas the poller shares. A member's own Steam key is not one. RIOT is the configured two-minute limit of a
+     * Riot key times the keys of the pool not refused now.
+     */
+    public enum Pool { RETROACHIEVEMENTS, STEAM_POOL, RIOT }
 
     private static final Duration MINUTE = Duration.ofMinutes(1);
+    private static final Duration TWO_MINUTES = Duration.ofMinutes(2);
 
     private final GameEventsProperties properties;
     private final IntSupplier raPerMinute;
     private final IntSupplier steamPoolPerWindow;
     private final Duration steamWindow;
+    private final IntSupplier riotPerTwoMinutes;
     private final Clock clock;
     private final Map<Pool, Deque<Instant>> calls = new EnumMap<>(Pool.class);
 
     @Autowired
     public PollerShare(GameEventsProperties properties, EnrichmentProperties enrichment,
-                       ObjectProvider<SteamRateLimiter> steamLimiter, ObjectProvider<SteamApiKeyRotator> steamKeys) {
+                       ObjectProvider<SteamRateLimiter> steamLimiter, ObjectProvider<SteamApiKeyRotator> steamKeys,
+                       ObjectProvider<RiotApiKeyRotator> riotKeys) {
         this(properties, () -> enrichment.getRetroachievements().getPerMinute(),
                 () -> {
                     SteamRateLimiter limiter = steamLimiter.getIfAvailable();
@@ -47,15 +54,20 @@ public class PollerShare {
                 },
                 steamLimiter.getIfAvailable() == null ? Duration.ofSeconds(5)
                         : Duration.ofMillis(steamLimiter.getIfAvailable().windowMs()),
+                () -> {
+                    RiotApiKeyRotator keys = riotKeys.getIfAvailable();
+                    return keys == null ? 0 : enrichment.getRiot().getPerTwoMinutes() * keys.availableKeyCount();
+                },
                 Clock.systemUTC());
     }
 
     PollerShare(GameEventsProperties properties, IntSupplier raPerMinute, IntSupplier steamPoolPerWindow,
-                Duration steamWindow, Clock clock) {
+                Duration steamWindow, IntSupplier riotPerTwoMinutes, Clock clock) {
         this.properties = properties;
         this.raPerMinute = raPerMinute;
         this.steamPoolPerWindow = steamPoolPerWindow;
         this.steamWindow = steamWindow;
+        this.riotPerTwoMinutes = riotPerTwoMinutes;
         this.clock = clock;
         for (Pool pool : Pool.values()) {
             calls.put(pool, new ArrayDeque<>());
@@ -67,8 +79,13 @@ public class PollerShare {
         int capacity = (int) Math.floor(properties.getPollerShare() * switch (pool) {
             case RETROACHIEVEMENTS -> raPerMinute.getAsInt();
             case STEAM_POOL -> steamPoolPerWindow.getAsInt();
+            case RIOT -> riotPerTwoMinutes.getAsInt();
         });
-        Duration window = pool == Pool.RETROACHIEVEMENTS ? MINUTE : steamWindow;
+        Duration window = switch (pool) {
+            case RETROACHIEVEMENTS -> MINUTE;
+            case STEAM_POOL -> steamWindow;
+            case RIOT -> TWO_MINUTES;
+        };
         Instant now = clock.instant();
         Deque<Instant> recent = calls.get(pool);
         while (!recent.isEmpty() && !recent.peekFirst().isAfter(now.minus(window))) {

@@ -261,7 +261,9 @@ public class GameEventsPoller {
                                                         GameEvent.MatchEnded ended) {
         try {
             return reader.ratingDelta(user, target, ended.match())
-                    .map(delta -> new GameEvent.MatchEnded(ended.provider(), ended.match().withDetail(delta),
+                    // The summary may tell the change (+21 LP): built again from the merged detail
+                    .map(delta -> new GameEvent.MatchEnded(ended.provider(),
+                            MatchSummaries.withSummary(ended.provider(), ended.match().withDetail(delta)),
                             ended.origins()))
                     .orElse(ended);
         } catch (RuntimeException e) {
