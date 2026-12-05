@@ -7,6 +7,7 @@ import fr.enimaloc.catapult.domain.gameevents.EventDestination;
 import fr.enimaloc.catapult.domain.gameevents.EventLineKind;
 import fr.enimaloc.catapult.domain.gameevents.EventScope;
 import fr.enimaloc.catapult.domain.gameevents.GameEventLine;
+import fr.enimaloc.catapult.domain.gameevents.GameEventRule;
 import fr.enimaloc.catapult.domain.webhook.Webhook;
 import fr.enimaloc.catapult.domain.webhook.WebhookFormat;
 import fr.enimaloc.catapult.event.outbound.Targets;
@@ -243,5 +244,48 @@ class GameEventRouteServiceTest {
 
         assertThatThrownBy(() -> service.set(other, EventScope.BINDING, lol.getId(), EventLineKind.MATCH_ENDED,
                 null, EventDestination.TWITCHAT, null, true)).isInstanceOf(ApiProblem.class);
+    }
+
+    private GameEventRule rule(GameBinding binding, String statKey) {
+        GameEventRule rule = new GameEventRule();
+        rule.setBinding(binding);
+        rule.setProvider("riot");
+        rule.setStatKey(statKey);
+        rule.setCreatedAt(NOW);
+        GameEventRule saved = em.persist(rule);
+        service.createRuleLine(saved);
+        return saved;
+    }
+
+    private Targets resolveRule(GameEventRule rule) {
+        em.flush();
+        em.clear();
+        return service.resolveRule(rule.getId());
+    }
+
+    @Test
+    void aNewRuleSendsNowhere() {
+        GameEventRule rank = rule(lol, "rank");
+
+        assertThat(resolveRule(rank)).isEqualTo(Targets.NONE);
+    }
+
+    @Test
+    void tickingTwitchatOnARuleSendsItThere() {
+        GameEventRule rank = rule(lol, "rank");
+
+        service.set(user, EventScope.BINDING, lol.getId(), EventLineKind.RULE, rank.getId(),
+                EventDestination.TWITCHAT, null, true);
+
+        assertThat(resolveRule(rank)).isEqualTo(new Targets(Set.of(), true));
+    }
+
+    @Test
+    void aRuleNeverFallsBackToAllGames() {
+        tick(EventScope.ALL_GAMES, null, EventLineKind.NOTABLE_STATS, EventDestination.WEBHOOK, discord);
+        tick(EventScope.ALL_GAMES, null, EventLineKind.ACHIEVEMENTS, EventDestination.TWITCHAT, null);
+        GameEventRule rank = rule(lol, "rank");
+
+        assertThat(resolveRule(rank)).isEqualTo(Targets.NONE);
     }
 }
