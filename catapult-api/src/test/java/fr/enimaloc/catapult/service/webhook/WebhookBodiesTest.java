@@ -230,4 +230,34 @@ class WebhookBodiesTest {
                  "matchId":"EUW1_1","result":"win","endedAt":"2026-11-30T20:10:00Z","durationSeconds":1800,
                  "summary":"Victoire en 30 min","detail":{"champion":"Ahri","kda":"8/2/11","lpDelta":21}}"""));
     }
+
+    @Test
+    void discordMatchEndedSkipsBlankDetailValuesAndTruncatesTheOthers() {
+        java.util.Map<String, Object> detail = new java.util.LinkedHashMap<>();
+        detail.put("champion", "Ahri");
+        detail.put("kda", "  ");
+        detail.put("map", "");
+        detail.put("rank", null);
+        detail.put("x".repeat(300), "y".repeat(2000));
+        OutboundEvent event = new OutboundEvent(user, OutboundEventType.MATCH_ENDED, AT,
+                new OutboundData.MatchEnded(CS, "riot", "m1", "win", AT, null, "Victoire", detail));
+
+        JsonNode fields = render(webhook(WebhookFormat.DISCORD, null), event, false).get("embeds").get(0).get("fields");
+
+        assertThat(fields).hasSize(2);
+        assertThat(fields.get(0).get("name").asString()).isEqualTo("champion");
+        assertThat(fields.get(1).get("name").asString()).hasSize(256);
+        assertThat(fields.get(1).get("value").asString()).hasSize(1024);
+    }
+
+    @Test
+    void discordMatchEndedWithoutSummaryHasNoLeadingNewline() {
+        OutboundEvent event = new OutboundEvent(user, OutboundEventType.MATCH_ENDED, AT,
+                new OutboundData.MatchEnded(CS, "riot", "m1", "win", AT, null, null, java.util.Map.of()));
+
+        JsonNode embed = render(webhook(WebhookFormat.DISCORD, null), event, false).get("embeds").get(0);
+
+        assertThat(embed.get("description").asString()).isEqualTo("Sur Counter-Strike");
+        assertThat(embed.has("fields")).isFalse();
+    }
 }

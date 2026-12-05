@@ -62,9 +62,12 @@ public class MockAdminController {
             "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)\n- Games+Demos (MOLTYN) (1h45)",
             "sessionDuration", "5h15");
     /** What an achievement or stat event shows besides the game. */
-    private static final Map<String, String> SAMPLE_GAME_EVENT = Map.of("provider", "steam",
-            "achievementName", "Lancement", "achievementDescription", "Lancer une fusée", "rarity", "4,2 %",
-            "points", "10", "statName", "Elo", "oldValue", "1990", "newValue", "2010", "threshold", "2000");
+    private static final Map<String, String> SAMPLE_GAME_EVENT = Map.ofEntries(Map.entry("provider", "steam"),
+            Map.entry("achievementName", "Lancement"), Map.entry("achievementDescription", "Lancer une fusée"),
+            Map.entry("rarity", "4,2 %"), Map.entry("points", "10"), Map.entry("statName", "Elo"),
+            Map.entry("oldValue", "1990"), Map.entry("newValue", "2010"), Map.entry("threshold", "2000"),
+            Map.entry("result", "win"), Map.entry("summary", "Victoire en 30 min"), Map.entry("champion", "Ahri"),
+            Map.entry("kda", "8/2/11"), Map.entry("lpDelta", "21"));
     private static final java.util.Set<String> GAME_EVENTS = java.util.Set.of("ACHIEVEMENT_UNLOCKED", "STAT_CHANGED",
             "STAT_THRESHOLD_CROSSED", "MATCH_ENDED");
 

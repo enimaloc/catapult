@@ -412,6 +412,19 @@ class MockAdminControllerTest {
     }
 
     @Test
+    void sendTwitchatEvent_matchEnded_getsSampleMatchVariables() throws Exception {
+        when(mockApiService.dispatchTwitchatEvent(anyString(), anyMap())).thenReturn(1);
+
+        mvc.perform(post("/mock/admin/twitchat").with(csrf()).param("event", "MATCH_ENDED")
+                .param("gameName", "League of Legends"));
+
+        verify(mockApiService).dispatchTwitchatEvent(eq("MATCH_ENDED"), argThat(variables ->
+                "win".equals(variables.get("result")) && variables.get("summary") != null
+                        && "Ahri".equals(variables.get("champion")) && "8/2/11".equals(variables.get("kda"))
+                        && "21".equals(variables.get("lpDelta"))));
+    }
+
+    @Test
     void sendNotification_toTheCurrentAccount_orToEveryone() throws Exception {
         UUID me = UUID.randomUUID();
         when(mockApiService.currentUserId()).thenReturn(me);

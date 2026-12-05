@@ -28,6 +28,8 @@ public class WebhookBodies {
     static final int DISCORD_CONTENT_MAX = 2000;
     /** Discord refuses an embed with more fields than this. */
     private static final int DISCORD_FIELDS_MAX = 25;
+    private static final int DISCORD_FIELD_NAME_MAX = 256;
+    private static final int DISCORD_FIELD_VALUE_MAX = 1024;
     private static final String TEST_MARK = "[test] ";
 
     private final JsonMapper json = JsonMapper.builder().build();
@@ -154,13 +156,17 @@ public class WebhookBodies {
         if (event.data() instanceof OutboundData.MatchEnded ended && ended.detail() != null) {
             ArrayNode fields = embed.putArray("fields");
             ended.detail().forEach((key, value) -> {
-                if (value != null && fields.size() < DISCORD_FIELDS_MAX) {
+                // Discord rejects the whole embed on an empty value or an oversized name or value
+                if (value != null && !value.toString().isBlank() && fields.size() < DISCORD_FIELDS_MAX) {
                     ObjectNode field = fields.addObject();
-                    field.put("name", key);
-                    field.put("value", value.toString());
+                    field.put("name", truncate(key, DISCORD_FIELD_NAME_MAX));
+                    field.put("value", truncate(value.toString(), DISCORD_FIELD_VALUE_MAX));
                     field.put("inline", true);
                 }
             });
+            if (fields.isEmpty()) {
+                embed.remove("fields");
+            }
         }
         String cover = switch (event.data()) {
             case OutboundData.CategoryChange change -> change.game().coverUrl();
@@ -174,6 +180,10 @@ public class WebhookBodies {
         embed.put("timestamp", event.occurredAt().toString());
         body.putObject("allowed_mentions").putArray("parse");
         return body;
+    }
+
+    private static String truncate(String text, int max) {
+        return text.length() > max ? text.substring(0, max) : text;
     }
 
     private static String title(OutboundEvent event) {
@@ -215,7 +225,8 @@ public class WebhookBodies {
             case OutboundData.ThresholdCrossed crossed -> (crossed.direction().equals("up") ? "Au-dessus de " : "Sous ")
                     + crossed.threshold().toPlainString() + " : " + crossed.stat().newValue()
                     + "\nSur " + name(crossed.game());
-            case OutboundData.MatchEnded ended -> nullToEmpty(ended.summary()) + "\nSur " + name(ended.game());
+            case OutboundData.MatchEnded ended -> (ended.summary() == null || ended.summary().isBlank() ? "" : ended.summary() + "\n")
+                    + "Sur " + name(ended.game());
             default -> null;
         };
     }
