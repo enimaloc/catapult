@@ -170,7 +170,9 @@ public class TwitchatEventDispatcher {
     @EventListener
     public void onOutboundEvent(OutboundEvent event) {
         UserAccount user = event.user();
-        if (event.targets() != null && !event.targets().twitchat()) {
+        // a game event goes only where its card line routes it; a channel event has no targets
+        boolean routed = event.targets() == null ? !event.type().gameEvent() : event.targets().twitchat();
+        if (!routed) {
             return;
         }
         switch (event.type()) {
