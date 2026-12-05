@@ -37,7 +37,7 @@ class MockWebhooks {
             "stream.started", "bot.enabled", "bot.disabled", "game.none_detected", "raid.received_from_member");
     /** What the Test button can send: every event, game events included. */
     private static final List<String> TESTABLE_EVENT_TYPES = Stream.concat(EVENT_TYPES.stream(),
-            Stream.of("achievement.unlocked", "stats.changed", "stats.threshold_crossed")).toList();
+            Stream.of("achievement.unlocked", "stats.changed", "stats.threshold_crossed", "match.ended")).toList();
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final Map<UUID, WebhookDto> webhooks = new LinkedHashMap<>();

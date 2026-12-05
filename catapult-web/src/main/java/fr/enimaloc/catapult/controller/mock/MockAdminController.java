@@ -66,7 +66,7 @@ public class MockAdminController {
             "achievementName", "Lancement", "achievementDescription", "Lancer une fusée", "rarity", "4,2 %",
             "points", "10", "statName", "Elo", "oldValue", "1990", "newValue", "2010", "threshold", "2000");
     private static final java.util.Set<String> GAME_EVENTS = java.util.Set.of("ACHIEVEMENT_UNLOCKED", "STAT_CHANGED",
-            "STAT_THRESHOLD_CROSSED");
+            "STAT_THRESHOLD_CROSSED", "MATCH_ENDED");
 
     private final MockApiService mockApiService;
     private final ApplicationEventPublisher eventPublisher;

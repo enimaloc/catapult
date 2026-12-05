@@ -81,6 +81,13 @@ public class OutboundEventPublisher {
                 game(twitchGameId, gameName), provider, stat, threshold, up ? "up" : "down"), targets);
     }
 
+    public void matchEnded(UserAccount user, String twitchGameId, String gameName, String provider,
+                           OutboundData.MatchInfo match, Targets targets) {
+        publish(user, OutboundEventType.MATCH_ENDED, new OutboundData.MatchEnded(game(twitchGameId, gameName), provider,
+                match.matchId(), match.result(), match.endedAt(), match.durationSeconds(), match.summary(),
+                match.detail()), targets);
+    }
+
     @EventListener
     public void onNoGameDetected(NoGameDetectedEvent event) {
         publish(event.getUser(), OutboundEventType.NO_GAME_DETECTED, new OutboundData.None());

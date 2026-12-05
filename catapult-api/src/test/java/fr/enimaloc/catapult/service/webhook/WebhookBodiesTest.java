@@ -194,4 +194,40 @@ class WebhookBodiesTest {
         assertThat(embed.get("description").asString()).contains("2000").contains("2010");
         assertThat(embed.get("color").asInt()).isEqualTo(0x2ECC71);
     }
+
+    private OutboundEvent matchEnded(String result) {
+        return new OutboundEvent(user, OutboundEventType.MATCH_ENDED, AT,
+                new OutboundData.MatchEnded(CS, "riot", "EUW1_1", result, Instant.parse("2026-11-30T20:10:00Z"), 1800,
+                        "Victoire en 30 min", java.util.Map.of("champion", "Ahri", "kda", "8/2/11", "lpDelta", 21)));
+    }
+
+    @Test
+    void discordMatchEndedIsGreenOnAWinWithTheSummaryAsDescription() {
+        OutboundEvent event = matchEnded("win");
+
+        JsonNode embed = render(webhook(WebhookFormat.DISCORD, null), event, false).get("embeds").get(0);
+
+        assertThat(embed.get("title").asString()).isEqualTo("Fin de partie");
+        assertThat(embed.get("description").asString()).contains("Victoire en 30 min").contains("Counter-Strike");
+        assertThat(embed.get("color").asInt()).isEqualTo(0x2ECC71);
+        assertThat(embed.get("fields").toString()).contains("Ahri").contains("8/2/11").contains("21");
+    }
+
+    @Test
+    void discordMatchEndedIsRedOnALossAndGreyOtherwise() {
+        assertThat(render(webhook(WebhookFormat.DISCORD, null), matchEnded("loss"), false)
+                .get("embeds").get(0).get("color").asInt()).isEqualTo(0xE74C3C);
+        assertThat(render(webhook(WebhookFormat.DISCORD, null), matchEnded("draw"), false)
+                .get("embeds").get(0).get("color").asInt()).isEqualTo(0x95A5A6);
+    }
+
+    @Test
+    void genericMatchEndedCarriesTheDetail() {
+        JsonNode data = render(webhook(WebhookFormat.GENERIC, null), matchEnded("win"), false).get("data");
+
+        assertThat(data).isEqualTo(JSON.readTree("""
+                {"game":{"twitchId":"32399","name":"Counter-Strike","igdbId":null,"coverUrl":null},"provider":"riot",
+                 "matchId":"EUW1_1","result":"win","endedAt":"2026-11-30T20:10:00Z","durationSeconds":1800,
+                 "summary":"Victoire en 30 min","detail":{"champion":"Ahri","kda":"8/2/11","lpDelta":21}}"""));
+    }
 }

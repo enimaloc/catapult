@@ -16,5 +16,7 @@ public enum TwitchatNotificationEventType {
     /** A stat of the game played live changed. */
     STAT_CHANGED,
     /** A stat of the game played live crossed one of the member's thresholds. */
-    STAT_THRESHOLD_CROSSED
+    STAT_THRESHOLD_CROSSED,
+    /** A match of the game played live ended. */
+    MATCH_ENDED
 }

@@ -1,10 +1,15 @@
 package fr.enimaloc.catapult.event.outbound;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /** The {{variables}} of an achievement or stat event, the same names for Twitchat and Discord webhooks. */
 public final class GameEventVariables {
+
+    /** The detail fields of a match a message can use, flat (a provider fills the ones it knows, the rest is empty). */
+    public static final List<String> MATCH_DETAIL_VARIABLES = List.of("champion", "kda", "lpDelta", "map", "score",
+            "eloDelta", "pp", "accuracy", "rank", "opponent", "ratingDelta");
 
     private GameEventVariables() {
     }
@@ -26,6 +31,16 @@ public final class GameEventVariables {
             case OutboundData.ThresholdCrossed crossed -> {
                 stat(variables, crossed.game(), crossed.provider(), crossed.stat());
                 variables.put("threshold", crossed.threshold().toPlainString());
+            }
+            case OutboundData.MatchEnded ended -> {
+                variables.put("gameName", name(ended.game()));
+                variables.put("provider", text(ended.provider()));
+                variables.put("result", text(ended.result()));
+                variables.put("summary", text(ended.summary()));
+                for (String key : MATCH_DETAIL_VARIABLES) {
+                    Object value = ended.detail() == null ? null : ended.detail().get(key);
+                    variables.put(key, value == null ? "" : value.toString());
+                }
             }
             default -> {
                 // not a game event

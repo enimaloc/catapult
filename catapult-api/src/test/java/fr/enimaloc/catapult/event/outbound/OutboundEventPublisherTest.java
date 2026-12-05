@@ -117,7 +117,7 @@ class OutboundEventPublisherTest {
         assertThat(Arrays.stream(OutboundEventType.values()).map(OutboundEventType::wireName)).containsExactly(
                 "category.changed_by_catapult", "category.changed_manually", "stream.started", "bot.enabled",
                 "bot.disabled", "game.none_detected", "raid.received_from_member", "achievement.unlocked",
-                "stats.changed", "stats.threshold_crossed");
+                "stats.changed", "stats.threshold_crossed", "match.ended");
         assertThat(OutboundEventType.fromWire("stream.started")).contains(OutboundEventType.STREAM_STARTED);
         assertThat(OutboundEventType.fromWire("nope")).isEmpty();
     }
@@ -166,5 +166,22 @@ class OutboundEventPublisherTest {
         assertThat(down.direction()).isEqualTo("down");
         assertThat(up.threshold()).isEqualByComparingTo("2000");
         assertThat(up.stat()).isEqualTo(ELO);
+    }
+
+    @Test
+    void matchEnded_carriesTheMatchAndItsTargets() {
+        Targets targets = new Targets(java.util.Set.of(), true);
+        OutboundData.MatchInfo match = new OutboundData.MatchInfo("EUW1_1", "win", NOW, 1800, "Victoire",
+                java.util.Map.of("champion", "Ahri"));
+
+        publisher.matchEnded(user, "21779", "League of Legends", "riot", match, targets);
+
+        OutboundEvent event = published();
+        assertThat(event.type()).isEqualTo(OutboundEventType.MATCH_ENDED);
+        assertThat(event.type().gameEvent()).isTrue();
+        assertThat(event.targets()).isEqualTo(targets);
+        assertThat(event.data()).isEqualTo(new OutboundData.MatchEnded(
+                new OutboundData.GameRef("21779", "League of Legends", null, null), "riot", "EUW1_1", "win", NOW, 1800,
+                "Victoire", java.util.Map.of("champion", "Ahri")));
     }
 }

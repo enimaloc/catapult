@@ -26,6 +26,8 @@ import java.util.UUID;
 public class WebhookBodies {
 
     static final int DISCORD_CONTENT_MAX = 2000;
+    /** Discord refuses an embed with more fields than this. */
+    private static final int DISCORD_FIELDS_MAX = 25;
     private static final String TEST_MARK = "[test] ";
 
     private final JsonMapper json = JsonMapper.builder().build();
@@ -96,6 +98,16 @@ public class WebhookBodies {
                 node.put("threshold", crossed.threshold());
                 node.put("direction", crossed.direction());
             }
+            case OutboundData.MatchEnded ended -> {
+                node.set("game", game(ended.game()));
+                node.put("provider", ended.provider());
+                node.put("matchId", ended.matchId());
+                node.put("result", ended.result());
+                node.put("endedAt", ended.endedAt() == null ? null : ended.endedAt().toString());
+                node.put("durationSeconds", ended.durationSeconds());
+                node.put("summary", ended.summary());
+                node.set("detail", json.valueToTree(ended.detail() == null ? Map.of() : ended.detail()));
+            }
             case OutboundData.None none -> {
                 // no data
             }
@@ -138,7 +150,18 @@ public class WebhookBodies {
         if (description != null) {
             embed.put("description", description);
         }
-        embed.put("color", color(event.type()));
+        embed.put("color", color(event));
+        if (event.data() instanceof OutboundData.MatchEnded ended && ended.detail() != null) {
+            ArrayNode fields = embed.putArray("fields");
+            ended.detail().forEach((key, value) -> {
+                if (value != null && fields.size() < DISCORD_FIELDS_MAX) {
+                    ObjectNode field = fields.addObject();
+                    field.put("name", key);
+                    field.put("value", value.toString());
+                    field.put("inline", true);
+                }
+            });
+        }
         String cover = switch (event.data()) {
             case OutboundData.CategoryChange change -> change.game().coverUrl();
             case OutboundData.AchievementUnlocked unlocked -> unlocked.achievement().iconUrl();
@@ -167,6 +190,7 @@ public class WebhookBodies {
             case STATS_CHANGED -> "Stat modifiée : " + nullToEmpty(((OutboundData.StatChanged) event.data()).stat().name());
             case STATS_THRESHOLD_CROSSED -> "Palier franchi : "
                     + nullToEmpty(((OutboundData.ThresholdCrossed) event.data()).stat().name());
+            case MATCH_ENDED -> "Fin de partie";
         };
     }
 
@@ -191,12 +215,16 @@ public class WebhookBodies {
             case OutboundData.ThresholdCrossed crossed -> (crossed.direction().equals("up") ? "Au-dessus de " : "Sous ")
                     + crossed.threshold().toPlainString() + " : " + crossed.stat().newValue()
                     + "\nSur " + name(crossed.game());
+            case OutboundData.MatchEnded ended -> nullToEmpty(ended.summary()) + "\nSur " + name(ended.game());
             default -> null;
         };
     }
 
-    private static int color(OutboundEventType type) {
-        return switch (type) {
+    private static int color(OutboundEvent event) {
+        if (event.data() instanceof OutboundData.MatchEnded ended) {
+            return "win".equals(ended.result()) ? 0x2ECC71 : "loss".equals(ended.result()) ? 0xE74C3C : 0x95A5A6;
+        }
+        return switch (event.type()) {
             case CATEGORY_CHANGED_BY_CATAPULT, CATEGORY_CHANGED_MANUALLY -> 0x9146FF;
             case STREAM_STARTED -> 0x2ECC71;
             case BOT_ENABLED, BOT_DISABLED -> 0x95A5A6;
@@ -205,6 +233,7 @@ public class WebhookBodies {
             case ACHIEVEMENT_UNLOCKED -> 0xF1C40F;
             case STATS_CHANGED -> 0x3498DB;
             case STATS_THRESHOLD_CROSSED -> 0x2ECC71;
+            case MATCH_ENDED -> 0x95A5A6;
         };
     }
 
@@ -226,6 +255,11 @@ public class WebhookBodies {
         variables.put("oldValue", "");
         variables.put("newValue", "");
         variables.put("threshold", "");
+        variables.put("result", "");
+        variables.put("summary", "");
+        for (String key : GameEventVariables.MATCH_DETAIL_VARIABLES) {
+            variables.put(key, "");
+        }
         switch (event.data()) {
             case OutboundData.CategoryChange change -> {
                 variables.put("gameName", nullToEmpty(change.game().name()));
@@ -239,6 +273,7 @@ public class WebhookBodies {
             case OutboundData.AchievementUnlocked unlocked -> variables.putAll(GameEventVariables.of(unlocked));
             case OutboundData.StatChanged changed -> variables.putAll(GameEventVariables.of(changed));
             case OutboundData.ThresholdCrossed crossed -> variables.putAll(GameEventVariables.of(crossed));
+            case OutboundData.MatchEnded ended -> variables.putAll(GameEventVariables.of(ended));
             case OutboundData.None none -> {
                 // only the channel
             }

@@ -616,6 +616,19 @@ class TwitchatEventDispatcherTest {
     }
 
     @Test
+    void twitchatMatchEndedExposesFlatDetailVariables() {
+        when(eventActionService.enabledActions(user, TwitchatNotificationEventType.MATCH_ENDED)).thenReturn(List.of(
+                row("SEND_MESSAGE", "{\"message\":\"{{champion}} {{kda}} {{lpDelta}} {{result}} {{gameName}}\"}")));
+
+        dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.MATCH_ENDED, Instant.now(),
+                new OutboundData.MatchEnded(CS, "riot", "EUW1_1", "win", Instant.now(), 1800, "Victoire",
+                        java.util.Map.of("champion", "Ahri", "kda", "8/2/11", "lpDelta", 21)), TWITCHAT));
+
+        assertThat(published().payloads().getFirst().data().get("message"))
+                .isEqualTo("Ahri 8/2/11 21 win Counter-Strike");
+    }
+
+    @Test
     void twitchatSkipsAGameEventWithoutTargets() {
         // lenient: the action is there to be sent, which a game event without targets must not do
         lenient().when(eventActionService.enabledActions(user, TwitchatNotificationEventType.STAT_CHANGED)).thenReturn(List.of(

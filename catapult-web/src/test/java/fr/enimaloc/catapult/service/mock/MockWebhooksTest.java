@@ -77,7 +77,14 @@ class MockWebhooksTest {
     @Test
     void doesNotOfferTheGameEventsForSubscription() {
         assertThat(MockWebhooks.EVENT_TYPES).contains("stream.started")
-                .doesNotContain("achievement.unlocked", "stats.changed", "stats.threshold_crossed");
+                .doesNotContain("achievement.unlocked", "stats.changed", "stats.threshold_crossed", "match.ended");
+    }
+
+    @Test
+    void theTestButtonSendsMatchEnded() {
+        var id = webhooks.create(request("a"), false).body().webhook().id();
+
+        assertThat(webhooks.test(id, new WebhookTestRequest("match.ended"))).isEqualTo(202);
     }
 
     @Test

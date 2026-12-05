@@ -300,6 +300,9 @@ public class WebhookService {
             case STATS_CHANGED -> new OutboundData.StatChanged(SAMPLE_GAME, "faceit", SAMPLE_STAT);
             case STATS_THRESHOLD_CROSSED -> new OutboundData.ThresholdCrossed(SAMPLE_GAME, "faceit", SAMPLE_STAT,
                     new BigDecimal("2000"), "up");
+            case MATCH_ENDED -> new OutboundData.MatchEnded(new OutboundData.GameRef("21779", "League of Legends", null,
+                    null), "riot", "EUW1_TEST", "win", Instant.now(), 1800, "Victoire en 30 min",
+                    Map.of("champion", "Ahri", "kda", "8/2/11", "lpDelta", 21));
         };
     }
 }
