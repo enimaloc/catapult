@@ -20,7 +20,7 @@ class PollerShareTest {
         GameEventsProperties properties = new GameEventsProperties();
         properties.setPollerShare(ratio);
         return new PollerShare(properties, () -> 30, () -> 3 * keys.get(), Duration.ofSeconds(5),
-                () -> 10 * riotKeys.get(), clock);
+                () -> 10 * riotKeys.get(), () -> 100, () -> 50, clock);
     }
 
     @Test
@@ -109,5 +109,31 @@ class PollerShareTest {
         public Instant instant() {
             return now;
         }
+    }
+
+    @Test
+    void faceitShareIsHalfOfTheHourlyLimit() {
+        PollerShare share = share(0.5);
+
+        for (int i = 0; i < 50; i++) {
+            assertThat(share.tryAcquire(PollerShare.Pool.FACEIT)).as("call %d", i).isTrue();
+        }
+        assertThat(share.tryAcquire(PollerShare.Pool.FACEIT)).isFalse();
+        clock.advance(Duration.ofMinutes(59));
+        assertThat(share.tryAcquire(PollerShare.Pool.FACEIT)).isFalse();
+        clock.advance(Duration.ofMinutes(2));
+        assertThat(share.tryAcquire(PollerShare.Pool.FACEIT)).isTrue();
+    }
+
+    @Test
+    void osuShareIsHalfOfTheMinuteLimit() {
+        PollerShare share = share(0.5);
+
+        for (int i = 0; i < 25; i++) {
+            assertThat(share.tryAcquire(PollerShare.Pool.OSU)).as("call %d", i).isTrue();
+        }
+        assertThat(share.tryAcquire(PollerShare.Pool.OSU)).isFalse();
+        clock.advance(Duration.ofSeconds(61));
+        assertThat(share.tryAcquire(PollerShare.Pool.OSU)).isTrue();
     }
 }

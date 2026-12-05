@@ -368,15 +368,15 @@ public class GameEventsPoller {
                     : fixed.getOrDefault(origin.line(), Targets.NONE);
         }
 
-        /**
-         * Whether a line {@code reader} can produce goes somewhere: its achievements or its matches when it has
-         * some, its notable stats, or one of the game's rules on it.
-         */
         /** Whether {@code reader}'s finished matches go somewhere this reading. */
         boolean wantsMatches(StatsReader reader) {
             return reader.producesMatches() && !targets(Origin.MATCH_ENDED).isEmpty();
         }
 
+        /**
+         * Whether a line {@code reader} can produce goes somewhere: its achievements or its matches when it has
+         * some, its notable stats, or one of the game's rules on it.
+         */
         boolean reads(StatsReader reader, List<RuleSpec> specs) {
             ProviderKey provider = reader.provider();
             return reader.producesAchievements() && !targets(Origin.ACHIEVEMENTS).isEmpty()

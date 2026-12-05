@@ -95,12 +95,17 @@ public class HttpFaceitClient implements FaceitClient {
 
     @Override
     public Player playerByNickname(String nickname) {
-        return player(get(API + "/players?nickname={nickname}", nickname));
+        return player(get(API + "/players?nickname={nickname}", true, nickname));
     }
 
     @Override
     public Player player(String playerId) {
-        return player(get(API + "/players/{id}", playerId));
+        return player(get(API + "/players/{id}", true, playerId));
+    }
+
+    @Override
+    public Player playerNow(String playerId) {
+        return player(get(API + "/players/{id}", false, playerId));
     }
 
     private static Player player(JsonNode json) {
@@ -125,7 +130,7 @@ public class HttpFaceitClient implements FaceitClient {
 
     @Override
     public Lifetime lifetime(String playerId, String game) {
-        JsonNode json = object(get(API + "/players/{id}/stats/{game}", playerId, game));
+        JsonNode json = object(get(API + "/players/{id}/stats/{game}", true, playerId, game));
         JsonNode lifetime = json.path("lifetime");
         if (!lifetime.isObject() || integer(lifetime.path("Matches")) == null) {
             // an empty or nameless lifetime is not "no stats": FACEIT answers 404 for that
@@ -146,7 +151,17 @@ public class HttpFaceitClient implements FaceitClient {
 
     @Override
     public Optional<LastMatch> lastMatch(String playerId, String game) {
-        JsonNode json = object(get(API + "/players/{id}/games/{game}/stats?offset=0&limit=1", playerId, game));
+        return lastMatch(playerId, game, true);
+    }
+
+    @Override
+    public Optional<LastMatch> lastMatchNow(String playerId, String game) {
+        return lastMatch(playerId, game, false);
+    }
+
+    private Optional<LastMatch> lastMatch(String playerId, String game, boolean wait) {
+        JsonNode json = object(get(API + "/players/{id}/games/{game}/stats?offset=0&limit=1", wait, playerId,
+                game));
         JsonNode items = json.path("items");
         if (!items.isArray()) {
             throw garbled();
@@ -168,8 +183,11 @@ public class HttpFaceitClient implements FaceitClient {
 
     // --- HTTP ---
 
-    /** GET with a key of the pool; a refused key is set aside and another one tried once. */
-    private JsonNode get(String template, Object... vars) {
+    /**
+     * GET with a key of the pool; a refused key is set aside and another one tried once. Without {@code wait}, the
+     * limiter is only asked for a slot free now.
+     */
+    private JsonNode get(String template, boolean wait, Object... vars) {
         String tried = null;
         for (int attempt = 0; attempt < 2; attempt++) {
             String key = keys.nextKey().orElseThrow(() -> new FaceitUnavailableException("no FACEIT API key"));
@@ -178,7 +196,7 @@ public class HttpFaceitClient implements FaceitClient {
                 break;
             }
             tried = key;
-            Answer answer = send(template, key, vars);
+            Answer answer = send(template, key, wait, vars);
             if (answer.status() == 401
                     || answer.status() == 403 && hasCode(parseOrNull(answer.body()), NOT_AUTHORIZED)) {
                 keys.onKeyRejected(key, REJECTED_FOR);
@@ -197,8 +215,8 @@ public class HttpFaceitClient implements FaceitClient {
     }
 
     /** Charges the limiter, then sends; the key is only ever put in the {@code Authorization} header. */
-    private Answer send(String template, String key, Object... vars) {
-        if (limiter.paused() || !limiter.budget().tryAcquire()) {
+    private Answer send(String template, String key, boolean wait, Object... vars) {
+        if (limiter.paused() || !(wait ? limiter.budget().tryAcquire() : limiter.tryAcquireNow())) {
             throw new FaceitUnavailableException("the FACEIT rate limit does not allow a request now");
         }
         keys.onCall(key);

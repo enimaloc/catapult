@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -18,7 +19,7 @@ import java.util.Map;
  * ({@code Simulated}, osu!standard by default, ranked), whose latest pass is an S on a simulated map. The osu! source
  * still needs an application set in the admin Keys tab (any well-formed values).
  * Its osu!standard pp and ranks then improve with a simulated play every 10 minutes (see
- * {@link SimulatedMatches}).
+ * {@link SimulatedMatches}), every third one failed; the plays come first in the recent scores.
  */
 @Primary
 @Component
@@ -59,12 +60,32 @@ public class SimulatedOsuClient implements OsuClient {
 
     @Override
     public List<OsuData.Score> recentScores(long osuUserId, String ruleset, int limit, String accessToken) {
-        return List.of(
-                new OsuData.Score(9_001L, ruleset, "S", 256.4, 97.5, 812, List.of("HD"), true, WHEN,
-                        new OsuData.Beatmap(1_001L, "Simulated Song", "Simulated Artist", "Insane", 5.42,
-                                "https://osu.ppy.sh/b/1001")),
-                new OsuData.Score(9_000L, ruleset, "A", 180.0, 93.1, 640, List.of(), true, WHEN.minusSeconds(240),
-                        new OsuData.Beatmap(1_000L, "Another Song", "Simulated Artist", "Hard", 4.1,
-                                "https://osu.ppy.sh/b/1000"))).subList(0, Math.min(limit, 2));
+        return plays(ruleset).stream().filter(OsuData.Score::passed).limit(Math.max(0, limit)).toList();
+    }
+
+    @Override
+    public List<OsuData.Score> recentPlays(long osuUserId, String ruleset, int limit, String accessToken) {
+        return plays(ruleset).stream().limit(Math.max(0, limit)).toList();
+    }
+
+    /** Every play, newest first: the simulated ones (a stable id each), then the two before the server started. */
+    private List<OsuData.Score> plays(String ruleset) {
+        List<OsuData.Score> plays = new ArrayList<>();
+        for (int n = matches.played(); n >= 1; n--) {
+            OsuData.Beatmap map = new OsuData.Beatmap(2_000L + n % 3, "Simulated Song " + (n % 3 + 1),
+                    "Simulated Artist", "Extra", 6.1, "https://osu.ppy.sh/b/" + (2_000L + n % 3));
+            plays.add(matches.lostMatch(n)
+                    ? new OsuData.Score(10_000L + n, ruleset, "F", null, 88.4, 312, List.of(), false,
+                            matches.endOf(n), map)
+                    : new OsuData.Score(10_000L + n, ruleset, "S", 300.0 + n, 98.2, 1_024, List.of("HD"), true,
+                            matches.endOf(n), map));
+        }
+        plays.add(new OsuData.Score(9_001L, ruleset, "S", 256.4, 97.5, 812, List.of("HD"), true, WHEN,
+                new OsuData.Beatmap(1_001L, "Simulated Song", "Simulated Artist", "Insane", 5.42,
+                        "https://osu.ppy.sh/b/1001")));
+        plays.add(new OsuData.Score(9_000L, ruleset, "A", 180.0, 93.1, 640, List.of(), true, WHEN.minusSeconds(240),
+                new OsuData.Beatmap(1_000L, "Another Song", "Simulated Artist", "Hard", 4.1,
+                        "https://osu.ppy.sh/b/1000")));
+        return plays;
     }
 }

@@ -10,10 +10,12 @@ import fr.enimaloc.catapult.service.enrichment.bungie.BungieStatsService;
 import fr.enimaloc.catapult.service.enrichment.chess.ChessRating;
 import fr.enimaloc.catapult.service.enrichment.chess.ChessStats;
 import fr.enimaloc.catapult.service.enrichment.chess.ChessStatsService;
+import fr.enimaloc.catapult.service.enrichment.faceit.FaceitModels.LastMatch;
 import fr.enimaloc.catapult.service.enrichment.faceit.FaceitStats;
 import fr.enimaloc.catapult.service.enrichment.faceit.FaceitStatsService;
 import fr.enimaloc.catapult.service.enrichment.hypixel.HypixelStats;
 import fr.enimaloc.catapult.service.enrichment.hypixel.HypixelStatsService;
+import fr.enimaloc.catapult.service.enrichment.osu.OsuData;
 import fr.enimaloc.catapult.service.enrichment.osu.OsuStats;
 import fr.enimaloc.catapult.service.enrichment.osu.OsuStatsService;
 import fr.enimaloc.catapult.service.enrichment.publisher.PublisherGames;
@@ -51,11 +53,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * The publishers' readers (Blizzard, Bungie, Riot, FACEIT, chess, osu!, Hypixel, Supercell): their stats only
- * move at the end of a match, so they are read through their services and caches (2 to 10 minutes). Riot's finished
- * matches are read straight from Riot, within the poller's share of the Riot pool.
+ * move at the end of a match, so they are read through their services and caches (2 to 10 minutes). The finished
+ * matches (Riot, FACEIT, osu!) are read straight from the publisher, within the poller's share of its quota.
  */
 @Component
 public class PublisherReaders {
@@ -82,17 +85,11 @@ public class PublisherReaders {
                 (target, user) -> bungie.forDetected(user, target.igdbId(), Locale.FRANCE, FetchBudget.UNLIMITED),
                 PublisherReaders::bungie));
         add(new RiotReader(riot, share, clock));
-        add(new Reader<FaceitStats>(ProviderKey.FACEIT, FaceitStats::status,
-                (game, igdbId) -> faceit.gameOf(game, igdbId).isPresent(),
-                (target, user) -> faceit.forDetected(user, target.game(), target.igdbId(), FetchBudget.UNLIMITED),
-                PublisherReaders::faceit));
+        add(new FaceitReader(faceit, share, clock));
         add(new Reader<ChessStats>(ProviderKey.CHESS, ChessStats::status, PublisherGames::chess,
                 (target, user) -> chess.forDetected(user, target.game(), target.igdbId(), FetchBudget.UNLIMITED),
                 PublisherReaders::chess));
-        add(new Reader<OsuStats>(ProviderKey.OSU, OsuStats::status,
-                (game, igdbId) -> PublisherGames.osu(igdbId).isPresent(),
-                (target, user) -> osu.forDetected(user, target.igdbId(), FetchBudget.UNLIMITED),
-                PublisherReaders::osu));
+        add(new OsuReader(osu, share));
         add(new Reader<HypixelStats>(ProviderKey.HYPIXEL, HypixelStats::status,
                 (game, igdbId) -> hypixel.gameOf(game, igdbId).isPresent(),
                 (target, user) -> hypixel.forDetected(user, target.game(), target.igdbId(), FetchBudget.UNLIMITED),
@@ -176,8 +173,55 @@ public class PublisherReaders {
                 Map<String, Achievement> unlocked = new LinkedHashMap<>();
                 Map<String, StatValue> values = new LinkedHashMap<>();
                 extract.into(found.get(), unlocked, values);
-                return new ReadResult.Ok(new Snapshot(unlocked, values));
+                // Matches wanted but the poller's share spent, or the publisher failing: the whole reading is
+                // skipped, so that the reference keeps the matches already seen and a new one comes next reading
+                List<Match> played = matches && producesMatches() ? matches(user, target, found.get()) : List.of();
+                return new ReadResult.Ok(new Snapshot(unlocked, values, played));
             });
+        }
+
+        /** The finished matches, most recent first, for a reader that {@linkplain #producesMatches produces} some. */
+        List<Match> matches(UserAccount user, Resolved target, T stats) {
+            return List.of();
+        }
+    }
+
+    /**
+     * The last rating read again by key (a member and a queue), trusted over the cached one for
+     * {@link #LAST_READ_VALID}: the rank caches' lifetime, after which the cached rating is at least as recent (and saw
+     * the games played meanwhile, off stream too).
+     */
+    static final class FreshRatings {
+
+        static final Duration LAST_READ_VALID = Duration.ofMinutes(10);
+
+        /** A rating read again, and when. */
+        private record Read(int value, Instant at) {
+        }
+
+        private final Map<String, Read> lastRead = new ConcurrentHashMap<>();
+        private final Clock clock;
+
+        FreshRatings(Clock clock) {
+            this.clock = clock;
+        }
+
+        /**
+         * The rating before {@code after} (read again just now): the last one read again for {@code key} when still
+         * valid, else {@code cached}; {@code after} is then the last one read. Null when none is known.
+         */
+        Integer before(String key, int after, Supplier<Integer> cached) {
+            Instant now = clock.instant();
+            Read last = lastRead.get(key);
+            Integer before = last != null && now.isBefore(last.at().plus(LAST_READ_VALID)) ? last.value()
+                    : cached.get();
+            lastRead.put(key, new Read(after, now));
+            return before;
+        }
+
+        /** Whether a change goes against the match's result (another match's, or a decay): not this one's. */
+        static boolean againstResult(String result, int delta) {
+            return "win".equals(result) ? delta < 0 : "loss".equals(result) && delta > 0;
         }
     }
 
@@ -203,19 +247,8 @@ public class PublisherReaders {
 
         private final RiotStatsService riot;
         private final PollerShare share;
-        private final Clock clock;
-        /**
-         * How long a rank read again beats the cached one: the league cache's lifetime, after which the cached rank
-         * is at least as recent (and saw the games played meanwhile, off stream too).
-         */
-        static final Duration LAST_READ_VALID = Duration.ofMinutes(10);
-
-        /** A rank read again, on the ladder ({@link #ladder}), and when. */
-        private record Read(int ladder, Instant at) {
-        }
-
-        /** The last rank read again, by member and queue. */
-        private final Map<String, Read> lastRead = new ConcurrentHashMap<>();
+        /** The last rank read again (on the {@link #ladder}), by member and queue. */
+        private final FreshRatings ranks;
 
         RiotReader(RiotStatsService riot, PollerShare share, Clock clock) {
             super(ProviderKey.RIOT, RiotStats::status, (game, igdbId) -> riot.gameOf(igdbId).isPresent(),
@@ -223,7 +256,7 @@ public class PublisherReaders {
                     PublisherReaders::riot);
             this.riot = riot;
             this.share = share;
-            this.clock = clock;
+            this.ranks = new FreshRatings(clock);
         }
 
         @Override
@@ -232,19 +265,9 @@ public class PublisherReaders {
         }
 
         @Override
-        public ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats, boolean matches) {
-            ReadResult ranks = super.read(user, target, ruleStats, matches);
-            if (!matches || !(ranks instanceof ReadResult.Ok ok)) {
-                return ranks;
-            }
-            // Matches wanted but the poller's share spent, or Riot failing: the whole reading is skipped, so that the
-            // reference keeps the matches already seen and a new one comes with the next reading
-            return ReaderSupport.guarded(provider(), () -> {
-                List<Match> found = riot.matches(user, target.igdbId(),
-                                ReaderSupport.share(share, PollerShare.Pool.RIOT))
-                        .orElse(List.of()).stream().map(RiotReader::match).toList();
-                return new ReadResult.Ok(new Snapshot(ok.snapshot().unlocked(), ok.snapshot().stats(), found));
-            });
+        List<Match> matches(UserAccount user, Resolved target, RiotStats stats) {
+            return riot.matches(user, target.igdbId(), ReaderSupport.share(share, PollerShare.Pool.RIOT))
+                    .orElse(List.of()).stream().map(RiotReader::match).toList();
         }
 
         @Override
@@ -260,18 +283,14 @@ public class PublisherReaders {
             if (after == null) {
                 return Optional.empty();
             }
-            String memo = user.getId() + ":" + queueType;
-            Instant now = clock.instant();
-            Read last = lastRead.get(memo);
-            Integer before = last != null && now.isBefore(last.at().plus(LAST_READ_VALID)) ? last.ladder()
-                    : cached(user, target, queueType);
-            lastRead.put(memo, new Read(after, now));
+            Integer before = ranks.before(user.getId() + ":" + queueType, after,
+                    () -> cached(user, target, queueType));
             if (before == null || before.equals(after)) {
                 return Optional.empty();
             }
             int delta = after - before;
             // A League of Legends change against the result is another match's (or a decay): not this one's
-            if (game == RiotGame.LOL && ("win".equals(match.result()) ? delta < 0 : delta > 0)) {
+            if (game == RiotGame.LOL && FreshRatings.againstResult(match.result(), delta)) {
                 return Optional.empty();
             }
             return Optional.of(Map.of("lpDelta", delta));
@@ -347,6 +366,199 @@ public class PublisherReaders {
             if (queueId != null) {
                 detail.put("queue", QUEUES.getOrDefault(queueId, "other"));
                 detail.put("queueId", queueId);
+            }
+        }
+    }
+
+    /**
+     * FACEIT: the Counter-Strike 2 profile through the stats service and its cache, the last match straight from
+     * FACEIT (one match a reading: FACEIT gives only the last one). A match's Elo change is the Elo read again right
+     * now against the one seen before (the last one read again, else the cached one).
+     */
+    private static final class FaceitReader extends Reader<FaceitStats> {
+
+        private final FaceitStatsService faceit;
+        private final PollerShare share;
+        /** The last Elo read again, by member. */
+        private final FreshRatings elo;
+
+        FaceitReader(FaceitStatsService faceit, PollerShare share, Clock clock) {
+            super(ProviderKey.FACEIT, FaceitStats::status, (game, igdbId) -> faceit.gameOf(game, igdbId).isPresent(),
+                    (target, user) -> faceit.forDetected(user, target.game(), target.igdbId(), FetchBudget.UNLIMITED),
+                    PublisherReaders::faceit);
+            this.faceit = faceit;
+            this.share = share;
+            this.elo = new FreshRatings(clock);
+        }
+
+        @Override
+        public boolean producesMatches() {
+            return true;
+        }
+
+        @Override
+        List<Match> matches(UserAccount user, Resolved target, FaceitStats stats) {
+            return faceit.lastMatch(user, stats.game(), ReaderSupport.share(share, PollerShare.Pool.FACEIT))
+                    .flatMap(FaceitReader::match).stream().toList();
+        }
+
+        @Override
+        public Optional<Map<String, Object>> ratingDelta(UserAccount user, Resolved target, Match match) {
+            Integer after = faceit.freshElo(user, ReaderSupport.share(share, PollerShare.Pool.FACEIT)).orElse(null);
+            if (after == null) {
+                return Optional.empty();
+            }
+            Integer before = elo.before(user.getId().toString(), after, () -> cached(user, target));
+            if (before == null || before.equals(after)) {
+                return Optional.empty();
+            }
+            int delta = after - before;
+            if (FreshRatings.againstResult(match.result(), delta)) {
+                return Optional.empty();
+            }
+            return Optional.of(Map.of("eloDelta", delta));
+        }
+
+        /** The Elo the cached stats show; null when they show none. */
+        private Integer cached(UserAccount user, Resolved target) {
+            return faceit.forDetected(user, target.game(), target.igdbId(), FetchBudget.UNLIMITED)
+                    .map(FaceitStats::cs2).map(FaceitStats.Cs2Stats::elo).orElse(null);
+        }
+
+        /** The match; none without an id or an end, which could not be told apart from the next one. */
+        static Optional<Match> match(LastMatch last) {
+            if (last.matchId() == null || last.finishedAt() == null) {
+                return Optional.empty();
+            }
+            String result = last.won() == null ? null : last.won() ? "win" : "loss";
+            Map<String, Object> detail = new LinkedHashMap<>();
+            String map = mapName(last.map());
+            if (map != null) {
+                detail.put("map", map);
+            }
+            String score = score(last.score(), last.won());
+            if (score != null) {
+                detail.put("score", score);
+            }
+            if (last.kills() != null) {
+                detail.put("kills", last.kills());
+            }
+            if (last.deaths() != null) {
+                detail.put("deaths", last.deaths());
+            }
+            if (last.kills() != null && last.deaths() != null) {
+                detail.put("kd", last.kills() + "/" + last.deaths());
+            }
+            if (last.kd() != null) {
+                detail.put("kdRatio", last.kd());
+            }
+            return Optional.of(new Match(last.matchId(), null, last.finishedAt(), result, null,
+                    MatchSummaries.summary(ProviderKey.FACEIT, result, detail), detail));
+        }
+
+        /** {@code de_mirage} as {@code Mirage}; the name as is when it has no prefix. */
+        static String mapName(String map) {
+            if (map == null || map.isBlank()) {
+                return null;
+            }
+            String name = map.replaceFirst("^(de|cs|ar|gd)_", "").replace('_', ' ');
+            return name.isEmpty() ? map : Character.toUpperCase(name.charAt(0)) + name.substring(1);
+        }
+
+        /**
+         * FACEIT's score ({@code 13 / 11}, the teams in FACEIT's order) as the member's team first ({@code 11-13}
+         * for a loss): the higher one is the winner's. As is when it is not two numbers or the result is unknown.
+         */
+        static String score(String score, Boolean won) {
+            if (score == null || score.isBlank()) {
+                return null;
+            }
+            String[] parts = score.split("/");
+            if (won == null || parts.length != 2) {
+                return score.trim();
+            }
+            try {
+                int a = Integer.parseInt(parts[0].trim());
+                int b = Integer.parseInt(parts[1].trim());
+                int high = Math.max(a, b);
+                int low = Math.min(a, b);
+                return won ? high + "-" + low : low + "-" + high;
+            } catch (NumberFormatException e) {
+                return score.trim();
+            }
+        }
+    }
+
+    /**
+     * osu!: the profile through the stats service and its cache, the latest plays (passed and failed) straight from
+     * osu!, each one a "match": a passed play is a win, a failed one has no result.
+     */
+    private static final class OsuReader extends Reader<OsuStats> {
+
+        private final OsuStatsService osu;
+        private final PollerShare share;
+
+        OsuReader(OsuStatsService osu, PollerShare share) {
+            super(ProviderKey.OSU, OsuStats::status, (game, igdbId) -> PublisherGames.osu(igdbId).isPresent(),
+                    (target, user) -> osu.forDetected(user, target.igdbId(), FetchBudget.UNLIMITED),
+                    PublisherReaders::osu);
+            this.osu = osu;
+            this.share = share;
+        }
+
+        @Override
+        public boolean producesMatches() {
+            return true;
+        }
+
+        @Override
+        List<Match> matches(UserAccount user, Resolved target, OsuStats stats) {
+            String ruleset = stats.osu() == null ? null : stats.osu().ruleset();
+            return osu.recentPlays(user, ruleset, ReaderSupport.share(share, PollerShare.Pool.OSU))
+                    .orElse(List.of()).stream().map(OsuReader::match).toList();
+        }
+
+        static Match match(OsuData.Score score) {
+            String result = score.passed() ? "win" : null;
+            Map<String, Object> detail = new LinkedHashMap<>();
+            OsuData.Beatmap map = score.beatmap();
+            if (map != null) {
+                putIfPresent(detail, "title", map.title());
+                putIfPresent(detail, "artist", map.artist());
+                putIfPresent(detail, "version", map.version());
+                putIfPresent(detail, "stars", map.starRating());
+            }
+            putIfPresent(detail, "rank", grade(score.rank()));
+            putIfPresent(detail, "pp", score.pp());
+            putIfPresent(detail, "accuracy", score.accuracy() == null ? null
+                    : Math.round(score.accuracy() * 100) / 100.0);
+            putIfPresent(detail, "combo", score.maxCombo());
+            if (score.mods() != null && !score.mods().isEmpty()) {
+                detail.put("mods", String.join(",", score.mods()));
+            }
+            detail.put("passed", score.passed());
+            if (map != null) {
+                putIfPresent(detail, "url", map.url());
+            }
+            return new Match(String.valueOf(score.id()), null, score.endedAt(), result, null,
+                    MatchSummaries.summary(ProviderKey.OSU, result, detail), detail);
+        }
+
+        /** osu!'s grade as players say it: SS for X, S for the silver S. */
+        static String grade(String rank) {
+            if (rank == null || rank.isBlank()) {
+                return null;
+            }
+            return switch (rank) {
+                case "X", "XH" -> "SS";
+                case "SH" -> "S";
+                default -> rank;
+            };
+        }
+
+        private static void putIfPresent(Map<String, Object> detail, String key, Object value) {
+            if (value != null) {
+                detail.put(key, value);
             }
         }
     }

@@ -25,4 +25,10 @@ public interface OsuClient {
      * {@code ruleset}, read with the member's own token (scope {@code public}).
      */
     List<Score> recentScores(long osuUserId, String ruleset, int limit, String accessToken);
+
+    /**
+     * The latest plays, passed and failed ({@link Score#passed()}), as {@link #recentScores}, never waiting for the
+     * limiter: refused (unavailable) when no slot is free now.
+     */
+    List<Score> recentPlays(long osuUserId, String ruleset, int limit, String accessToken);
 }

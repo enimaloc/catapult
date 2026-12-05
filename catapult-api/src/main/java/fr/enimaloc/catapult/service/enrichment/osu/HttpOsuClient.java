@@ -160,7 +160,7 @@ public class HttpOsuClient implements OsuClient {
 
     @Override
     public Me me(String accessToken) {
-        JsonNode me = get("/me", accessToken);
+        JsonNode me = get("/me", accessToken, true);
         if (!me.isObject() || !me.path("id").isIntegralNumber() || !me.path("statistics").isObject()) {
             throw garbled();
         }
@@ -181,11 +181,21 @@ public class HttpOsuClient implements OsuClient {
 
     @Override
     public List<Score> recentScores(long osuUserId, String ruleset, int limit, String accessToken) {
+        return recent(osuUserId, ruleset, limit, accessToken, false);
+    }
+
+    @Override
+    public List<Score> recentPlays(long osuUserId, String ruleset, int limit, String accessToken) {
+        return recent(osuUserId, ruleset, limit, accessToken, true);
+    }
+
+    /** The recent scores; {@code plays} adds the failed ones and never waits for the limiter. */
+    private List<Score> recent(long osuUserId, String ruleset, int limit, String accessToken, boolean plays) {
         if (ruleset != null && !OsuData.RULESETS.contains(ruleset)) {
             throw new IllegalArgumentException("unknown osu! ruleset");
         }
-        JsonNode scores = get("/users/" + osuUserId + "/scores/recent?include_fails=0&limit=" + limit
-                + (ruleset == null ? "" : "&mode=" + ruleset), accessToken);
+        JsonNode scores = get("/users/" + osuUserId + "/scores/recent?include_fails=" + (plays ? 1 : 0) + "&limit="
+                + limit + (ruleset == null ? "" : "&mode=" + ruleset), accessToken, !plays);
         if (!scores.isArray()) {
             throw garbled();
         }
@@ -201,12 +211,12 @@ public class HttpOsuClient implements OsuClient {
 
     // --- HTTP ---
 
-    /** A GET of the API with the member's token. */
-    private JsonNode get(String path, String accessToken) {
+    /** A GET of the API with the member's token; without {@code wait}, only a limiter slot free now is taken. */
+    private JsonNode get(String path, String accessToken, boolean wait) {
         if (path.contains("?") ? !path.matches("/[A-Za-z0-9/_]+\\?[A-Za-z0-9=&_]+") : !path.matches("/[A-Za-z0-9/_]+")) {
             throw new IllegalArgumentException("unexpected osu! path");
         }
-        charge();
+        charge(wait);
         Answer answer;
         try {
             answer = restClient.get().uri(java.net.URI.create(API + path))
@@ -253,7 +263,11 @@ public class HttpOsuClient implements OsuClient {
     }
 
     private void charge() {
-        if (!limiter.budget().tryAcquire()) {
+        charge(true);
+    }
+
+    private void charge(boolean wait) {
+        if (!(wait ? limiter.budget().tryAcquire() : limiter.tryAcquireNow())) {
             throw new OsuUnavailableException("the osu! rate limit does not allow a request now");
         }
     }

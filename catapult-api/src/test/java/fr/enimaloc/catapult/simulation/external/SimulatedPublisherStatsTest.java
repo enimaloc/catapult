@@ -59,6 +59,47 @@ class SimulatedPublisherStatsTest {
     }
 
     @Test
+    void faceitLastMatchFollowsTheSimulatedMatches() {
+        SimulatedFaceitClient faceit = new SimulatedFaceitClient(clock);
+        var first = faceit.lastMatch(SimulatedFaceitClient.PLAYER_ID, "cs2").orElseThrow();
+        assertThat(first.finishedAt()).isBefore(Instant.parse("2026-12-04T12:00:00Z"));
+
+        clock.advance(Duration.ofMinutes(30));
+
+        var third = faceit.lastMatchNow(SimulatedFaceitClient.PLAYER_ID, "cs2").orElseThrow();
+        assertThat(third.matchId()).isNotEqualTo(first.matchId());
+        assertThat(third.won()).isFalse();
+        assertThat(third.finishedAt()).isEqualTo(Instant.parse("2026-12-04T12:30:00Z"));
+        assertThat(faceit.lastMatch(SimulatedFaceitClient.PLAYER_ID, "cs2")).contains(third);
+        assertThat(faceit.playerNow(SimulatedFaceitClient.PLAYER_ID).cs2().elo()).isEqualTo(1880);
+
+        clock.advance(Duration.ofMinutes(10));
+        var fourth = faceit.lastMatchNow(SimulatedFaceitClient.PLAYER_ID, "cs2").orElseThrow();
+        assertThat(fourth.matchId()).isNotEqualTo(third.matchId());
+        assertThat(fourth.won()).isTrue();
+    }
+
+    @Test
+    void osuPlaysComeEveryTenMinutes_everyThirdFailed() {
+        SimulatedOsuClient osu = new SimulatedOsuClient(clock);
+        var before = osu.recentPlays(SimulatedOsuClient.USER_ID, "osu", 5, "t");
+
+        clock.advance(Duration.ofMinutes(30));
+
+        var plays = osu.recentPlays(SimulatedOsuClient.USER_ID, "osu", 5, "t");
+        assertThat(plays).hasSize(5);
+        assertThat(plays.getFirst().passed()).isFalse();
+        assertThat(plays.getFirst().endedAt()).isEqualTo(Instant.parse("2026-12-04T12:30:00Z"));
+        assertThat(plays.get(1).passed()).isTrue();
+        assertThat(plays).extracting(s -> s.id()).doesNotHaveDuplicates();
+        assertThat(plays.subList(3, 5)).isEqualTo(before.subList(0, 2));
+        assertThat(osu.recentPlays(SimulatedOsuClient.USER_ID, "osu", 5, "t")).isEqualTo(plays);
+        // the passed plays only
+        assertThat(osu.recentScores(SimulatedOsuClient.USER_ID, "osu", 5, "t")).allMatch(s -> s.passed())
+                .first().extracting(s -> s.endedAt()).isEqualTo(Instant.parse("2026-12-04T12:20:00Z"));
+    }
+
+    @Test
     void riotRanksCrossDivisions() {
         SimulatedRiotClient riot = new SimulatedRiotClient(clock);
         RiotPlatform platform = RiotPlatform.values()[0];

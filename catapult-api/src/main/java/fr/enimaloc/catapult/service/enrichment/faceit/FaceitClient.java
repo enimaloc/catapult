@@ -24,4 +24,10 @@ public interface FaceitClient {
 
     /** The player's last match on {@code game}; empty when they played none. */
     Optional<LastMatch> lastMatch(String playerId, String game);
+
+    /** {@link #player}, never waiting for the limiter: refused (unavailable) when no slot is free now. */
+    Player playerNow(String playerId);
+
+    /** {@link #lastMatch}, never waiting for the limiter: refused (unavailable) when no slot is free now. */
+    Optional<LastMatch> lastMatchNow(String playerId, String game);
 }
