@@ -156,15 +156,15 @@ public class OsuStatsService {
     }
 
     /**
-     * The member's latest plays on {@code ruleset}, passed and failed, newest first, read straight from osu! without
-     * the shared cache (neither read nor written) and never waiting for the osu! limiter; paced as every other read
-     * of a member ({@link OsuPlayerPacer}, under its own key). Empty when there is nothing to read (no application,
-     * the source off, no usable link).
+     * The member's latest plays on their ruleset (the one of their link, else osu!'s default for them), passed and
+     * failed, newest first, read straight from osu! without the shared cache (neither read nor written) and never
+     * waiting for the osu! limiter; paced as every other read of a member ({@link OsuPlayerPacer}, under its own
+     * key). Empty when there is nothing to read (no application, the source off, no usable link).
      *
      * @throws UpstreamBudgetExceededException when {@code budget} refuses the call
      * @throws OsuUnavailableException and the other osu! failures, the reading is then to be skipped
      */
-    public Optional<List<OsuData.Score>> recentPlays(UserAccount user, String ruleset, FetchBudget budget) {
+    public Optional<List<OsuData.Score>> recentPlays(UserAccount user, FetchBudget budget) {
         if (!credentials.available() || !properties.source(EnrichmentSource.OSU_PROFILE).enabled()
                 || !properties.source(EnrichmentSource.OSU_RECENT).enabled()) {
             return Optional.empty();
@@ -175,10 +175,13 @@ public class OsuStatsService {
         }
         UUID userId = user.getId();
         long osuId = row.get().getOsuUserId();
+        String playmode = row.get().getPlaymode();
+        String ruleset = playmode != null && OsuData.RULESETS.contains(playmode) ? playmode : null;
         AtomicBoolean refused = new AtomicBoolean();
         List<OsuData.Score> plays;
         try {
-            plays = pacer.pace("plays|u:" + userId + ":osu:" + osuId + ":" + ruleset, () -> {
+            String key = "plays|u:" + userId + ":osu:" + osuId + ":" + (ruleset == null ? "default" : ruleset);
+            plays = pacer.pace(key, () -> {
                 if (!budget.tryAcquire()) {
                     throw new UpstreamBudgetExceededException(budget.retryAfter());
                 }

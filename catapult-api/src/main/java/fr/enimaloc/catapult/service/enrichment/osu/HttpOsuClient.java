@@ -268,7 +268,7 @@ public class HttpOsuClient implements OsuClient {
 
     private void charge(boolean wait) {
         if (!(wait ? limiter.budget().tryAcquire() : limiter.tryAcquireNow())) {
-            throw new OsuUnavailableException("the osu! rate limit does not allow a request now");
+            throw new OsuExceptions.NotSent();
         }
     }
 

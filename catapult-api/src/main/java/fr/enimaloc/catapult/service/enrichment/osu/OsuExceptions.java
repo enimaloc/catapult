@@ -21,4 +21,14 @@ public final class OsuExceptions {
             super("osu! refused the refresh token");
         }
     }
+
+    /**
+     * The osu! limiter gave no slot: nothing was sent, so osu!'s "a player at most once a minute" is not concerned
+     * and the next read may go at once.
+     */
+    public static class NotSent extends OsuUnavailableException {
+        public NotSent() {
+            super("the osu! rate limit does not allow a request now");
+        }
+    }
 }

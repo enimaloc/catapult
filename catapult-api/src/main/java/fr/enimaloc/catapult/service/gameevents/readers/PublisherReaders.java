@@ -511,11 +511,23 @@ public class PublisherReaders {
             return true;
         }
 
+        /**
+         * The plays first: that read never waits for the osu! limiter, and the stats read after it may (a cache
+         * miss sends two calls 1.2 s apart), which would leave no slot free now for the plays.
+         */
         @Override
-        List<Match> matches(UserAccount user, Resolved target, OsuStats stats) {
-            String ruleset = stats.osu() == null ? null : stats.osu().ruleset();
-            return osu.recentPlays(user, ruleset, ReaderSupport.share(share, PollerShare.Pool.OSU))
-                    .orElse(List.of()).stream().map(OsuReader::match).toList();
+        public ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats, boolean matches) {
+            if (!matches) {
+                return super.read(user, target, ruleStats, false);
+            }
+            return ReaderSupport.guarded(provider(), () -> {
+                List<Match> plays = osu.recentPlays(user, ReaderSupport.share(share, PollerShare.Pool.OSU))
+                        .orElse(List.of()).stream().map(OsuReader::match).toList();
+                ReadResult stats = super.read(user, target, ruleStats, false);
+                return stats instanceof ReadResult.Ok ok
+                        ? new ReadResult.Ok(new Snapshot(ok.snapshot().unlocked(), ok.snapshot().stats(), plays))
+                        : stats;
+            });
         }
 
         static Match match(OsuData.Score score) {
