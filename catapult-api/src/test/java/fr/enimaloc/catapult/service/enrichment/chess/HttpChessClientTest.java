@@ -407,15 +407,48 @@ class HttpChessClientTest {
 
         assertThat(games).containsExactly(
                 new ChesscomFinishedGame("https://www.chess.com/game/live/130000000001",
-                        Instant.ofEpochSecond(1764583200L), "rapid", "white", "Someone", 1498, "win", 1512),
+                        Instant.ofEpochSecond(1764583200L), "rapid", "white", "Someone", 1498, "win", 1512, true),
                 new ChesscomFinishedGame("https://www.chess.com/game/live/130000000002",
-                        Instant.ofEpochSecond(1764586800L), "blitz", "black", "MagnusFan", 1820, "draw", 1431),
+                        Instant.ofEpochSecond(1764586800L), "blitz", "black", "MagnusFan", 1820, "draw", 1431, true),
                 new ChesscomFinishedGame("https://www.chess.com/game/daily/130000000003",
-                        Instant.ofEpochSecond(1764590400L), "daily960", "white", "Rival", 1700, "loss", 1650));
+                        Instant.ofEpochSecond(1764590400L), "daily960", "white", "Rival", 1700, "loss", 1650, false));
         // the poller's route: never waits for the site's slot
         assertThat(limiter.callsNow).containsExactly(ChessSite.CHESSCOM);
         assertThat(limiter.calls).isEmpty();
         server.verify();
+    }
+
+    @Test
+    void chesscomArchiveIsAskedAgainConditionallyAndReusedWhenNotModified() throws IOException {
+        String url = CHESSCOM + "hikaru/games/2026/03";
+        server.expect(requestTo(url)).andRespond(withSuccess(fixture("chesscom-archive.json"),
+                MediaType.APPLICATION_JSON).header(HttpHeaders.ETAG, "\"v1\"")
+                .header(HttpHeaders.LAST_MODIFIED, "Thu, 05 Mar 2026 10:00:00 GMT"));
+        server.expect(requestTo(url)).andExpect(header(HttpHeaders.IF_NONE_MATCH, "\"v1\""))
+                .andExpect(header(HttpHeaders.IF_MODIFIED_SINCE, "Thu, 05 Mar 2026 10:00:00 GMT"))
+                .andRespond(withStatus(HttpStatus.NOT_MODIFIED));
+
+        List<ChesscomFinishedGame> first = client.chesscomArchive("hikaru", YearMonth.of(2026, 3));
+        List<ChesscomFinishedGame> again = client.chesscomArchive("Hikaru", YearMonth.of(2026, 3));
+
+        assertThat(again).hasSize(3).isEqualTo(first);
+        server.verify();
+    }
+
+    @Test
+    void aChesscomArchiveOverTheCapIsNoGamesNotAnOutage() throws IOException {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer small = MockRestServiceServer.bindTo(builder).build();
+        HttpChessClient capped = new HttpChessClient(builder.build(), limiter, 64);
+        small.expect(requestTo(CHESSCOM + "hikaru/games/2026/03")).andRespond(withSuccess(
+                fixture("chesscom-archive.json"), MediaType.APPLICATION_JSON).header(HttpHeaders.ETAG, "\"big\""));
+        small.expect(requestTo(CHESSCOM + "hikaru/games/2026/03")).andExpect(header(HttpHeaders.IF_NONE_MATCH,
+                "\"big\"")).andRespond(withStatus(HttpStatus.NOT_MODIFIED));
+
+        assertThat(capped.chesscomArchive("hikaru", YearMonth.of(2026, 3))).isEmpty();
+        // still known as too big: not downloaded again
+        assertThat(capped.chesscomArchive("hikaru", YearMonth.of(2026, 3))).isEmpty();
+        small.verify();
     }
 
     @Test

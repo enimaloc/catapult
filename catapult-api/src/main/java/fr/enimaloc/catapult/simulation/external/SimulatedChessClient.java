@@ -102,7 +102,7 @@ public class SimulatedChessClient implements ChessClient {
             int lostSoFar = n / 3;
             games.add(new ChesscomFinishedGame("https://www.chess.com/game/live/" + (140_000_000_000L + n), end,
                     "rapid", n % 2 == 1 ? "white" : "black", "SimulatedRival", 1_540, lost ? "loss" : "win",
-                    CHESSCOM_RAPID + (n - lostSoFar) * 8 - lostSoFar * 7));
+                    CHESSCOM_RAPID + (n - lostSoFar) * 8 - lostSoFar * 7, true));
         }
         return games;
     }

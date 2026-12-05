@@ -70,7 +70,7 @@ class SimulatedChessClientTest {
         assertThat(archive.getLast().endTime()).isEqualTo(Instant.parse("2026-12-04T12:30:00Z"));
         assertThat(archive.getLast().ratingAfter())
                 .isEqualTo(chess.chesscomStats("sim").modes().get("rapid").rating());
-        assertThat(archive).allMatch(game -> "rapid".equals(game.timeClass()));
+        assertThat(archive).allMatch(game -> "rapid".equals(game.timeClass()) && game.rated());
         assertThat(chess.chesscomArchive("sim", YearMonth.of(2026, 11))).isEmpty();
 
         List<LichessGame> lichess = chess.lichessGames("sim", 5);

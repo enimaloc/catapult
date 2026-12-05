@@ -1,6 +1,9 @@
 package fr.enimaloc.catapult.service.enrichment.chess;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import fr.enimaloc.catapult.service.enrichment.EnrichmentUserAgent;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.client.ClientHttpRequestFactory;
@@ -38,6 +41,7 @@ import java.util.function.Supplier;
  * request goes through the {@link ChessRateLimiter} (one in flight per site; the finished games never wait for the
  * slot); a 429 pauses the site.
  */
+@Slf4j
 @Component
 public class HttpChessClient implements ChessClient {
 
@@ -72,12 +76,46 @@ public class HttpChessClient implements ChessClient {
     /** The Lichess puzzle rating, which is not a rating of games. */
     private static final String PUZZLE = "puzzle";
 
-    private record Answer(int status, String retryAfter, byte[] body, boolean tooBig) {
+    private record Answer(int status, String retryAfter, byte[] body, boolean tooBig, String etag,
+                          String lastModified) {
     }
+
+    /**
+     * A monthly archive read before: its validators, to ask again conditionally, and its games ({@code tooBig}: over
+     * the cap, kept as no games and not downloaded again while it does not change).
+     */
+    private record Archive(String etag, String lastModified, List<ChesscomFinishedGame> games, boolean tooBig) {
+    }
+
+    /** The parts of a Chess.com archive read; everything else (the PGN first) is skipped, never kept. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record ArchiveJson(List<ArchiveGameJson> games) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record ArchiveGameJson(String url, @JsonProperty("end_time") Long endTime,
+                                   @JsonProperty("time_class") String timeClass, String rules, Boolean rated,
+                                   ArchiveSideJson white, ArchiveSideJson black) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record ArchiveSideJson(Integer rating, String result, String username) {
+    }
+
+    /** How many archives (a member and a month) are remembered for the conditional requests. */
+    private static final int ARCHIVES_KEPT = 500;
 
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final RestClient restClient;
     private final ChessRateLimiter limiter;
+    private final int archiveMaxBytes;
+    /** The archives read, by lowercase name and month, least recently used first. */
+    private final Map<String, Archive> archives = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Archive> eldest) {
+            return size() > ARCHIVES_KEPT;
+        }
+    };
 
     @Autowired
     public HttpChessClient(RestClient.Builder builder, ChessRateLimiter limiter) {
@@ -85,8 +123,13 @@ public class HttpChessClient implements ChessClient {
     }
 
     HttpChessClient(RestClient restClient, ChessRateLimiter limiter) {
+        this(restClient, limiter, ARCHIVE_MAX_BYTES);
+    }
+
+    HttpChessClient(RestClient restClient, ChessRateLimiter limiter, int archiveMaxBytes) {
         this.restClient = restClient;
         this.limiter = limiter;
+        this.archiveMaxBytes = archiveMaxBytes;
     }
 
     /** The transport: never follows a redirect, 5 s to connect, 10 s to read. */
@@ -219,38 +262,84 @@ public class HttpChessClient implements ChessClient {
 
     // --- finished games (the game events poller: never waits for the site's slot) ---
 
+    /**
+     * Asked again with the archive's validators ({@code If-None-Match}, {@code If-Modified-Since}): unchanged (304),
+     * the games parsed before are given again. An archive over the cap is no games (logged once), never an outage.
+     */
     @Override
     public List<ChesscomFinishedGame> chesscomArchive(String username, YearMonth month) {
         String me = username.toLowerCase(Locale.ROOT);
+        String key = me + "|" + month;
         URI uri = chesscom(username, "games", String.valueOf(month.getYear()),
                 String.format(Locale.ROOT, "%02d", month.getMonthValue()));
-        JsonNode json = object(json(ChessSite.CHESSCOM,
-                fetch(ChessSite.CHESSCOM, uri, JSON, ARCHIVE_MAX_BYTES, false, chesscomNotFound())));
-        if (!json.path("games").isArray()) {
+        Archive known;
+        synchronized (archives) {
+            known = archives.get(key);
+        }
+        Map<String, String> conditions = new LinkedHashMap<>();
+        if (known != null && known.etag() != null) {
+            conditions.put(HttpHeaders.IF_NONE_MATCH, known.etag());
+        }
+        if (known != null && known.lastModified() != null) {
+            conditions.put(HttpHeaders.IF_MODIFIED_SINCE, known.lastModified());
+        }
+        Answer answer = exchange(ChessSite.CHESSCOM, uri, JSON, archiveMaxBytes, false, conditions);
+        if (answer.status() == 304 && known != null) {
+            return known.games();
+        }
+        if (answer.tooBig()) {
+            if (known == null || !known.tooBig()) {
+                log.warn("Chess.com archive {} of a member is over {} bytes: its games are not followed", month,
+                        archiveMaxBytes);
+            }
+            remember(key, new Archive(answer.etag(), answer.lastModified(), List.of(), true));
+            return List.of();
+        }
+        ArchiveJson json;
+        try {
+            json = mapper.readValue(interpret(ChessSite.CHESSCOM, answer, chesscomNotFound()), ArchiveJson.class);
+        } catch (JacksonException e) {
+            throw garbled();
+        }
+        if (json == null || json.games() == null) {
             throw garbled();
         }
         List<ChesscomFinishedGame> games = new ArrayList<>();
-        for (JsonNode game : json.get("games")) {
-            String url = text(game.path("url"));
-            Instant end = seconds(game.path("end_time"));
-            JsonNode white = game.path("white");
-            JsonNode black = game.path("black");
-            if (url == null || end == null || !white.isObject() || !black.isObject()) {
+        for (ArchiveGameJson game : json.games()) {
+            if (game == null || blank(game.url()) == null || game.endTime() == null || game.endTime() <= 0
+                    || game.white() == null || game.black() == null) {
                 throw garbled();
             }
-            String color = me.equals(lower(text(white.path("username")))) ? "white"
-                    : me.equals(lower(text(black.path("username")))) ? "black" : null;
+            String color = me.equals(lower(game.white().username())) ? "white"
+                    : me.equals(lower(game.black().username())) ? "black" : null;
             if (color == null) {
                 // not one of theirs (a renamed account): nothing to tell from it
                 continue;
             }
-            JsonNode mine = "white".equals(color) ? white : black;
-            JsonNode theirs = "white".equals(color) ? black : white;
-            games.add(new ChesscomFinishedGame(url, end, timeClass(text(game.path("time_class")),
-                    text(game.path("rules"))), color, text(theirs.path("username")), integer(theirs.path("rating")),
-                    chesscomResult(text(mine.path("result"))), integer(mine.path("rating"))));
+            ArchiveSideJson mine = "white".equals(color) ? game.white() : game.black();
+            ArchiveSideJson theirs = "white".equals(color) ? game.black() : game.white();
+            games.add(new ChesscomFinishedGame(game.url(), Instant.ofEpochSecond(game.endTime()),
+                    timeClass(game.timeClass(), game.rules()), color, blank(theirs.username()), theirs.rating(),
+                    chesscomResult(blank(mine.result())), mine.rating(), !Boolean.FALSE.equals(game.rated())));
         }
-        return games;
+        List<ChesscomFinishedGame> kept = List.copyOf(games);
+        remember(key, new Archive(answer.etag(), answer.lastModified(), kept, false));
+        return kept;
+    }
+
+    private void remember(String key, Archive archive) {
+        synchronized (archives) {
+            if (archive.etag() == null && archive.lastModified() == null) {
+                // nothing to ask conditionally with: only a too-big archive is worth remembering (to log it once)
+                if (archive.tooBig()) {
+                    archives.put(key, archive);
+                } else {
+                    archives.remove(key);
+                }
+            } else {
+                archives.put(key, archive);
+            }
+        }
     }
 
     /** The time class as the stats name it; another variant by its rules ({@code crazyhouse}, {@code chess960}). */
@@ -320,29 +409,39 @@ public class HttpChessClient implements ChessClient {
     /** The body of a 2xx answer, through the limiter (waiting for the slot or not); throws on anything else. */
     private byte[] fetch(ChessSite site, URI uri, String accept, int maxBytes, boolean wait,
                          Predicate<JsonNode> notFound) {
+        return interpret(site, exchange(site, uri, accept, maxBytes, wait, Map.of()), notFound);
+    }
+
+    /** The answer as it came, through the limiter (waiting for the slot or not), with {@code headers} sent. */
+    private Answer exchange(ChessSite site, URI uri, String accept, int maxBytes, boolean wait,
+                            Map<String, String> headers) {
         Supplier<Answer> request = () -> {
-            Answer answer = send(uri, accept, maxBytes);
+            Answer answer = send(uri, accept, maxBytes, headers);
             if (answer.status() == 429) {
                 // paused before the slot is given back: the next caller in line is refused, never sent
                 limiter.pause(site, retryAfter(answer.retryAfter()));
             }
             return answer;
         };
-        return interpret(site, wait ? limiter.call(site, request) : limiter.tryCall(site, request), notFound);
+        return wait ? limiter.call(site, request) : limiter.tryCall(site, request);
     }
 
-    private Answer send(URI uri, String accept, int maxBytes) {
+    private Answer send(URI uri, String accept, int maxBytes, Map<String, String> headers) {
         try {
             return restClient.get().uri(uri).header(HttpHeaders.ACCEPT, accept)
                     .header(HttpHeaders.USER_AGENT, EnrichmentUserAgent.VALUE)
+                    .headers(h -> headers.forEach(h::set))
                     .exchange((req, res) -> {
                         int status = res.getStatusCode().value();
-                        String retryAfter = res.getHeaders().getFirst(HttpHeaders.RETRY_AFTER);
+                        HttpHeaders got = res.getHeaders();
+                        String retryAfter = got.getFirst(HttpHeaders.RETRY_AFTER);
+                        String etag = got.getFirst(HttpHeaders.ETAG);
+                        String lastModified = got.getFirst(HttpHeaders.LAST_MODIFIED);
                         if (status != 404 && !res.getStatusCode().is2xxSuccessful()) {
-                            return new Answer(status, retryAfter, null, false);
+                            return new Answer(status, retryAfter, null, false, etag, lastModified);
                         }
                         byte[] body = readLimited(res.getBody(), maxBytes);
-                        return new Answer(status, retryAfter, body, body == null);
+                        return new Answer(status, retryAfter, body, body == null, etag, lastModified);
                     });
         } catch (RestClientException e) {
             throw new ChessUnavailableException("the chess site request failed");
@@ -426,6 +525,11 @@ public class HttpChessClient implements ChessClient {
 
     private static Integer integer(JsonNode node) {
         return node.isNumber() ? node.asInt() : null;
+    }
+
+    /** The text, null when blank. */
+    private static String blank(String text) {
+        return text == null || text.isBlank() ? null : text;
     }
 
     private static Instant millis(JsonNode node) {

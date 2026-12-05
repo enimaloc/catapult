@@ -219,7 +219,7 @@ class PublisherReadersTest {
     }
 
     private static ChesscomFinishedGame chesscomGame(String url, Instant end, String result, int ratingAfter) {
-        return new ChesscomFinishedGame(url, end, "rapid", "white", "Someone", 1498, result, ratingAfter);
+        return new ChesscomFinishedGame(url, end, "rapid", "white", "Someone", 1498, result, ratingAfter, true);
     }
 
     /** One reading of the chess reader with the matches wanted. */
@@ -245,7 +245,7 @@ class PublisherReadersTest {
         when(chess.forDetected(eq(user), eq(game), eq("1"), any()))
                 .thenReturn(Optional.of(chessStats(1500, GAME_END.minusSeconds(3600))));
         chesscomGames(List.of(new ChesscomFinishedGame("https://www.chess.com/game/live/2", GAME_END, "blitz",
-                "black", "MagnusFan", 1820, "draw", 1431)));
+                "black", "MagnusFan", 1820, "draw", 1431, true)));
 
         Match match = readChess().matches().getFirst();
 
@@ -363,6 +363,23 @@ class PublisherReadersTest {
         // the rating after the earlier game of the same time class, not 1500
         assertThat(reader.ratingDelta(user, new Resolved(ProviderKey.CHESS, "1"), match))
                 .contains(Map.of("ratingDelta", 7));
+    }
+
+    @Test
+    void anUnratedChesscomGameHasNoRatingChange() {
+        StatsReader reader = readers.reader(ProviderKey.CHESS);
+        when(chess.forDetected(eq(user), eq(game), eq("1"), any()))
+                .thenReturn(Optional.of(chessStats(1500, GAME_END.minusSeconds(3600))));
+        chesscomGames(List.of());
+        now.set(GAME_END.minusSeconds(60));
+        readChess();
+        chesscomGames(List.of(new ChesscomFinishedGame("https://www.chess.com/game/live/1", GAME_END, "rapid",
+                "white", "Someone", 1498, "win", 1512, false)));
+        now.set(GAME_END.plusSeconds(60));
+        Match match = readChess().matches().getFirst();
+
+        assertThat(match.detail()).containsEntry("rated", false);
+        assertThat(reader.ratingDelta(user, new Resolved(ProviderKey.CHESS, "1"), match)).isEmpty();
     }
 
     @Test

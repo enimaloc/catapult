@@ -632,6 +632,10 @@ public class PublisherReaders {
             Map<String, Earlier> earlier = new HashMap<>();
             Map<String, ChesscomFinishedGame> lastOfClass = new HashMap<>();
             for (ChesscomFinishedGame game : archive) {
+                if (!game.rated()) {
+                    // an unrated game moves no rating: it is no one's earlier game
+                    continue;
+                }
                 ChesscomFinishedGame last = lastOfClass.put(String.valueOf(game.timeClass()), game);
                 if (last != null) {
                     earlier.put(game.url(), new Earlier(last.endTime(), last.ratingAfter()));
@@ -651,12 +655,13 @@ public class PublisherReaders {
          * A Chess.com game's change: its rating after the game against the one before, which is the previous
          * reading's rating of that time class when it can be trusted (read within the last minutes, last played
          * before this game and not before the earlier game of the archive), else the rating the earlier game of the
-         * archive left. Lichess games bring theirs.
+         * archive left. Lichess games bring theirs; an unrated game has none.
          */
         @Override
         public Optional<Map<String, Object>> ratingDelta(UserAccount user, Resolved target, Match match) {
             Memory known = memory.get(user.getId());
             if (!"chesscom".equals(match.detail().get("site")) || known == null
+                    || Boolean.FALSE.equals(match.detail().get("rated"))
                     || !(match.detail().get("rating") instanceof Integer after)) {
                 return Optional.empty();
             }
@@ -703,6 +708,7 @@ public class PublisherReaders {
             putIfPresent(detail, "opponent", game.opponent());
             putIfPresent(detail, "opponentRating", game.opponentRating());
             putIfPresent(detail, "rating", game.ratingAfter());
+            detail.put("rated", game.rated());
             detail.put("url", game.url());
             return new Match(game.url(), null, game.endTime(), game.result(), null,
                     MatchSummaries.summary(ProviderKey.CHESS, game.result(), detail), detail);
