@@ -158,6 +158,7 @@ import fr.enimaloc.catapult.common.dto.binding.CustomBindingSaveResult;
 import fr.enimaloc.catapult.common.dto.binding.CustomBindingsStateDto;
 import fr.enimaloc.catapult.service.ActivationOutcome;
 import fr.enimaloc.catapult.service.CustomBindingSave;
+import fr.enimaloc.catapult.service.WebhookDeletion;
 import tools.jackson.databind.JsonNode;
 import fr.enimaloc.catapult.service.ApiService;
 import fr.enimaloc.catapult.common.error.ErrorCode;
@@ -2210,9 +2211,13 @@ public class RealApiService implements ApiService {
     }
 
     @Override
-    public int deleteWebhook(String username, UUID id) {
-        return onChannel(username, userId -> client.delete("/api/internal/users/{userId}/webhooks/{webhookId}",
-                userId, id), status -> status);
+    public WebhookDeletion deleteWebhook(String username, UUID id) {
+        ApiClient.Result<Void> result = onChannel(username, userId -> client.call(HttpMethod.DELETE,
+                "/api/internal/users/{userId}/webhooks/{webhookId}", null, Void.class, userId, id),
+                status -> new ApiClient.Result<>(status, null));
+        fr.enimaloc.catapult.common.dto.webhook.WebhookUsageDto[] usages = result.error() == null ? null
+                : result.error().property("usages", fr.enimaloc.catapult.common.dto.webhook.WebhookUsageDto[].class);
+        return new WebhookDeletion(result.status(), usages == null ? null : List.of(usages));
     }
 
     @Override

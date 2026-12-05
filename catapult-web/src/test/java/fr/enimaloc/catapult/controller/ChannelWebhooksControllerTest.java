@@ -11,6 +11,8 @@ import fr.enimaloc.catapult.common.error.ErrorCode;
 import fr.enimaloc.catapult.security.WebSecurityConfig;
 import fr.enimaloc.catapult.service.ApiService;
 import fr.enimaloc.catapult.service.CustomBindingSave;
+import fr.enimaloc.catapult.service.WebhookDeletion;
+import fr.enimaloc.catapult.common.dto.webhook.WebhookUsageDto;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -79,7 +81,7 @@ class ChannelWebhooksControllerTest {
     @Test
     void update_delete_secret_test_deliveries() throws Exception {
         when(apiService.updateWebhook("enimaloc", ID, REQUEST)).thenReturn(new CustomBindingSave<>(200, DTO, null));
-        when(apiService.deleteWebhook("enimaloc", ID)).thenReturn(204);
+        when(apiService.deleteWebhook("enimaloc", ID)).thenReturn(new WebhookDeletion(204));
         when(apiService.regenerateWebhookSecret("enimaloc", ID))
                 .thenReturn(new CustomBindingSave<>(200, new WebhookSecretDto("whsec_y"), null));
         when(apiService.testWebhook("enimaloc", ID, new WebhookTestRequest("stream.started"))).thenReturn(202);
@@ -98,6 +100,22 @@ class ChannelWebhooksControllerTest {
                 .andExpect(status().isNoContent());
         mvc.perform(get("/channel/enimaloc/webhooks/" + ID + "/deliveries")).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].statusCode").value(204));
+    }
+
+    @Test
+    void refusedDeletionShowsWhereTheWebhookIsUsed() throws Exception {
+        when(apiService.deleteWebhook("enimaloc", ID)).thenReturn(new WebhookDeletion(409, List.of(
+                new WebhookUsageDto("BINDING", ID, "League of Legends", "MATCH_ENDED", null),
+                new WebhookUsageDto("ALL_GAMES", null, null, "ACHIEVEMENTS", null))));
+
+        mvc.perform(post("/channel/enimaloc/webhooks/" + ID + "/delete").with(csrf()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("webhook_in_use"))
+                .andExpect(jsonPath("$.usages[0].scope").value("BINDING"))
+                .andExpect(jsonPath("$.usages[0].gameName").value("League of Legends"))
+                .andExpect(jsonPath("$.usages[0].line").value("MATCH_ENDED"))
+                .andExpect(jsonPath("$.usages[1].scope").value("ALL_GAMES"))
+                .andExpect(jsonPath("$.usages[1].line").value("ACHIEVEMENTS"));
     }
 
     @Test

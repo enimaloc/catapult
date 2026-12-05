@@ -161,6 +161,20 @@ class ApiChannelWebhooksControllerTest {
     }
 
     @Test
+    void deletingAUsedWebhookAnswers409WithItsUsages() throws Exception {
+        org.mockito.Mockito.doThrow(new fr.enimaloc.catapult.api.error.ApiProblem(
+                fr.enimaloc.catapult.common.error.ErrorCode.WEBHOOK_IN_USE, "In use", java.util.Map.of("usages",
+                List.of(new fr.enimaloc.catapult.common.dto.webhook.WebhookUsageDto("BINDING", id,
+                        "League of Legends", "MATCH_ENDED", null))))).when(service).delete(owner, id);
+
+        mvc.perform(delete(base() + "/" + id).with(as(owner)).with(csrf())).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("webhook_in_use"))
+                .andExpect(jsonPath("$.usages[0].scope").value("BINDING"))
+                .andExpect(jsonPath("$.usages[0].gameName").value("League of Legends"))
+                .andExpect(jsonPath("$.usages[0].line").value("MATCH_ENDED"));
+    }
+
+    @Test
     void update_delete_secret_test_deliveries() throws Exception {
         when(service.update(owner, id, REQUEST)).thenReturn(dto);
         when(service.regenerateSecret(owner, id)).thenReturn(new WebhookSecretDto("whsec_y"));

@@ -848,8 +848,8 @@ public interface ApiService {
     CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookCreatedDto> createWebhook(String username, fr.enimaloc.catapult.common.dto.webhook.WebhookRequest request);
     /** Saves an edit (a null URL keeps the saved one); catapult-api's status with the saved webhook. */
     CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookDto> updateWebhook(String username, UUID id, fr.enimaloc.catapult.common.dto.webhook.WebhookRequest request);
-    /** catapult-api's status (204), 502 when unreachable. */
-    int deleteWebhook(String username, UUID id);
+    /** catapult-api's status (204), 502 when unreachable; a 409 says which cards still use the webhook. */
+    WebhookDeletion deleteWebhook(String username, UUID id);
     /** A new signing secret, shown once. */
     CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookSecretDto> regenerateWebhookSecret(String username, UUID id);
     /** Queues a test delivery; catapult-api's status (202), 502 when unreachable. */

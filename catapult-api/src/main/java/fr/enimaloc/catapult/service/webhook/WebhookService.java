@@ -6,6 +6,8 @@ import fr.enimaloc.catapult.common.dto.webhook.WebhookDeliveryDto;
 import fr.enimaloc.catapult.common.dto.webhook.WebhookDto;
 import fr.enimaloc.catapult.common.dto.webhook.WebhookRequest;
 import fr.enimaloc.catapult.common.dto.webhook.WebhookSecretDto;
+import fr.enimaloc.catapult.common.dto.webhook.WebhookUsageDto;
+import fr.enimaloc.catapult.service.gameevents.GameEventRouteService;
 import fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest;
 import fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto;
 import fr.enimaloc.catapult.common.error.ErrorCode;
@@ -35,6 +37,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.OptionalInt;
 import java.util.UUID;
 
@@ -63,19 +66,22 @@ public class WebhookService {
     private final TokenEncryptionService encryption;
     private final WebhookEnqueuer enqueuer;
     private final UserAccountRepository users;
+    private final GameEventRouteService routes;
     private final Clock clock;
 
     @Autowired
     public WebhookService(WebhookRepository webhooks, WebhookDeliveryRepository deliveries, WebhookGate gate,
                           PremiumService premium, PremiumUiGate premiumUi, WebhookUrlGuard urlGuard,
-                          TokenEncryptionService encryption, WebhookEnqueuer enqueuer, UserAccountRepository users) {
-        this(webhooks, deliveries, gate, premium, premiumUi, urlGuard, encryption, enqueuer, users, Clock.systemUTC());
+                          TokenEncryptionService encryption, WebhookEnqueuer enqueuer, UserAccountRepository users,
+                          GameEventRouteService routes) {
+        this(webhooks, deliveries, gate, premium, premiumUi, urlGuard, encryption, enqueuer, users, routes,
+                Clock.systemUTC());
     }
 
     WebhookService(WebhookRepository webhooks, WebhookDeliveryRepository deliveries, WebhookGate gate,
                    PremiumService premium, PremiumUiGate premiumUi, WebhookUrlGuard urlGuard,
                    TokenEncryptionService encryption, WebhookEnqueuer enqueuer, UserAccountRepository users,
-                   Clock clock) {
+                   GameEventRouteService routes, Clock clock) {
         this.webhooks = webhooks;
         this.deliveries = deliveries;
         this.gate = gate;
@@ -85,6 +91,7 @@ public class WebhookService {
         this.encryption = encryption;
         this.enqueuer = enqueuer;
         this.users = users;
+        this.routes = routes;
         this.clock = clock;
     }
 
@@ -147,7 +154,15 @@ public class WebhookService {
 
     public void delete(UserAccount user, UUID id) {
         gate.requireEnabled(user);
-        webhooks.delete(owned(user, id));
+        Webhook webhook = owned(user, id);
+        List<WebhookUsageDto> usages = routes.usagesOf(webhook.getId()).stream()
+                .map(usage -> new WebhookUsageDto(usage.scope().name(), usage.bindingId(), usage.gameName(),
+                        usage.line().name(), usage.ruleLabel())).toList();
+        if (!usages.isEmpty()) {
+            throw new ApiProblem(ErrorCode.WEBHOOK_IN_USE, "The webhook is still used by game event cards",
+                    Map.of("usages", usages));
+        }
+        webhooks.delete(webhook);
     }
 
     public WebhookSecretDto regenerateSecret(UserAccount user, UUID id) {
@@ -237,8 +252,13 @@ public class WebhookService {
                 throw new ApiProblem(ErrorCode.INVALID, "Unknown event: " + event);
             }
         }
-        return String.join(",", events.stream().distinct().filter(event -> !OutboundEventType.isGameEventWire(event))
-                .toList());
+        List<String> channelEvents = events.stream().distinct().filter(event -> !OutboundEventType.isGameEventWire(event))
+                .toList();
+        if (channelEvents.isEmpty()) {
+            // game events are routed by their cards, so a request listing only those subscribes to nothing
+            throw new ApiProblem(ErrorCode.INVALID, "Pick at least one event");
+        }
+        return String.join(",", channelEvents);
     }
 
     private WebhookDto toDto(Webhook webhook) {

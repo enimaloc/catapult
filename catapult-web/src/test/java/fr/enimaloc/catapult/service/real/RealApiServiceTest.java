@@ -3039,6 +3039,23 @@ class RealApiServiceTest {
     }
 
     @Test
+    void deleteWebhook_keepsTheUsagesOfAUsedOne() {
+        expect(HttpMethod.DELETE, channel("streamer") + "/webhooks/" + WH_ID).andRespond(withStatus(HttpStatus.CONFLICT)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body("{\"status\":409,\"detail\":\"used\",\"code\":\"webhook_in_use\",\"usages\":["
+                        + "{\"scope\":\"BINDING\",\"bindingId\":null,\"gameName\":\"League of Legends\","
+                        + "\"line\":\"MATCH_ENDED\",\"ruleLabel\":null}]}"));
+
+        var deletion = service.deleteWebhook("streamer", WH_ID);
+
+        assertThat(deletion.status()).isEqualTo(409);
+        assertThat(deletion.usages()).singleElement().satisfies(usage -> {
+            assertThat(usage.gameName()).isEqualTo("League of Legends");
+            assertThat(usage.line()).isEqualTo("MATCH_ENDED");
+        });
+    }
+
+    @Test
     void updateDeleteSecretTestAndDeliveries_goToTheInternalRoutes() {
         String base = channel("streamer") + "/webhooks/" + WH_ID;
         respond(HttpMethod.PUT, base, WH_JSON);
@@ -3051,7 +3068,7 @@ class RealApiServiceTest {
                 + "\"createdAt\":\"2026-11-30T20:00:00Z\"}]");
 
         assertThat(service.updateWebhook("streamer", WH_ID, WH_REQUEST).body().name()).isEqualTo("Discord");
-        assertThat(service.deleteWebhook("streamer", WH_ID)).isEqualTo(204);
+        assertThat(service.deleteWebhook("streamer", WH_ID).status()).isEqualTo(204);
         assertThat(service.regenerateWebhookSecret("streamer", WH_ID).body().secret()).isEqualTo("whsec_y");
         assertThat(service.testWebhook("streamer", WH_ID, new fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest("stream.started"))).isEqualTo(202);
         assertThat(service.webhookDeliveries("streamer", WH_ID)).singleElement()

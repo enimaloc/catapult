@@ -9,6 +9,8 @@ import fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest;
 import fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto;
 import fr.enimaloc.catapult.common.error.ErrorCode;
 import fr.enimaloc.catapult.service.CustomBindingSave;
+import fr.enimaloc.catapult.service.WebhookDeletion;
+import fr.enimaloc.catapult.common.dto.webhook.WebhookUsageDto;
 
 import java.net.URI;
 import java.security.SecureRandom;
@@ -40,6 +42,8 @@ class MockWebhooks {
 
     private final Map<UUID, WebhookDto> webhooks = new LinkedHashMap<>();
     private final Map<UUID, List<WebhookDeliveryDto>> deliveries = new HashMap<>();
+    /** Webhooks whose pretended routes were already refused once. */
+    private final java.util.Set<UUID> cleared = new java.util.HashSet<>();
 
     synchronized WebhooksStateDto state(boolean premium, boolean premiumUi) {
         return new WebhooksStateDto(List.copyOf(webhooks.values()), premiumUi && !premium ? FREE_LIMIT : null,
@@ -81,9 +85,23 @@ class MockWebhooks {
         return new CustomBindingSave<>(200, dto, null);
     }
 
-    synchronized int delete(UUID id) {
+    /**
+     * The mock has no routing cards yet: its oldest webhook is pretended to be routed to two, so its first
+     * deletion is refused with where (the member then "removes it from those cards"), the next one goes through.
+     */
+    synchronized WebhookDeletion delete(UUID id) {
+        if (!webhooks.containsKey(id)) {
+            return new WebhookDeletion(404);
+        }
+        if (id.equals(webhooks.keySet().iterator().next()) && cleared.add(id)) {
+            return new WebhookDeletion(409, List.of(
+                    new WebhookUsageDto("BINDING", UUID.randomUUID(), "League of Legends", "MATCH_ENDED", null),
+                    new WebhookUsageDto("ALL_GAMES", null, null, "ACHIEVEMENTS", null)));
+        }
         deliveries.remove(id);
-        return webhooks.remove(id) == null ? 404 : 204;
+        webhooks.remove(id);
+        cleared.remove(id);
+        return new WebhookDeletion(204);
     }
 
     synchronized CustomBindingSave<WebhookSecretDto> regenerateSecret(UUID id) {

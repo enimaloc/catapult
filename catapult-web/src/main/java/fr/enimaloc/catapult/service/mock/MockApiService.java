@@ -139,6 +139,7 @@ import fr.enimaloc.catapult.event.binding.CustomBindingChangedEvent;
 import fr.enimaloc.catapult.event.binding.CustomBindingsUpdatedEvent;
 import fr.enimaloc.catapult.service.ActivationOutcome;
 import fr.enimaloc.catapult.service.CustomBindingSave;
+import fr.enimaloc.catapult.service.WebhookDeletion;
 import fr.enimaloc.catapult.service.ApiService;
 import fr.enimaloc.catapult.service.http.ApiClient;
 import fr.enimaloc.catapult.twitchat.TwitchatDispatchHub;
@@ -2720,7 +2721,7 @@ public class MockApiService implements ApiService {
     }
 
     @Override
-    public int deleteWebhook(String username, UUID id) {
+    public WebhookDeletion deleteWebhook(String username, UUID id) {
         log.trace("deleteWebhook({}, {})", username, id);
         return currentData().webhooks().delete(id);
     }

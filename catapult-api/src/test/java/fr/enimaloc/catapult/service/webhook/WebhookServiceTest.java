@@ -7,7 +7,11 @@ import fr.enimaloc.catapult.common.dto.webhook.WebhookRequest;
 import fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest;
 import fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto;
 import fr.enimaloc.catapult.common.error.ErrorCode;
+import fr.enimaloc.catapult.common.dto.webhook.WebhookUsageDto;
 import fr.enimaloc.catapult.domain.account.UserAccount;
+import fr.enimaloc.catapult.domain.gameevents.EventLineKind;
+import fr.enimaloc.catapult.domain.gameevents.EventScope;
+import fr.enimaloc.catapult.service.gameevents.GameEventRouteService;
 import fr.enimaloc.catapult.domain.webhook.Webhook;
 import fr.enimaloc.catapult.domain.webhook.WebhookFormat;
 import fr.enimaloc.catapult.event.outbound.OutboundEvent;
@@ -60,6 +64,7 @@ class WebhookServiceTest {
     @Mock TokenEncryptionService encryption;
     @Mock WebhookEnqueuer enqueuer;
     @Mock fr.enimaloc.catapult.repository.account.UserAccountRepository users;
+    @Mock GameEventRouteService routes;
 
     WebhookService service;
     UserAccount user;
@@ -67,7 +72,7 @@ class WebhookServiceTest {
     @BeforeEach
     void setUp() {
         service = new WebhookService(webhooks, deliveries, gate, premium, premiumUi, urlGuard, encryption, enqueuer,
-                users, Clock.fixed(NOW, ZoneOffset.UTC));
+                users, routes, Clock.fixed(NOW, ZoneOffset.UTC));
         user = new UserAccount();
         user.setId(UUID.randomUUID());
         user.setTwitchUsername("streamer");
@@ -282,8 +287,46 @@ class WebhookServiceTest {
     }
 
     @Test
+    void deletingAWebhookUsedByACardIsRefusedWithItsUsages() {
+        Webhook webhook = stored("Discord");
+        UUID binding = UUID.randomUUID();
+        when(routes.usagesOf(webhook.getId())).thenReturn(List.of(
+                new GameEventRouteService.RouteUsage(EventScope.BINDING, binding, "League of Legends",
+                        EventLineKind.MATCH_ENDED, null),
+                new GameEventRouteService.RouteUsage(EventScope.ALL_GAMES, null, null,
+                        EventLineKind.ACHIEVEMENTS, null)));
+
+        assertThatThrownBy(() -> service.delete(user, webhook.getId())).isInstanceOfSatisfying(ApiProblem.class, p -> {
+            assertThat(p.code()).isEqualTo(ErrorCode.WEBHOOK_IN_USE);
+            assertThat(p.getStatusCode().value()).isEqualTo(409);
+            assertThat(p.getBody().getProperties().get("usages")).isEqualTo(List.of(
+                    new WebhookUsageDto("BINDING", binding, "League of Legends", "MATCH_ENDED", null),
+                    new WebhookUsageDto("ALL_GAMES", null, null, "ACHIEVEMENTS", null)));
+        });
+        verify(webhooks, never()).delete(any());
+    }
+
+    @Test
+    void deletingAnUnusedWebhookStillWorks() {
+        Webhook webhook = stored("Discord");
+        when(routes.usagesOf(webhook.getId())).thenReturn(List.of());
+
+        service.delete(user, webhook.getId());
+
+        verify(webhooks).delete(webhook);
+    }
+
+    @Test
+    void aRequestListingOnlyGameEventsIsRejectedLikeAnEmptyOne() {
+        assertThatThrownBy(() -> service.create(user,
+                new WebhookRequest("x", URL, "GENERIC", List.of("stats.changed", "achievement.unlocked"), null, true)))
+                .isInstanceOfSatisfying(ApiProblem.class, p -> assertThat(p.code()).isEqualTo(ErrorCode.INVALID));
+    }
+
+    @Test
     void deleteRemovesIt() {
         Webhook webhook = stored("Discord");
+        when(routes.usagesOf(webhook.getId())).thenReturn(List.of());
         service.delete(user, webhook.getId());
         verify(webhooks).delete(webhook);
     }

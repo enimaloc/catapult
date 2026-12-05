@@ -1739,6 +1739,10 @@ class MockApiServiceTest {
         assertThat(service.regenerateWebhookSecret(username, id).body().secret()).startsWith("whsec_");
         assertThat(service.testWebhook(username, id, new fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest("stream.started"))).isEqualTo(202);
         assertThat(service.webhookDeliveries(username, id)).hasSize(1);
-        assertThat(service.deleteWebhook(username, id)).isEqualTo(204);
+        var refused = service.deleteWebhook(username, id);
+        assertThat(refused.status()).isEqualTo(409);
+        assertThat(refused.usages()).extracting(usage -> usage.line()).containsExactly("MATCH_ENDED", "ACHIEVEMENTS");
+        assertThat(service.deleteWebhook(username, id).status()).isEqualTo(204);
+        assertThat(service.deleteWebhook(username, id).status()).isEqualTo(404);
     }
 }

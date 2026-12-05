@@ -23,7 +23,14 @@
                     data-label-delete=#{channel.webhooks.delete},
                     data-label-history=#{channel.webhooks.history},
                     data-label-no-delivery=#{channel.webhooks.no_delivery},
-                    data-label-too-many=#{channel.webhooks.error.too_many}">
+                    data-label-too-many=#{channel.webhooks.error.too_many},
+                    data-label-in-use=#{channel.webhooks.error.in_use},
+                    data-label-and=#{channel.webhooks.error.in_use_and},
+                    data-label-scope-all-games=#{channel.events.scope.all_games},
+                    data-label-scope-incomplete=#{channel.events.scope.incomplete},
+                    data-label-line-match-ended=#{channel.events.line.match_ended},
+                    data-label-line-achievements=#{channel.events.line.achievements},
+                    data-label-line-notable-stats=#{channel.events.line.notable_stats}">
     <div class="title-row">
         <h3 th:text="#{channel.webhooks.title}">Webhooks</h3>
         <span id="webhooks-count" class="webhooks-count" th:classappend="${state.limit() == null} ? 'hidden'"
