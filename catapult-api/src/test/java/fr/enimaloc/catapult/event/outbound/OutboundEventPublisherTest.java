@@ -133,7 +133,7 @@ class OutboundEventPublisherTest {
         OutboundData.AchievementInfo info = new OutboundData.AchievementInfo("ACH_WIN", "Victoire", "Gagner une partie",
                 "https://icon", new BigDecimal("12.5"), 10, NOW);
 
-        publisher.achievementUnlocked(user, "33214", "Fortnite", "steam", info);
+        publisher.achievementUnlocked(user, "33214", "Fortnite", "steam", info, Targets.NONE);
 
         OutboundEvent event = published();
         assertThat(event.type()).isEqualTo(OutboundEventType.ACHIEVEMENT_UNLOCKED);
@@ -143,18 +143,19 @@ class OutboundEventPublisherTest {
 
     @Test
     void statChanged_carriesBothValues() {
-        publisher.statChanged(user, "32399", "Counter-Strike", "faceit", ELO);
+        publisher.statChanged(user, "32399", "Counter-Strike", "faceit", ELO, Targets.NONE);
 
         OutboundEvent event = published();
         assertThat(event.type()).isEqualTo(OutboundEventType.STATS_CHANGED);
+        assertThat(event.targets()).isEqualTo(Targets.NONE);
         assertThat(event.data()).isEqualTo(new OutboundData.StatChanged(
                 new OutboundData.GameRef("32399", "Counter-Strike", null, null), "faceit", ELO));
     }
 
     @Test
     void thresholdCrossed_carriesTheDirection() {
-        publisher.thresholdCrossed(user, "32399", "Counter-Strike", "faceit", ELO, new BigDecimal("2000"), true);
-        publisher.thresholdCrossed(user, "32399", "Counter-Strike", "faceit", ELO, new BigDecimal("2000"), false);
+        publisher.thresholdCrossed(user, "32399", "Counter-Strike", "faceit", ELO, new BigDecimal("2000"), true, Targets.NONE);
+        publisher.thresholdCrossed(user, "32399", "Counter-Strike", "faceit", ELO, new BigDecimal("2000"), false, Targets.NONE);
 
         ArgumentCaptor<OutboundEvent> events = ArgumentCaptor.forClass(OutboundEvent.class);
         verify(this.events, org.mockito.Mockito.times(2)).publishEvent(events.capture());

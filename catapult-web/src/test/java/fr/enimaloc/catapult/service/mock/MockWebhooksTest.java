@@ -75,8 +75,9 @@ class MockWebhooksTest {
     }
 
     @Test
-    void offersTheGameEvents() {
-        assertThat(MockWebhooks.EVENT_TYPES).contains("achievement.unlocked", "stats.changed", "stats.threshold_crossed");
+    void doesNotOfferTheGameEventsForSubscription() {
+        assertThat(MockWebhooks.EVENT_TYPES).contains("stream.started")
+                .doesNotContain("achievement.unlocked", "stats.changed", "stats.threshold_crossed");
     }
 
     @Test

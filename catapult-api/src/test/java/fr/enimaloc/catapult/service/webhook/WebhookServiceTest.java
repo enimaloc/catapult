@@ -246,7 +246,7 @@ class WebhookServiceTest {
         WebhooksStateDto hidden = service.state(user);
         assertThat(hidden.limit()).isNull();
         assertThat(hidden.premiumUi()).isFalse();
-        assertThat(hidden.eventTypes()).hasSize(10).contains("stream.started", "achievement.unlocked");
+        assertThat(hidden.eventTypes()).hasSize(7).contains("stream.started").doesNotContain("achievement.unlocked");
 
         when(premiumUi.isOpenFor(user)).thenReturn(true);
         assertThat(service.state(user).limit()).isEqualTo(2);
@@ -333,5 +333,19 @@ class WebhookServiceTest {
         verify(enqueuer).enqueue(eq(webhook), event.capture(), eq(true));
         assertThat(event.getValue().type().wireName()).isEqualTo(wire);
         assertThat(new WebhookBodies().render(webhook, event.getValue(), UUID.randomUUID(), true)).isNotBlank();
+    }
+
+    @Test
+    void savingAWebhookDropsGameEventNamesFromItsSubscription() {
+        WebhookCreatedDto created = service.create(user, new WebhookRequest("x", URL, "GENERIC",
+                List.of("stream.started", "stats.changed", "achievement.unlocked"), null, true));
+
+        assertThat(created.webhook().events()).containsExactly("stream.started");
+    }
+
+    @Test
+    void theProposedSubscriptionListHasNoGameEvent() {
+        assertThat(service.stateIfEnabled(user).eventTypes()).contains("stream.started")
+                .doesNotContain("achievement.unlocked", "stats.changed", "stats.threshold_crossed");
     }
 }

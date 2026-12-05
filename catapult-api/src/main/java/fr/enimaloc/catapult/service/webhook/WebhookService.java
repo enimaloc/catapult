@@ -50,8 +50,9 @@ public class WebhookService {
     static final int NAME_MAX = 80;
     /** A member's Test button makes Catapult call a URL of theirs: once per member in this window, no more. */
     static final Duration TEST_INTERVAL = Duration.ofSeconds(10);
+    /** The events a webhook can subscribe to: channel events only, game events are routed by their rules. */
     private static final List<String> EVENT_TYPES = Arrays.stream(OutboundEventType.values())
-            .map(OutboundEventType::wireName).toList();
+            .filter(type -> !type.gameEvent()).map(OutboundEventType::wireName).toList();
 
     private final WebhookRepository webhooks;
     private final WebhookDeliveryRepository deliveries;
@@ -236,7 +237,8 @@ public class WebhookService {
                 throw new ApiProblem(ErrorCode.INVALID, "Unknown event: " + event);
             }
         }
-        return String.join(",", events.stream().distinct().toList());
+        return String.join(",", events.stream().distinct().filter(event -> !OutboundEventType.isGameEventWire(event))
+                .toList());
     }
 
     private WebhookDto toDto(Webhook webhook) {
@@ -244,7 +246,8 @@ public class WebhookService {
                 : deliveries.findFirstByWebhookOrderByCreatedAtDesc(webhook).orElse(null);
         List<String> events = Webhook.ALL_EVENTS.equals(webhook.getEvents())
                 ? List.of(Webhook.ALL_EVENTS)
-                : Arrays.stream(webhook.getEvents().split(",")).map(String::trim).toList();
+                : Arrays.stream(webhook.getEvents().split(",")).map(String::trim)
+                .filter(event -> !event.isEmpty() && !OutboundEventType.isGameEventWire(event)).toList();
         return new WebhookDto(webhook.getId(), webhook.getName(), webhook.getUrlHost(), webhook.getFormat().name(),
                 events, webhook.getDiscordContent(), webhook.isEnabled(), webhook.getDisabledReason(),
                 webhook.getConsecutiveFailures(), last == null ? null : last.getCreatedAt(),

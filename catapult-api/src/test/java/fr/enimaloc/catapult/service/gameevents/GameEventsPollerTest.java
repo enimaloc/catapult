@@ -245,11 +245,11 @@ class GameEventsPollerTest {
         readings.add(reading("A", "B"));
 
         poller.tick();
-        verify(publisher, never()).achievementUnlocked(any(), any(), any(), any(), any());
+        verify(publisher, never()).achievementUnlocked(any(), any(), any(), any(), any(), any());
         tick(Duration.ofSeconds(120));
 
         verify(publisher, times(1)).achievementUnlocked(eq(user), eq("32399"), eq("Counter-Strike"), eq("steam"),
-                eq(new OutboundData.AchievementInfo("B", "nB", "dB", "icon", null, null, null)));
+                eq(new OutboundData.AchievementInfo("B", "nB", "dB", "icon", null, null, null)), any());
     }
 
     @Test
@@ -261,7 +261,7 @@ class GameEventsPollerTest {
         games.put(user.getId(), new DetectedGame("440", GameBinding.SourceType.STEAM, "TF2"));
         tick(Duration.ofSeconds(120));
 
-        verify(publisher, never()).achievementUnlocked(any(), any(), any(), any(), any());
+        verify(publisher, never()).achievementUnlocked(any(), any(), any(), any(), any(), any());
         verify(steam, times(2)).resolve(eq(user), any(), any());
     }
 
@@ -275,7 +275,7 @@ class GameEventsPollerTest {
         when(streams.isLive(user)).thenReturn(true);
         tick(Duration.ofSeconds(120));
 
-        verify(publisher, never()).achievementUnlocked(any(), any(), any(), any(), any());
+        verify(publisher, never()).achievementUnlocked(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -288,7 +288,7 @@ class GameEventsPollerTest {
         tick(Duration.ofSeconds(120));
         tick(Duration.ofSeconds(120));
 
-        verify(publisher, times(1)).achievementUnlocked(any(), any(), any(), eq("steam"), any());
+        verify(publisher, times(1)).achievementUnlocked(any(), any(), any(), eq("steam"), any(), any());
     }
 
     @Test
@@ -311,11 +311,11 @@ class GameEventsPollerTest {
 
         poller.tick();
         tick(Duration.ofSeconds(120));
-        verify(publisher, never()).achievementUnlocked(any(), any(), any(), any(), any());
+        verify(publisher, never()).achievementUnlocked(any(), any(), any(), any(), any(), any());
         verify(activityLog).addEntry(eq(user.getId()), eq("INFO"), anyString());
 
         tick(Duration.ofSeconds(120));
-        verify(publisher, times(1)).achievementUnlocked(any(), any(), any(), any(), any());
+        verify(publisher, times(1)).achievementUnlocked(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -333,7 +333,7 @@ class GameEventsPollerTest {
         verify(steam, times(2)).read(eq(user), any(), eq(java.util.Set.of("total_kills")));
         verify(publisher).thresholdCrossed(eq(user), eq("32399"), eq("Counter-Strike"), eq("steam"),
                 eq(new OutboundData.StatDelta("total_kills", "Kills", "95", "101", new BigDecimal("95"),
-                        new BigDecimal("101"))), eq(new BigDecimal("100")), eq(true));
+                        new BigDecimal("101"))), eq(new BigDecimal("100")), eq(true), any());
     }
 
     @Test
@@ -389,7 +389,7 @@ class GameEventsPollerTest {
         tick(Duration.ofSeconds(120));
 
         verify(publisher, times(1)).achievementUnlocked(any(), any(), any(), any(),
-                eq(new OutboundData.AchievementInfo("C", "nC", "dC", "icon", null, null, null)));
-        verify(publisher, times(1)).achievementUnlocked(any(), any(), any(), any(), any());
+                eq(new OutboundData.AchievementInfo("C", "nC", "dC", "icon", null, null, null)), any());
+        verify(publisher, times(1)).achievementUnlocked(any(), any(), any(), any(), any(), any());
     }
 }

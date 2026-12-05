@@ -170,6 +170,9 @@ public class TwitchatEventDispatcher {
     @EventListener
     public void onOutboundEvent(OutboundEvent event) {
         UserAccount user = event.user();
+        if (event.targets() != null && !event.targets().twitchat()) {
+            return;
+        }
         switch (event.type()) {
             case CATEGORY_CHANGED_BY_CATAPULT -> {
                 OutboundData.CategoryChange change = (OutboundData.CategoryChange) event.data();

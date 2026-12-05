@@ -63,21 +63,22 @@ public class OutboundEventPublisher {
     }
 
     public void achievementUnlocked(UserAccount user, String twitchGameId, String gameName, String provider,
-                                    OutboundData.AchievementInfo achievement) {
+                                    OutboundData.AchievementInfo achievement, Targets targets) {
         publish(user, OutboundEventType.ACHIEVEMENT_UNLOCKED,
-                new OutboundData.AchievementUnlocked(game(twitchGameId, gameName), provider, achievement));
+                new OutboundData.AchievementUnlocked(game(twitchGameId, gameName), provider, achievement), targets);
     }
 
     public void statChanged(UserAccount user, String twitchGameId, String gameName, String provider,
-                            OutboundData.StatDelta stat) {
+                            OutboundData.StatDelta stat, Targets targets) {
         publish(user, OutboundEventType.STATS_CHANGED,
-                new OutboundData.StatChanged(game(twitchGameId, gameName), provider, stat));
+                new OutboundData.StatChanged(game(twitchGameId, gameName), provider, stat), targets);
     }
 
     public void thresholdCrossed(UserAccount user, String twitchGameId, String gameName, String provider,
-                                 OutboundData.StatDelta stat, BigDecimal threshold, boolean up) {
+                                 OutboundData.StatDelta stat, BigDecimal threshold, boolean up,
+                                 Targets targets) {
         publish(user, OutboundEventType.STATS_THRESHOLD_CROSSED, new OutboundData.ThresholdCrossed(
-                game(twitchGameId, gameName), provider, stat, threshold, up ? "up" : "down"));
+                game(twitchGameId, gameName), provider, stat, threshold, up ? "up" : "down"), targets);
     }
 
     @EventListener
@@ -86,7 +87,11 @@ public class OutboundEventPublisher {
     }
 
     private void publish(UserAccount user, OutboundEventType type, OutboundData data) {
-        events.publishEvent(new OutboundEvent(user, type, clock.instant(), data));
+        publish(user, type, data, null);
+    }
+
+    private void publish(UserAccount user, OutboundEventType type, OutboundData data, Targets targets) {
+        events.publishEvent(new OutboundEvent(user, type, clock.instant(), data, targets));
     }
 
     /** Null when neither an id nor a name is known. */

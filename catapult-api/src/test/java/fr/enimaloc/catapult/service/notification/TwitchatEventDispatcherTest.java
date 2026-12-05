@@ -612,4 +612,25 @@ class TwitchatEventDispatcherTest {
 
         assertThat(published().payloads().getFirst().data().get("message")).isEqualTo("Elo 2000 2010");
     }
+
+    @Test
+    void twitchatSkipsATargetedEventWithoutTwitchat() {
+        dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.STATS_CHANGED, Instant.now(),
+                new OutboundData.StatChanged(CS, "faceit", ELO),
+                new fr.enimaloc.catapult.event.outbound.Targets(java.util.Set.of(UUID.randomUUID()), false)));
+
+        verifyNoInteractions(channelEventPublisher, eventActionService);
+    }
+
+    @Test
+    void twitchatSendsATargetedEventWithTwitchatWhenAnActionIsEnabled() {
+        when(eventActionService.enabledActions(user, TwitchatNotificationEventType.STAT_CHANGED)).thenReturn(List.of(
+                row("SEND_MESSAGE", "{\"message\":\"{{statName}} {{newValue}}\"}")));
+
+        dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.STATS_CHANGED, Instant.now(),
+                new OutboundData.StatChanged(CS, "faceit", ELO),
+                new fr.enimaloc.catapult.event.outbound.Targets(java.util.Set.of(), true)));
+
+        assertThat(published().payloads().getFirst().data().get("message")).isEqualTo("Elo 2010");
+    }
 }

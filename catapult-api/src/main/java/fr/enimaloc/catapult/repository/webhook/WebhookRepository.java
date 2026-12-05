@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,6 +22,9 @@ public interface WebhookRepository extends JpaRepository<Webhook, UUID> {
     Optional<Webhook> findByIdAndUser(UUID id, UserAccount user);
 
     List<Webhook> findByUserAndEnabledTrue(UserAccount user);
+
+    /** The enabled webhooks of {@code user} among {@code ids}: any other id (foreign, disabled) is left out. */
+    List<Webhook> findAllByIdInAndUserAndEnabledTrue(Collection<UUID> ids, UserAccount user);
 
     @Transactional
     @Modifying

@@ -60,9 +60,7 @@ public class WebhookEnqueuer {
                 return;
             }
             String eventName = event.type().wireName();
-            List<Webhook> subscribed = webhooks.findByUserAndEnabledTrue(user).stream()
-                    .filter(webhook -> webhook.subscribesTo(eventName))
-                    .toList();
+            List<Webhook> subscribed = recipients(event, eventName);
             boolean dryRunActive = dryRun.isActive(user.getId());
             for (Webhook webhook : subscribed) {
                 if (dryRunActive) {
@@ -80,6 +78,23 @@ public class WebhookEnqueuer {
         } catch (RuntimeException e) {
             log.warn("Could not queue the webhook deliveries of {} for user {}", event.type(), user.getId(), e);
         }
+    }
+
+    /**
+     * A channel event follows the webhooks' global subscription; a game event goes to exactly the enabled webhooks
+     * of the member that its targets list (none when it has no targets).
+     */
+    private List<Webhook> recipients(OutboundEvent event, String eventName) {
+        UserAccount user = event.user();
+        if (event.targets() == null) {
+            return event.type().gameEvent() ? List.of() : webhooks.findByUserAndEnabledTrue(user).stream()
+                    .filter(webhook -> webhook.subscribesTo(eventName))
+                    .toList();
+        }
+        if (event.targets().webhookIds().isEmpty()) {
+            return List.of();
+        }
+        return webhooks.findAllByIdInAndUserAndEnabledTrue(event.targets().webhookIds(), user);
     }
 
     /** Queues {@code event} for {@code webhook}, whatever its state: the caller decided it should go. */

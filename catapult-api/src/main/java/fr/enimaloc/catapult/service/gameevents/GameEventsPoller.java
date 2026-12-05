@@ -4,9 +4,10 @@ import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.domain.binding.GetterConfig;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType;
+import fr.enimaloc.catapult.domain.webhook.Webhook;
 import fr.enimaloc.catapult.event.outbound.OutboundData;
 import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
-import fr.enimaloc.catapult.event.outbound.OutboundEventType;
+import fr.enimaloc.catapult.event.outbound.Targets;
 import fr.enimaloc.catapult.getter.DetectedGame;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.repository.binding.GameBindingRepository;
@@ -54,8 +55,8 @@ import java.util.stream.Collectors;
 @Component
 public class GameEventsPoller {
 
-    private static final Set<String> GAME_EVENT_WIRES = Set.of(OutboundEventType.ACHIEVEMENT_UNLOCKED.wireName(),
-            OutboundEventType.STATS_CHANGED.wireName(), OutboundEventType.STATS_THRESHOLD_CROSSED.wireName());
+    private static final Set<String> GAME_EVENT_WIRES = Set.of("achievement.unlocked", "stats.changed",
+            "stats.threshold_crossed");
     private static final List<TwitchatNotificationEventType> GAME_EVENT_TYPES = List.of(
             TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED, TwitchatNotificationEventType.STAT_CHANGED,
             TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED);
@@ -270,8 +271,10 @@ public class GameEventsPoller {
 
     /** A webhook or a Twitchat action for at least one of the events. */
     private boolean hasDestination(UserAccount user) {
+        // Provisional until the routes decide: reads the stored subscription, which no longer drives delivery.
         boolean webhook = webhooks.findByUserAndEnabledTrue(user).stream()
-                .anyMatch(hook -> GAME_EVENT_WIRES.stream().anyMatch(hook::subscribesTo));
+                .anyMatch(hook -> Webhook.ALL_EVENTS.equals(hook.getEvents())
+                        || GAME_EVENT_WIRES.stream().anyMatch(hook.getEvents()::contains));
         return webhook || widget.isEnabled(user) && GAME_EVENT_TYPES.stream()
                 .anyMatch(type -> !twitchatActions.enabledActions(user, type).isEmpty());
     }
@@ -282,15 +285,15 @@ public class GameEventsPoller {
             case GameEvent.AchievementUnlocked unlocked -> {
                 Achievement a = unlocked.achievement();
                 publisher.achievementUnlocked(user, twitchId, gameName, provider, new OutboundData.AchievementInfo(
-                        a.id(), a.name(), a.description(), a.iconUrl(), a.rarity(), a.points(), a.unlockedAt()));
+                        a.id(), a.name(), a.description(), a.iconUrl(), a.rarity(), a.points(), a.unlockedAt()), Targets.NONE);
             }
             case GameEvent.StatChanged changed ->
                     publisher.statChanged(user, twitchId, gameName, provider, delta(changed.key(), changed.before(),
-                            changed.after()));
+                            changed.after()), Targets.NONE);
             case GameEvent.ThresholdCrossed crossed ->
                     publisher.thresholdCrossed(user, twitchId, gameName, provider,
                             delta(crossed.key(), crossed.before(), crossed.after()), crossed.threshold(),
-                            crossed.direction() == RuleSpec.Direction.UP);
+                            crossed.direction() == RuleSpec.Direction.UP, Targets.NONE);
         }
     }
 

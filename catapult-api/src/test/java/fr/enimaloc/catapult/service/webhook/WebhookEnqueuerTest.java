@@ -8,6 +8,7 @@ import fr.enimaloc.catapult.domain.webhook.WebhookFormat;
 import fr.enimaloc.catapult.event.outbound.OutboundData;
 import fr.enimaloc.catapult.event.outbound.OutboundEvent;
 import fr.enimaloc.catapult.event.outbound.OutboundEventType;
+import fr.enimaloc.catapult.event.outbound.Targets;
 import fr.enimaloc.catapult.repository.webhook.WebhookDeliveryRepository;
 import fr.enimaloc.catapult.repository.webhook.WebhookRepository;
 import fr.enimaloc.catapult.service.ActivityLogService;
@@ -139,5 +140,52 @@ class WebhookEnqueuerTest {
         assertThat(delivery.isTest()).isTrue();
         verify(bodies).render(eq(webhook), eq(event), eq(delivery.getId()), eq(true));
         verify(deliveries).save(delivery);
+    }
+
+    private OutboundEvent gameEvent(Targets targets) {
+        return new OutboundEvent(user, OutboundEventType.STATS_CHANGED, NOW, new OutboundData.None(), targets);
+    }
+
+    @Test
+    void targetedEventGoesOnlyToListedEnabledWebhooksOfTheMember() {
+        Webhook a = webhook("a", "bot.enabled");
+        Webhook b = webhook("b", "bot.enabled");
+        b.setEnabled(false);
+        Webhook c = webhook("c", "bot.enabled");
+        UserAccount other = new UserAccount();
+        other.setId(UUID.randomUUID());
+        c.setUser(other);
+        Targets targets = new Targets(java.util.Set.of(a.getId(), b.getId(), c.getId()), false);
+        when(webhooks.findAllByIdInAndUserAndEnabledTrue(targets.webhookIds(), user)).thenReturn(List.of(a));
+
+        enqueuer.onOutboundEvent(gameEvent(targets));
+
+        ArgumentCaptor<WebhookDelivery> saved = ArgumentCaptor.forClass(WebhookDelivery.class);
+        verify(deliveries, times(1)).save(saved.capture());
+        assertThat(saved.getValue().getWebhook()).isEqualTo(a);
+        assertThat(saved.getValue().getEvent()).isEqualTo("stats.changed");
+    }
+
+    @Test
+    void untargetedGameEventGoesToNoWebhook() {
+        enqueuer.onOutboundEvent(gameEvent(null));
+        enqueuer.onOutboundEvent(gameEvent(Targets.NONE));
+
+        verify(deliveries, never()).save(any());
+        verify(webhooks, never()).findAllByIdInAndUserAndEnabledTrue(any(), any());
+    }
+
+    @Test
+    void channelEventsStillFollowTheGlobalSubscription() {
+        Webhook all = webhook("all", "*");
+        Webhook other = webhook("other", "bot.enabled");
+        when(webhooks.findByUserAndEnabledTrue(user)).thenReturn(List.of(all, other));
+
+        enqueuer.onOutboundEvent(event);
+
+        ArgumentCaptor<WebhookDelivery> saved = ArgumentCaptor.forClass(WebhookDelivery.class);
+        verify(deliveries, times(1)).save(saved.capture());
+        assertThat(saved.getValue().getWebhook()).isEqualTo(all);
+        verify(webhooks, never()).findAllByIdInAndUserAndEnabledTrue(any(), any());
     }
 }
