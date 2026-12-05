@@ -3,6 +3,7 @@ package fr.enimaloc.catapult.service.gameevents;
 import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Achievement;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -11,15 +12,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /** Compares two readings of a provider into the events to send. */
 public final class GameEventDiff {
 
-    /** {@code burst}: more achievements than the limit appeared at once, so nothing is sent (a new reference). */
-    public record DiffResult(List<GameEvent> events, boolean burst) {
+    /**
+     * {@code burst}: more achievements than the limit appeared at once, so nothing is sent (a new reference);
+     * {@code matchBurst}: more new matches than their limit, so no match is sent, the other events still are.
+     */
+    public record DiffResult(List<GameEvent> events, boolean burst, boolean matchBurst) {
     }
 
-    private static final DiffResult NOTHING = new DiffResult(List.of(), false);
+    private static final DiffResult NOTHING = new DiffResult(List.of(), false, false);
 
     private GameEventDiff() {
     }
@@ -27,11 +32,13 @@ public final class GameEventDiff {
     /**
      * The events from {@code before} to {@code after}: the achievements newly unlocked (in unlock order), a
      * {@code StatChanged} for each changed stat that is {@code notable} or followed by a rule without threshold, and
-     * a {@code ThresholdCrossed} per threshold crossed, each with the lines it comes from. No {@code before} (a
-     * first reading) sends nothing.
+     * a {@code ThresholdCrossed} per threshold crossed, each with the lines it comes from, then a
+     * {@code MatchEnded} per match not in {@code before} that ended after {@code sessionStart} (oldest first). No
+     * {@code before} (a first reading) sends nothing.
      */
     public static DiffResult diff(ProviderKey provider, Snapshot before, Snapshot after, Set<String> notable,
-                                  List<RuleSpec> rules, int burstLimit) {
+                                  List<RuleSpec> rules, int burstLimit, int matchBurstLimit,
+                                  Instant sessionStart) {
         if (before == null || after == null) {
             return NOTHING;
         }
@@ -40,7 +47,7 @@ public final class GameEventDiff {
                 .sorted(Comparator.comparing(Achievement::unlockedAt, Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
         if (fresh.size() > burstLimit) {
-            return new DiffResult(List.of(), true);
+            return new DiffResult(List.of(), true, false);
         }
         List<GameEvent> events = new ArrayList<>();
         fresh.forEach(achievement -> events.add(new GameEvent.AchievementUnlocked(provider, achievement)));
@@ -72,7 +79,17 @@ public final class GameEventDiff {
                         threshold.value(), threshold.direction(), origins));
             }
         });
-        return new DiffResult(List.copyOf(events), false);
+        Set<String> known = before.matches().stream().map(Match::id).collect(Collectors.toSet());
+        List<Match> ended = after.matches().stream()
+                .filter(match -> !known.contains(match.id()))
+                .filter(match -> match.endedAt() != null && match.endedAt().isAfter(sessionStart))
+                .sorted(Comparator.comparing(Match::endedAt))
+                .toList();
+        if (ended.size() > matchBurstLimit) {
+            return new DiffResult(List.copyOf(events), false, true);
+        }
+        ended.forEach(match -> events.add(new GameEvent.MatchEnded(provider, match)));
+        return new DiffResult(List.copyOf(events), false, false);
     }
 
     private static boolean changed(StatValue old, StatValue now) {

@@ -129,6 +129,12 @@ public class PublisherReaders {
         }
 
         @Override
+        public boolean producesAchievements() {
+            // World of Warcraft's recent achievements; the other publishers have none
+            return provider == ProviderKey.BLIZZARD;
+        }
+
+        @Override
         public boolean covers(DetectedGame game, String igdbId) {
             return covers.test(game, igdbId);
         }

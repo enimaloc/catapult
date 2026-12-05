@@ -43,11 +43,12 @@ import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
 
 /**
- * Reads the achievements and stats of the members live with a game detected, and sends what changed
+ * Reads the achievements, stats and finished matches of the members live with a game detected, and sends what changed
  * (experiment {@value GameEventsGate#EXPERIMENT_KEY}): every 30 seconds for a premium member, every 2 minutes for
  * the others, only for a member with a route somewhere. Each event goes to the destinations of the card line that
- * produced it; a provider none of whose lines goes anywhere is not read. The first reading of a game sends nothing: it is the
- * reference the next ones are compared to. A new game, the end of the live or the bot turned off forget it.
+ * produced it; a provider none of whose lines goes anywhere is not read. The first reading of a game sends nothing:
+ * it is the reference the next ones are compared to, and only the matches finished after it are sent. A new game,
+ * the end of the live or the bot turned off forget it.
  */
 @Slf4j
 @Component
@@ -55,7 +56,7 @@ public class GameEventsPoller {
 
     /** The fixed lines a reading can produce events for, resolved once per reading. */
     private static final List<EventLineKind> FIXED_LINES = List.of(EventLineKind.ACHIEVEMENTS,
-            EventLineKind.NOTABLE_STATS);
+            EventLineKind.NOTABLE_STATS, EventLineKind.MATCH_ENDED);
     /** The providers an admin can stop, by the detection provider that stops them. */
     private static final Map<ProviderKey, GetterConfig.Provider> STOPPABLE = Map.of(
             ProviderKey.STEAM, GetterConfig.Provider.STEAM, ProviderKey.XBOX, GetterConfig.Provider.XBOX,
@@ -180,9 +181,9 @@ public class GameEventsPoller {
             return;
         }
         String key = key(game);
-        Session session = sessions.compute(user.getId(),
-                (id, current) -> current != null && current.key.equals(key) ? current : new Session(key));
         Instant now = clock.instant();
+        Session session = sessions.compute(user.getId(),
+                (id, current) -> current != null && current.key.equals(key) ? current : new Session(key, now));
         Duration cadence = Duration.ofSeconds(premium.isPremium(user) ? properties.getPremiumIntervalSeconds()
                 : properties.getFreeIntervalSeconds());
         if (session.lastPoll != null && now.isBefore(session.lastPoll.plus(cadence))) {
@@ -215,7 +216,8 @@ public class GameEventsPoller {
                 session.snapshots.remove(provider);
                 continue;
             }
-            if (!routing.reads(provider, specs)) {
+            StatsReader reader = reader(provider);
+            if (!routing.reads(reader, specs)) {
                 // nowhere to send it: not read, and what changed meanwhile will not be news either
                 session.snapshots.remove(provider);
                 continue;
@@ -224,24 +226,48 @@ public class GameEventsPoller {
                     .collect(Collectors.toSet());
             Set<String> ruleStats = specs.stream().filter(spec -> spec.provider() == provider)
                     .map(RuleSpec::statKey).filter(stat -> !notable.contains(stat)).collect(Collectors.toSet());
-            ReadResult result = reader(provider).read(user, target.getValue(), ruleStats);
+            ReadResult result = reader.read(user, target.getValue(), ruleStats);
             if (!(result instanceof ReadResult.Ok ok)) {
                 continue;
             }
             DiffResult diff = GameEventDiff.diff(provider, session.snapshots.get(provider), ok.snapshot(), notable,
-                    specs, properties.getBurstLimit());
+                    specs, properties.getBurstLimit(), properties.getMatchBurstLimit(), session.startedAt);
             session.snapshots.put(provider, ok.snapshot());
             if (diff.burst()) {
                 activityLog.addEntry(user.getId(), "INFO", "Game events: more than " + properties.getBurstLimit()
                         + " achievements at once on " + provider.wire() + ", taken as the new reference");
                 continue;
             }
+            if (diff.matchBurst()) {
+                activityLog.addEntry(user.getId(), "INFO", "Game events: more than "
+                        + properties.getMatchBurstLimit() + " matches at once on " + provider.wire()
+                        + ", taken as the new reference");
+            }
             for (GameEvent event : diff.events()) {
                 Targets targets = routing.targets(event);
-                if (!targets.isEmpty()) {
-                    publish(user, twitchId, gameName, event, targets);
+                if (targets.isEmpty()) {
+                    continue;
                 }
+                if (event instanceof GameEvent.MatchEnded ended) {
+                    event = withRatingDelta(user, reader, target.getValue(), ended);
+                }
+                publish(user, twitchId, gameName, event, targets);
             }
+        }
+    }
+
+    /** The match with the rating change read again now, as is when that read fails. */
+    private static GameEvent.MatchEnded withRatingDelta(UserAccount user, StatsReader reader, Resolved target,
+                                                        GameEvent.MatchEnded ended) {
+        try {
+            return reader.ratingDelta(user, target, ended.match())
+                    .map(delta -> new GameEvent.MatchEnded(ended.provider(), ended.match().withDetail(delta),
+                            ended.origins()))
+                    .orElse(ended);
+        } catch (RuntimeException e) {
+            log.debug("Game events: rating change of {} not read for {} ({})", reader.provider().wire(),
+                    user.getId(), e.getClass().getSimpleName());
+            return ended;
         }
     }
 
@@ -299,6 +325,11 @@ public class GameEventsPoller {
                     publisher.thresholdCrossed(user, twitchId, gameName, provider,
                             delta(crossed.key(), crossed.before(), crossed.after()), crossed.threshold(),
                             crossed.direction() == RuleSpec.Direction.UP, targets);
+            case GameEvent.MatchEnded ended -> {
+                Match m = ended.match();
+                publisher.matchEnded(user, twitchId, gameName, provider, new OutboundData.MatchInfo(m.id(),
+                        m.result(), m.endedAt(), m.durationSeconds(), m.summary(), m.detail()), targets);
+            }
         }
     }
 
@@ -323,11 +354,13 @@ public class GameEventsPoller {
         }
 
         /**
-         * Whether a line {@code provider} can produce goes somewhere: its achievements (any provider may have
-         * some), its notable stats, or one of the game's rules on it.
+         * Whether a line {@code reader} can produce goes somewhere: its achievements or its matches when it has
+         * some, its notable stats, or one of the game's rules on it.
          */
-        boolean reads(ProviderKey provider, List<RuleSpec> specs) {
-            return !targets(Origin.ACHIEVEMENTS).isEmpty()
+        boolean reads(StatsReader reader, List<RuleSpec> specs) {
+            ProviderKey provider = reader.provider();
+            return reader.producesAchievements() && !targets(Origin.ACHIEVEMENTS).isEmpty()
+                    || reader.producesMatches() && !targets(Origin.MATCH_ENDED).isEmpty()
                     || !NotableStats.of(provider).isEmpty() && !targets(Origin.NOTABLE_STATS).isEmpty()
                     || specs.stream().anyMatch(spec -> spec.provider() == provider
                     && !targets(Origin.rule(spec.id())).isEmpty());
@@ -337,13 +370,16 @@ public class GameEventsPoller {
     /** A member's game being read: its providers once resolved and their last readings. */
     private static final class Session {
         private final String key;
+        /** When the poller first saw this game: only the matches finished after it are news. */
+        private final Instant startedAt;
         private volatile Instant lastPoll;
         private volatile Map<ProviderKey, Resolved> targets;
         private volatile Instant nextResolve;
         private final Map<ProviderKey, Snapshot> snapshots = new ConcurrentHashMap<>();
 
-        private Session(String key) {
+        private Session(String key, Instant startedAt) {
             this.key = key;
+            this.startedAt = startedAt;
         }
     }
 }

@@ -110,6 +110,7 @@ class GameEventsPollerTest {
         when(igdb.resolveDetected(any(), any(), any())).thenReturn(Optional.empty());
         when(rules.rulesFor(eq(user), any())).thenReturn(List.of());
         when(steam.provider()).thenReturn(ProviderKey.STEAM);
+        when(steam.producesAchievements()).thenReturn(true);
         when(steam.covers(any(), any())).thenReturn(true);
         when(steam.resolve(eq(user), any(), any())).thenReturn(Optional.of(new Resolved(ProviderKey.STEAM, "730")));
         when(steam.read(eq(user), any(), any())).thenAnswer(inv -> readings.isEmpty()
@@ -508,5 +509,71 @@ class GameEventsPollerTest {
         verify(publisher, times(1)).achievementUnlocked(any(), any(), any(), any(),
                 eq(new OutboundData.AchievementInfo("C", "nC", "dC", "icon", null, null, null)), any());
         verify(publisher, times(1)).achievementUnlocked(any(), any(), any(), any(), any(), any());
+    }
+
+    private static Match match(String id, String endedAt, Map<String, Object> detail) {
+        return new Match(id, null, Instant.parse(endedAt), "win", 1800, "summary " + id, detail);
+    }
+
+    private static ReadResult matchReading(Match... matches) {
+        return new ReadResult.Ok(new Snapshot(Map.of(), Map.of(), List.of(matches)));
+    }
+
+    @Test
+    void ratingDeltaIsMergedIntoTheMatchDetailBeforePublishing() {
+        when(steam.producesMatches()).thenReturn(true);
+        Targets matchTargets = new Targets(Set.of(SLACK), false);
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), eq(EventLineKind.MATCH_ENDED)))
+                .thenReturn(matchTargets);
+        Match fresh = match("m2", "2026-12-03T20:01:00Z", Map.of("champion", "Ahri"));
+        when(steam.ratingDelta(eq(user), any(), eq(fresh))).thenReturn(Optional.of(Map.of("lpDelta", 18)));
+        readings.add(matchReading(match("m1", "2026-12-03T19:40:00Z", Map.of())));
+        readings.add(matchReading(fresh, match("m1", "2026-12-03T19:40:00Z", Map.of())));
+
+        poller.tick();
+        tick(Duration.ofSeconds(120));
+
+        verify(steam, times(1)).ratingDelta(any(), any(), any());
+        verify(publisher).matchEnded(eq(user), eq("32399"), eq("Counter-Strike"), eq("steam"),
+                eq(new OutboundData.MatchInfo("m2", "win", Instant.parse("2026-12-03T20:01:00Z"), 1800,
+                        "summary m2", Map.of("champion", "Ahri", "lpDelta", 18))), eq(matchTargets));
+    }
+
+    @Test
+    void aMatchBeforeTheSessionStartIsNotPublished() {
+        when(steam.producesMatches()).thenReturn(true);
+        readings.add(matchReading());
+        readings.add(matchReading(match("old", "2026-12-03T19:59:00Z", Map.of())));
+
+        poller.tick();
+        tick(Duration.ofSeconds(120));
+
+        verify(publisher, never()).matchEnded(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aProviderWithoutAchievementsIsNotReadForTheAchievementsLineAlone() {
+        when(steam.producesAchievements()).thenReturn(false);
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), any())).thenReturn(Targets.NONE);
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), eq(EventLineKind.ACHIEVEMENTS)))
+                .thenReturn(new Targets(Set.of(DISCORD), false));
+
+        poller.tick();
+
+        verify(steam, never()).read(any(), any(), any());
+    }
+
+    @Test
+    void theMatchLineAloneReadsOnlyAProviderWithMatches() {
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), any())).thenReturn(Targets.NONE);
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), eq(EventLineKind.MATCH_ENDED)))
+                .thenReturn(new Targets(Set.of(DISCORD), false));
+
+        poller.tick();
+        verify(steam, never()).read(any(), any(), any());
+
+        when(steam.producesMatches()).thenReturn(true);
+        tick(Duration.ofSeconds(120));
+        verify(steam, times(1)).read(eq(user), any(), any());
     }
 }

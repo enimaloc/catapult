@@ -38,6 +38,11 @@ public class XboxReader implements StatsReader {
     }
 
     @Override
+    public boolean producesAchievements() {
+        return true;
+    }
+
+    @Override
     public boolean covers(DetectedGame game, String igdbId) {
         return game.getSourceType() == GameBinding.SourceType.XBOX;
     }

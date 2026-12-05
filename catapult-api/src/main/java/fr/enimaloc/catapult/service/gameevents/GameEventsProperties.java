@@ -19,6 +19,8 @@ public class GameEventsProperties {
     private double pollerShare = 0.5;
     /** More new achievements than this in one reading are a sync, not play: a new baseline, nothing sent. */
     private int burstLimit = 10;
+    /** More new matches than this in one reading are a sync, not play: a new baseline, no match sent. */
+    private int matchBurstLimit = 5;
     /** Event rules per game card. */
     private int maxRulesPerCard = 10;
 }

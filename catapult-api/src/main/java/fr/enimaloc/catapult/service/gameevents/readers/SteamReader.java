@@ -40,6 +40,11 @@ public class SteamReader implements StatsReader {
     }
 
     @Override
+    public boolean producesAchievements() {
+        return true;
+    }
+
+    @Override
     public boolean covers(DetectedGame game, String igdbId) {
         return game.getSourceType() == GameBinding.SourceType.STEAM;
     }

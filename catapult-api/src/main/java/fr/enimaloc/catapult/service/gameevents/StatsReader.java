@@ -3,6 +3,7 @@ package fr.enimaloc.catapult.service.gameevents;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.getter.DetectedGame;
 
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -22,6 +23,25 @@ public interface StatsReader {
      * asked for a game it does not cover, when an admin chose this provider for it.
      */
     Optional<Resolved> resolve(UserAccount user, DetectedGame game, String igdbId);
+
+    /** Whether its readings can hold unlocked achievements: if not, the achievements line alone does not read it. */
+    default boolean producesAchievements() {
+        return false;
+    }
+
+    /** Whether its readings can hold finished matches: if not, the match line alone does not read it. */
+    default boolean producesMatches() {
+        return false;
+    }
+
+    /**
+     * The rating change {@code match} brought (lpDelta, eloDelta...), read again once right now since the ranks
+     * behind the readings are cached; merged into the match's detail before it is sent. Empty when it failed, did
+     * not move or the provider has none.
+     */
+    default Optional<Map<String, Object>> ratingDelta(UserAccount user, Resolved target, Match match) {
+        return Optional.empty();
+    }
 
     /** One reading; {@code ruleStats} are the extra stats the member's rules follow (Steam's per-game stats). */
     ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats);

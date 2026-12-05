@@ -38,4 +38,16 @@ public sealed interface GameEvent {
             origins = Set.copyOf(origins);
         }
     }
+
+    /** A match finished during the session, from the card's match line. */
+    record MatchEnded(ProviderKey provider, Match match, Set<Origin> origins) implements GameEvent {
+
+        public MatchEnded {
+            origins = Set.copyOf(origins);
+        }
+
+        public MatchEnded(ProviderKey provider, Match match) {
+            this(provider, match, Set.of(Origin.MATCH_ENDED));
+        }
+    }
 }

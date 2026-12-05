@@ -34,7 +34,21 @@ class GameEventDiffTest {
     }
 
     private static DiffResult diff(Snapshot before, Snapshot after, Set<String> notable, List<RuleSpec> rules) {
-        return GameEventDiff.diff(P, before, after, notable, rules, 10);
+        return GameEventDiff.diff(P, before, after, notable, rules, 10, 5, SESSION_START);
+    }
+
+    private static final Instant SESSION_START = Instant.parse("2026-12-03T20:00:00Z");
+
+    private static Match match(String id, String endedAt) {
+        return new Match(id, null, Instant.parse(endedAt), "win", 1800, "summary " + id, Map.of());
+    }
+
+    private static Snapshot matches(Match... matches) {
+        return new Snapshot(Map.of(), Map.of(), List.of(matches));
+    }
+
+    private static List<String> matchIds(DiffResult result) {
+        return result.events().stream().map(e -> ((GameEvent.MatchEnded) e).match().id()).toList();
     }
 
     private static RuleSpec threshold(String key, String value, RuleSpec.Direction direction) {
@@ -237,5 +251,82 @@ class GameEventDiffTest {
 
         assertThat(events).singleElement().extracting(GameEvent::origins).isEqualTo(Set.of(
                 new Origin(EventLineKind.RULE, variant), new Origin(EventLineKind.RULE, parent)));
+    }
+
+    @Test
+    void newMatchAfterSessionStartIsOneEvent() {
+        Match fresh = match("m2", "2026-12-03T20:30:00Z");
+        DiffResult result = diff(matches(match("m1", "2026-12-03T20:10:00Z")),
+                matches(fresh, match("m1", "2026-12-03T20:10:00Z")), Set.of(), List.of());
+
+        assertThat(result.events()).containsExactly(new GameEvent.MatchEnded(P, fresh, Set.of(Origin.MATCH_ENDED)));
+        assertThat(result.events().getFirst().origins()).containsExactly(Origin.MATCH_ENDED);
+    }
+
+    @Test
+    void matchesAreEmittedOldestFirst() {
+        DiffResult result = diff(matches(), matches(match("c", "2026-12-03T20:50:00Z"),
+                match("a", "2026-12-03T20:10:00Z"), match("b", "2026-12-03T20:30:00Z")), Set.of(), List.of());
+
+        assertThat(matchIds(result)).containsExactly("a", "b", "c");
+    }
+
+    @Test
+    void matchEndedBeforeTheSessionStartIsIgnored() {
+        DiffResult result = diff(matches(), matches(match("late", "2026-12-03T20:05:00Z"),
+                match("old", "2026-12-03T19:55:00Z")), Set.of(), List.of());
+
+        assertThat(matchIds(result)).containsExactly("late");
+    }
+
+    @Test
+    void moreThanFiveNewMatchesIsABurst() {
+        Match[] six = new Match[6];
+        for (int i = 0; i < six.length; i++) {
+            six[i] = match("m" + i, "2026-12-03T20:0" + i + ":30Z");
+        }
+        DiffResult burst = diff(matches(), matches(six), Set.of(), List.of());
+        DiffResult five = diff(matches(), matches(java.util.Arrays.copyOf(six, 5)), Set.of(), List.of());
+
+        assertThat(burst.events()).isEmpty();
+        assertThat(burst.matchBurst()).isTrue();
+        assertThat(burst.burst()).isFalse();
+        assertThat(matchIds(five)).hasSize(5);
+        assertThat(five.matchBurst()).isFalse();
+    }
+
+    @Test
+    void aMatchBurstKeepsTheOtherEvents() {
+        Match[] six = new Match[6];
+        for (int i = 0; i < six.length; i++) {
+            six[i] = match("m" + i, "2026-12-03T20:0" + i + ":30Z");
+        }
+        DiffResult result = diff(new Snapshot(Map.of(), stat("gamerscore", "1"), List.of()),
+                new Snapshot(Map.of(), stat("gamerscore", "2"), List.of(six)), Set.of("gamerscore"), List.of());
+
+        assertThat(result.matchBurst()).isTrue();
+        assertThat(result.events()).singleElement().isInstanceOf(GameEvent.StatChanged.class);
+    }
+
+    @Test
+    void firstReadingEmitsNoMatch() {
+        DiffResult result = diff(null, matches(match("m1", "2026-12-03T20:30:00Z")), Set.of(), List.of());
+
+        assertThat(result.events()).isEmpty();
+        assertThat(result.matchBurst()).isFalse();
+    }
+
+    @Test
+    void aSnapshotKeepsTheTenMostRecentMatchesFirst() {
+        List<Match> twelve = new java.util.ArrayList<>();
+        for (int i = 10; i < 22; i++) {
+            twelve.add(match("m" + i, "2026-12-03T20:" + i + ":00Z"));
+        }
+
+        Snapshot snapshot = new Snapshot(Map.of(), Map.of(), twelve);
+
+        assertThat(snapshot.matches()).extracting(Match::id)
+                .containsExactly("m21", "m20", "m19", "m18", "m17", "m16", "m15", "m14", "m13", "m12");
+        assertThat(new Snapshot(Map.of(), Map.of()).matches()).isEmpty();
     }
 }

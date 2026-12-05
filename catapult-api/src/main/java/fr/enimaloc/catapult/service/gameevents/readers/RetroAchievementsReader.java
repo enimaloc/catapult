@@ -35,6 +35,11 @@ public class RetroAchievementsReader implements StatsReader {
         return ProviderKey.RETROACHIEVEMENTS;
     }
 
+    @Override
+    public boolean producesAchievements() {
+        return true;
+    }
+
     /** An emulated game is never detected by a store or a console: the member sets it by hand. */
     @Override
     public boolean covers(DetectedGame game, String igdbId) {
