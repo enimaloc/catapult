@@ -50,6 +50,7 @@ class GameEventRuleServiceTest {
     private final UserAccountRepository users = mock(UserAccountRepository.class);
     private final SteamStatsService steam = mock(SteamStatsService.class);
     private final GameEventSources sources = mock(GameEventSources.class);
+    private final GameEventRouteService routeService = mock(GameEventRouteService.class);
     private GameEventRuleService service;
     private UserAccount user;
     private GameBinding binding;
@@ -57,7 +58,7 @@ class GameEventRuleServiceTest {
     @BeforeEach
     void setUp() {
         service = new GameEventRuleService(rules, bindings, users, steam, sources, new GameEventsProperties(),
-                Clock.fixed(Instant.parse("2026-12-03T20:00:00Z"), ZoneOffset.UTC));
+                routeService, Clock.fixed(Instant.parse("2026-12-03T20:00:00Z"), ZoneOffset.UTC));
         user = new UserAccount();
         user.setId(UUID.randomUUID());
         binding = binding(GameBinding.SourceType.STEAM, "730");
@@ -117,6 +118,7 @@ class GameEventRuleServiceTest {
         order.verify(users).lockById(user.getId());
         order.verify(rules).countByBinding(binding);
         order.verify(rules).save(any());
+        verify(routeService).createRuleLine(any(GameEventRule.class));
     }
 
     @Test

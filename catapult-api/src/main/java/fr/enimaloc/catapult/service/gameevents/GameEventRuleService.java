@@ -41,24 +41,26 @@ public class GameEventRuleService {
     private final SteamStatsService steam;
     private final GameEventSources sources;
     private final GameEventsProperties properties;
+    private final GameEventRouteService routeService;
     private final Clock clock;
 
     @Autowired
     public GameEventRuleService(GameEventRuleRepository rules, GameBindingRepository bindings,
                                 UserAccountRepository users, SteamStatsService steam, GameEventSources sources,
-                                GameEventsProperties properties) {
-        this(rules, bindings, users, steam, sources, properties, Clock.systemUTC());
+                                GameEventsProperties properties, GameEventRouteService routeService) {
+        this(rules, bindings, users, steam, sources, properties, routeService, Clock.systemUTC());
     }
 
     GameEventRuleService(GameEventRuleRepository rules, GameBindingRepository bindings, UserAccountRepository users,
                          SteamStatsService steam, GameEventSources sources, GameEventsProperties properties,
-                         Clock clock) {
+                         GameEventRouteService routeService, Clock clock) {
         this.rules = rules;
         this.bindings = bindings;
         this.users = users;
         this.steam = steam;
         this.sources = sources;
         this.properties = properties;
+        this.routeService = routeService;
         this.clock = clock;
     }
 
@@ -106,7 +108,9 @@ public class GameEventRuleService {
         rule.setThreshold(request.threshold());
         rule.setDirection(direction == null ? null : direction.name());
         rule.setCreatedAt(clock.instant());
-        return dto(rules.save(rule), options);
+        GameEventRule saved = rules.save(rule);
+        routeService.createRuleLine(saved);
+        return dto(saved, options);
     }
 
     @Transactional
