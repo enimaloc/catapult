@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.enrichment.chess;
 
+import fr.enimaloc.catapult.service.enrichment.RefusedLocally;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -99,7 +100,7 @@ class ChessRateLimiterTest {
 
         long started = System.nanoTime();
         assertThatThrownBy(() -> limiter.tryCall(ChessSite.LICHESS, () -> "second"))
-                .isInstanceOf(ChessUnavailableException.class);
+                .isInstanceOf(ChessUnavailableException.class).isInstanceOf(RefusedLocally.class);
         // refused at once although the waiting route would have waited up to 5 s
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(1));
 

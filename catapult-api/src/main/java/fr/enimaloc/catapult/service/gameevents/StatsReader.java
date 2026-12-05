@@ -66,8 +66,16 @@ public interface StatsReader {
         record Ok(Snapshot snapshot) implements ReadResult {
         }
 
-        /** Nothing read this time (outage, quota, private): the previous reading stays the reference. */
-        record Skipped(String reason) implements ReadResult {
+        /**
+         * Nothing read this time (outage, quota, private): the previous reading stays the reference.
+         * {@code refusedLocally}: refused before any request was sent (a limiter slot taken, a share spent), so the
+         * poller tries it again at its next tick rather than a cadence later.
+         */
+        record Skipped(String reason, boolean refusedLocally) implements ReadResult {
+
+            public Skipped(String reason) {
+                this(reason, false);
+            }
         }
     }
 }

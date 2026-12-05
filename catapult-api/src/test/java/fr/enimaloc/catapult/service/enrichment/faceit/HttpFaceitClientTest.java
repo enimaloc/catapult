@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.enrichment.faceit;
 
+import fr.enimaloc.catapult.service.enrichment.RefusedLocally;
 import fr.enimaloc.catapult.domain.faceit.FaceitApiKeyEntry;
 import fr.enimaloc.catapult.getter.faceit.FaceitApiKeyRotator;
 import fr.enimaloc.catapult.repository.faceit.FaceitApiKeyRepository;
@@ -376,7 +377,8 @@ class HttpFaceitClientTest {
         verify(limiter, never()).budget();
 
         when(limiter.tryAcquireNow()).thenReturn(false);
-        assertThatThrownBy(() -> client.lastMatchNow(ID, "cs2")).isInstanceOf(FaceitUnavailableException.class);
+        assertThatThrownBy(() -> client.lastMatchNow(ID, "cs2")).isInstanceOf(FaceitUnavailableException.class)
+                .isInstanceOf(RefusedLocally.class);
         assertThat(acquired).hasValue(0);
         server.verify();
     }

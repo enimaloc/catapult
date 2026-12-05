@@ -423,7 +423,7 @@ public class HttpRiotClient implements RiotClient {
      */
     private Answer send(String bucket, String template, String key, int maxBytes, boolean wait, Object... vars) {
         if (!(wait ? limiter.acquire(bucket) : limiter.tryAcquire(bucket))) {
-            throw new RiotUnavailableException("the Riot rate limit does not allow a request now");
+            throw new RiotUnavailableException.NotSent("the Riot rate limit does not allow a request now");
         }
         if (key != null) {
             keys.onCall(key);

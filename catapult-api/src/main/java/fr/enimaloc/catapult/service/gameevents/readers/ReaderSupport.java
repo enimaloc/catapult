@@ -1,6 +1,7 @@
 package fr.enimaloc.catapult.service.gameevents.readers;
 
 import fr.enimaloc.catapult.service.enrichment.FetchBudget;
+import fr.enimaloc.catapult.service.enrichment.RefusedLocally;
 import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Achievement;
 import fr.enimaloc.catapult.service.gameevents.NotableStats;
 import fr.enimaloc.catapult.service.gameevents.PollerShare;
@@ -54,13 +55,25 @@ final class ReaderSupport {
         }
     }
 
-    /** Runs one reading: any failure (outage, quota, a key refused) skips it. */
+    /**
+     * Runs one reading: any failure (outage, quota, a key refused) skips it; one refused before any request was sent
+     * ({@link RefusedLocally}, itself or a cause) says so, for the poller to try it again at its next tick.
+     */
     static ReadResult guarded(ProviderKey provider, Supplier<ReadResult> read) {
         try {
             return read.get();
         } catch (RuntimeException e) {
             log.debug("Game events: {} reading skipped ({})", provider.wire(), e.getClass().getSimpleName());
-            return new ReadResult.Skipped(e.getClass().getSimpleName());
+            return new ReadResult.Skipped(e.getClass().getSimpleName(), refusedLocally(e));
         }
+    }
+
+    private static boolean refusedLocally(Throwable failure) {
+        for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof RefusedLocally) {
+                return true;
+            }
+        }
+        return false;
     }
 }

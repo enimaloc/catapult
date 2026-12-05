@@ -107,6 +107,6 @@ public class ChessRateLimiter {
     }
 
     private static ChessUnavailableException refused(ChessSite site) {
-        return new ChessUnavailableException("the " + site + " rate limit does not allow a request now");
+        return new ChessUnavailableException.NotSent("the " + site + " rate limit does not allow a request now");
     }
 }

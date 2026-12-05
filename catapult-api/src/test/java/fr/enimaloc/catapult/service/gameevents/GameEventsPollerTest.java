@@ -356,6 +356,62 @@ class GameEventsPollerTest {
     }
 
     @Test
+    void aLocalRefusalIsReadAgainAtTheNextTick_notACadenceLater() {
+        // another member's reading held the site's slot: nothing was sent for this one
+        readings.add(new ReadResult.Skipped("NotSent", true));
+        readings.add(reading("A"));
+        readings.add(reading("A", "B"));
+
+        poller.tick();
+        tick(Duration.ofSeconds(5));
+        verify(steam, times(2)).read(eq(user), any(), any(), anyBoolean());
+
+        // the retry was not a poll of its own: the cadence still runs from the first one
+        tick(Duration.ofSeconds(5));
+        verify(steam, times(2)).read(eq(user), any(), any(), anyBoolean());
+        tick(Duration.ofSeconds(110));
+        verify(steam, times(3)).read(eq(user), any(), any(), anyBoolean());
+        verify(publisher, times(1)).achievementUnlocked(eq(user), any(), any(), eq("steam"), any(), any());
+    }
+
+    @Test
+    void anOtherSkipWaitsForTheCadence() {
+        readings.add(new ReadResult.Skipped("ChessUnavailableException"));
+
+        poller.tick();
+        tick(Duration.ofSeconds(5));
+        tick(Duration.ofSeconds(5));
+
+        verify(steam, times(1)).read(eq(user), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void aRetryReadsOnlyTheProviderRefusedLocally() {
+        StatsReader xbox = mock(StatsReader.class);
+        when(xbox.provider()).thenReturn(ProviderKey.XBOX);
+        when(xbox.producesAchievements()).thenReturn(true);
+        when(xbox.covers(any(), any())).thenReturn(true);
+        when(xbox.resolve(eq(user), any(), any())).thenReturn(Optional.of(new Resolved(ProviderKey.XBOX, "x")));
+        List<ReadResult> xboxReadings = new ArrayList<>(List.of(new ReadResult.Skipped("NotSent", true),
+                new ReadResult.Skipped("NotSent", true), reading("A")));
+        when(xbox.read(eq(user), any(), any(), anyBoolean())).thenAnswer(inv -> xboxReadings.isEmpty()
+                ? new ReadResult.Skipped("none") : xboxReadings.removeFirst());
+        readings.add(reading("A"));
+        poller = new GameEventsPoller(gameState, streams, users, premium, siteRole, gate, bindings, emergency, routes,
+                new GameEventSources(List.of(steam, xbox), igdb, mappings), rules, publisher, activityLog,
+                new GameEventsProperties(), List.of(steam, xbox), Runnable::run, clock);
+
+        poller.tick();
+        tick(Duration.ofSeconds(5));
+        tick(Duration.ofSeconds(5));
+        tick(Duration.ofSeconds(5));
+
+        verify(steam, times(1)).read(eq(user), any(), any(), anyBoolean());
+        // refused twice, read on the third tick, then left alone until the cadence
+        verify(xbox, times(3)).read(eq(user), any(), any(), anyBoolean());
+    }
+
+    @Test
     void firstPollIsBaselineThenEmits() {
         readings.add(reading("A"));
         readings.add(reading("A", "B"));

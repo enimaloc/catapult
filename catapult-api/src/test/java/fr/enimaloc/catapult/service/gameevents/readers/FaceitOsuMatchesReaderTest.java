@@ -256,8 +256,10 @@ class FaceitOsuMatchesReaderTest {
         Resolved target = target(ProviderKey.FACEIT);
         when(share.tryAcquire(PollerShare.Pool.FACEIT)).thenReturn(false);
 
-        assertThat(reader(ProviderKey.FACEIT).read(user, target, Set.of(), true))
-                .isInstanceOf(ReadResult.Skipped.class);
+        ReadResult result = reader(ProviderKey.FACEIT).read(user, target, Set.of(), true);
+        assertThat(result).isInstanceOf(ReadResult.Skipped.class);
+        // nothing was sent: the poller reads it again at its next tick
+        assertThat(((ReadResult.Skipped) result).refusedLocally()).isTrue();
         verify(faceitClient, never()).lastMatchNow(anyString(), anyString());
     }
 

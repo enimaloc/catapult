@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.enrichment.riot;
 
+import fr.enimaloc.catapult.service.enrichment.RefusedLocally;
 import fr.enimaloc.catapult.domain.riot.RiotApiKeyEntry;
 import fr.enimaloc.catapult.getter.riot.RiotApiKeyRotator;
 import fr.enimaloc.catapult.repository.riot.RiotApiKeyRepository;
@@ -475,7 +476,7 @@ class HttpRiotClientTest {
         when(limiter.tryAcquire(anyString())).thenReturn(false);
 
         assertThatThrownBy(() -> client.lolMatchIds(Cluster.EUROPE, PUUID, 5, KEY_ID))
-                .isInstanceOf(RiotUnavailableException.class);
+                .isInstanceOf(RiotUnavailableException.class).isInstanceOf(RefusedLocally.class);
         verify(limiter, never()).acquire(anyString());
     }
 
@@ -492,7 +493,7 @@ class HttpRiotClientTest {
 
         when(limiter.tryAcquire(anyString())).thenReturn(false);
         assertThatThrownBy(() -> client.lolLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID))
-                .isInstanceOf(RiotUnavailableException.class);
+                .isInstanceOf(RiotUnavailableException.class).isInstanceOf(RefusedLocally.class);
         verify(limiter, never()).acquire(anyString());
     }
 }

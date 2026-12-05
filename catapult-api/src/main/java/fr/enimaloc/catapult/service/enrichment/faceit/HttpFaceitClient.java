@@ -217,7 +217,7 @@ public class HttpFaceitClient implements FaceitClient {
     /** Charges the limiter, then sends; the key is only ever put in the {@code Authorization} header. */
     private Answer send(String template, String key, boolean wait, Object... vars) {
         if (limiter.paused() || !(wait ? limiter.budget().tryAcquire() : limiter.tryAcquireNow())) {
-            throw new FaceitUnavailableException("the FACEIT rate limit does not allow a request now");
+            throw new FaceitUnavailableException.NotSent("the FACEIT rate limit does not allow a request now");
         }
         keys.onCall(key);
         try {

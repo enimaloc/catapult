@@ -186,17 +186,22 @@ public class GameEventsPoller {
                 (id, current) -> current != null && current.key.equals(key) ? current : new Session(key, now));
         Duration cadence = Duration.ofSeconds(premium.isPremium(user) ? properties.getPremiumIntervalSeconds()
                 : properties.getFreeIntervalSeconds());
-        if (session.lastPoll != null && now.isBefore(session.lastPoll.plus(cadence))) {
+        boolean due = session.lastPoll == null || !now.isBefore(session.lastPoll.plus(cadence));
+        if (!due && session.retryNow.isEmpty()) {
             nextCheck.put(user.getId(), session.lastPoll.plus(cadence));
             return;
         }
-        session.lastPoll = now;
-        nextCheck.put(user.getId(), now.plus(cadence));
-        if (session.targets == null) {
+        // Not due: only the providers refused locally last time (nothing sent) are read again, and this is no poll
+        Set<ProviderKey> only = due ? null : Set.copyOf(session.retryNow);
+        if (due) {
+            session.lastPoll = now;
+        }
+        nextCheck.put(user.getId(), session.lastPoll.plus(cadence));
+        if (due && session.targets == null) {
             session.targets = new EnumMap<>(ProviderKey.class);
             session.targets.putAll(resolve(user, game, readers));
             session.nextResolve = now.plus(RESOLVE_RETRY);
-        } else if (!now.isBefore(session.nextResolve) && session.targets.size() < readers.size()) {
+        } else if (due && !now.isBefore(session.nextResolve) && session.targets.size() < readers.size()) {
             // a provider not found at the start (an outage, a lookup refused) gets another chance
             List<StatsReader> missing = readers.stream()
                     .filter(reader -> !session.targets.containsKey(reader.provider())).toList();
@@ -210,6 +215,10 @@ public class GameEventsPoller {
                 .orElse(game.getSourceName());
         for (Map.Entry<ProviderKey, Resolved> target : session.targets.entrySet()) {
             ProviderKey provider = target.getKey();
+            if (only != null && !only.contains(provider)) {
+                continue;
+            }
+            session.retryNow.remove(provider);
             GetterConfig.Provider stoppable = STOPPABLE.get(provider);
             if (stoppable != null && emergency.isStopped(user, stoppable)) {
                 // what changed while it was stopped is not news: the next reading is a new reference
@@ -228,6 +237,11 @@ public class GameEventsPoller {
                     .map(RuleSpec::statKey).filter(stat -> !notable.contains(stat)).collect(Collectors.toSet());
             boolean matches = routing.wantsMatches(reader);
             ReadResult result = reader.read(user, target.getValue(), ruleStats, matches);
+            if (result instanceof ReadResult.Skipped skipped && skipped.refusedLocally()) {
+                // nothing was sent (another reading held the slot, the share is spent): next tick, not a cadence later
+                session.retryNow.add(provider);
+                nextCheck.put(user.getId(), now);
+            }
             if (!(result instanceof ReadResult.Ok ok)) {
                 continue;
             }
@@ -398,6 +412,8 @@ public class GameEventsPoller {
         private final Map<ProviderKey, Snapshot> snapshots = new ConcurrentHashMap<>();
         /** The providers whose last reading held their matches. */
         private final Set<ProviderKey> matchesRead = ConcurrentHashMap.newKeySet();
+        /** The providers whose last reading was refused before anything was sent: read again at the next tick. */
+        private final Set<ProviderKey> retryNow = ConcurrentHashMap.newKeySet();
 
         private Session(String key, Instant startedAt) {
             this.key = key;
