@@ -70,8 +70,9 @@ class MockWebhooksTest {
         assertThat(webhooks.update(id, new WebhookRequest("b", null, "DISCORD", List.of("stream.started"), null, false))
                 .body().name()).isEqualTo("b");
         assertThat(webhooks.regenerateSecret(id).body().secret()).startsWith("whsec_");
-        assertThat(webhooks.delete(id)).isEqualTo(204);
-        assertThat(webhooks.delete(id)).isEqualTo(404);
+        assertThat(webhooks.delete(id).status()).isEqualTo(409);
+        assertThat(webhooks.delete(id).status()).isEqualTo(204);
+        assertThat(webhooks.delete(id).status()).isEqualTo(404);
     }
 
     @Test
@@ -108,6 +109,6 @@ class MockWebhooksTest {
         assertThat(webhooks.test(id, new WebhookTestRequest("nope"))).isEqualTo(400);
         assertThat(webhooks.test(id, null)).isEqualTo(400);
         assertThat(webhooks.deliveries(java.util.UUID.randomUUID())).isNull();
-        assertThat(webhooks.delete(java.util.UUID.randomUUID())).isEqualTo(404);
+        assertThat(webhooks.delete(java.util.UUID.randomUUID()).status()).isEqualTo(404);
     }
 }
