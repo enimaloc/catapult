@@ -57,10 +57,6 @@ class GameEventRouteRepositoryTest {
                 + "VALUES (?, ?, ?, now())", line, destination, webhook);
     }
 
-    private int count(String table) {
-        return jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class);
-    }
-
     @Test
     void deletingTheAccountCascadesThroughRoutesToWebhooks() {
         UUID user = user();
@@ -111,6 +107,7 @@ class GameEventRouteRepositoryTest {
         assertThatThrownBy(() -> route(line, "WEBHOOK", null)).isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> route(line, "TWITCHAT", webhook))
                 .isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(count("game_event_route")).isGreaterThanOrEqualTo(0);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM game_event_route WHERE line_id = ?", Integer.class,
+                line)).isZero();
     }
 }

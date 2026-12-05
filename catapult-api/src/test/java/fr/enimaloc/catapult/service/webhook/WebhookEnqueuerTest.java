@@ -168,6 +168,9 @@ class WebhookEnqueuerTest {
 
     @Test
     void untargetedGameEventGoesToNoWebhook() {
+        lenient().when(webhooks.findByUserAndEnabledTrue(user))
+                .thenReturn(List.of(webhook("all", "*"), webhook("stats", "stats.changed")));
+
         enqueuer.onOutboundEvent(gameEvent(null));
         enqueuer.onOutboundEvent(gameEvent(Targets.NONE));
 
