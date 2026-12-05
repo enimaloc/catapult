@@ -4,14 +4,13 @@ import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.domain.binding.GameMapping;
 import fr.enimaloc.catapult.domain.binding.GetterConfig;
-import fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType;
-import fr.enimaloc.catapult.domain.webhook.Webhook;
+import fr.enimaloc.catapult.domain.gameevents.EventLineKind;
 import fr.enimaloc.catapult.event.outbound.OutboundData;
 import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
+import fr.enimaloc.catapult.event.outbound.Targets;
 import fr.enimaloc.catapult.getter.DetectedGame;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.repository.binding.GameBindingRepository;
-import fr.enimaloc.catapult.repository.webhook.WebhookRepository;
 import fr.enimaloc.catapult.service.ActivityLogService;
 import fr.enimaloc.catapult.service.binding.GameStateService;
 import fr.enimaloc.catapult.service.binding.StreamStateService;
@@ -21,11 +20,8 @@ import fr.enimaloc.catapult.service.gameevents.StatsReader.ReadResult;
 import fr.enimaloc.catapult.service.gameevents.StatsReader.Resolved;
 import fr.enimaloc.catapult.repository.binding.GameMappingRepository;
 import fr.enimaloc.catapult.service.igdb.IgdbService;
-import fr.enimaloc.catapult.service.notification.TwitchatEventActionService;
-import fr.enimaloc.catapult.service.notification.TwitchatWidgetSettingsService;
 import fr.enimaloc.catapult.service.premium.PremiumService;
 import fr.enimaloc.catapult.site.SiteRole;
-import fr.enimaloc.catapult.domain.twitchat.TwitchatEventAction;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -40,11 +36,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -71,9 +69,7 @@ class GameEventsPollerTest {
     private final GameEventsGate gate = mock(GameEventsGate.class);
     private final GameBindingRepository bindings = mock(GameBindingRepository.class);
     private final EmergencyStopService emergency = mock(EmergencyStopService.class);
-    private final WebhookRepository webhooks = mock(WebhookRepository.class);
-    private final TwitchatWidgetSettingsService widget = mock(TwitchatWidgetSettingsService.class);
-    private final TwitchatEventActionService twitchatActions = mock(TwitchatEventActionService.class);
+    private final GameEventRouteService routes = mock(GameEventRouteService.class);
     private final IgdbService igdb = mock(IgdbService.class);
     private final GameMappingRepository mappings = mock(GameMappingRepository.class);
     private final GameEventRuleService rules = mock(GameEventRuleService.class);
@@ -86,6 +82,8 @@ class GameEventsPollerTest {
     private GameEventsPoller poller;
     private UserAccount user;
     private GameBinding binding;
+    private static final UUID DISCORD = UUID.randomUUID();
+    private static final UUID SLACK = UUID.randomUUID();
     private final DetectedGame cs2 = new DetectedGame("730", GameBinding.SourceType.STEAM, "Counter-Strike 2");
 
     @BeforeEach
@@ -105,9 +103,9 @@ class GameEventsPollerTest {
         when(users.findById(user.getId())).thenReturn(Optional.of(user));
         when(streams.isLive(user)).thenReturn(true);
         when(gate.rolledOut(user)).thenReturn(true);
-        Webhook hook = new Webhook();
-        hook.setEvents("*");
-        when(webhooks.findByUserAndEnabledTrue(user)).thenReturn(List.of(hook));
+        when(routes.hasAnyRoute(user)).thenReturn(true);
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), any())).thenReturn(new Targets(Set.of(DISCORD), false));
+        when(routes.resolveRule(any())).thenReturn(Targets.NONE);
         when(bindings.findByUserAndSourceIdAndSourceType(eq(user), anyString(), any())).thenReturn(Optional.of(binding));
         when(igdb.resolveDetected(any(), any(), any())).thenReturn(Optional.empty());
         when(rules.rulesFor(eq(user), any())).thenReturn(List.of());
@@ -117,9 +115,9 @@ class GameEventsPollerTest {
         when(steam.read(eq(user), any(), any())).thenAnswer(inv -> readings.isEmpty()
                 ? new ReadResult.Skipped("none") : readings.removeFirst());
 
-        poller = new GameEventsPoller(gameState, streams, users, premium, siteRole, gate, bindings, emergency, webhooks,
-                widget, twitchatActions, new GameEventSources(List.of(steam), igdb, mappings), rules, publisher,
-                activityLog, new GameEventsProperties(),
+        poller = new GameEventsPoller(gameState, streams, users, premium, siteRole, gate, bindings, emergency, routes,
+                new GameEventSources(List.of(steam), igdb, mappings), rules, publisher, activityLog,
+                new GameEventsProperties(),
                 List.of(steam), Runnable::run, clock);
     }
 
@@ -201,10 +199,8 @@ class GameEventsPollerTest {
     }
 
     @Test
-    void noDestinationNoRead() {
-        Webhook other = new Webhook();
-        other.setEvents("stream.started");
-        when(webhooks.findByUserAndEnabledTrue(user)).thenReturn(List.of(other));
+    void memberWithoutAnyRouteIsNotRead() {
+        when(routes.hasAnyRoute(user)).thenReturn(false);
 
         poller.tick();
 
@@ -213,15 +209,134 @@ class GameEventsPollerTest {
     }
 
     @Test
-    void aTwitchatActionIsADestination() {
-        when(webhooks.findByUserAndEnabledTrue(user)).thenReturn(List.of());
-        when(widget.isEnabled(user)).thenReturn(true);
-        when(twitchatActions.enabledActions(user, TwitchatNotificationEventType.STAT_CHANGED))
-                .thenReturn(List.of(new TwitchatEventAction()));
+    void providerWhoseLinesAllResolveEmptyIsNotRead() {
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), any())).thenReturn(Targets.NONE);
+        UUID ruleId = UUID.randomUUID();
+        when(rules.rulesFor(eq(user), any())).thenReturn(List.of(new RuleSpec(ruleId, ProviderKey.STEAM,
+                "total_kills", null, null)));
+
+        poller.tick();
+
+        verify(steam, never()).read(any(), any(), any());
+    }
+
+    @Test
+    void aRuleWithADestinationIsEnoughToReadItsProvider() {
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), any())).thenReturn(Targets.NONE);
+        UUID ruleId = UUID.randomUUID();
+        when(rules.rulesFor(eq(user), any())).thenReturn(List.of(new RuleSpec(ruleId, ProviderKey.STEAM,
+                "total_kills", null, null)));
+        when(routes.resolveRule(ruleId)).thenReturn(new Targets(Set.of(), true));
 
         poller.tick();
 
         verify(steam).read(eq(user), any(), any());
+    }
+
+    @Test
+    void eachEventIsPublishedWithTheTargetsOfItsLine() {
+        Targets achievements = new Targets(Set.of(DISCORD), false);
+        Targets notable = new Targets(Set.of(), true);
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), eq(EventLineKind.ACHIEVEMENTS)))
+                .thenReturn(achievements);
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), eq(EventLineKind.NOTABLE_STATS)))
+                .thenReturn(notable);
+        readings.add(new ReadResult.Ok(new Snapshot(Map.of(), Map.of("achievements", StatValue.of("Achievements", 1)))));
+        readings.add(new ReadResult.Ok(new Snapshot(Map.of("B", achievement("B")),
+                Map.of("achievements", StatValue.of("Achievements", 2)))));
+
+        poller.tick();
+        tick(Duration.ofSeconds(120));
+
+        verify(publisher).achievementUnlocked(eq(user), any(), any(), eq("steam"), any(), eq(achievements));
+        verify(publisher).statChanged(eq(user), any(), any(), eq("steam"), any(), eq(notable));
+    }
+
+    @Test
+    void aLineWithoutDestinationSendsNothing() {
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), eq(EventLineKind.NOTABLE_STATS)))
+                .thenReturn(Targets.NONE);
+        readings.add(new ReadResult.Ok(new Snapshot(Map.of(), Map.of("achievements", StatValue.of("Achievements", 1)))));
+        readings.add(new ReadResult.Ok(new Snapshot(Map.of("B", achievement("B")),
+                Map.of("achievements", StatValue.of("Achievements", 2)))));
+
+        poller.tick();
+        tick(Duration.ofSeconds(120));
+
+        verify(publisher).achievementUnlocked(eq(user), any(), any(), eq("steam"), any(), any());
+        verify(publisher, never()).statChanged(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aStatWithTwoOriginsGoesToTheUnionOfTheirDestinations() {
+        UUID ruleId = UUID.randomUUID();
+        when(rules.rulesFor(eq(user), any())).thenReturn(List.of(new RuleSpec(ruleId, ProviderKey.STEAM,
+                "achievements", null, null)));
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), eq(EventLineKind.NOTABLE_STATS)))
+                .thenReturn(new Targets(Set.of(DISCORD), false));
+        when(routes.resolveRule(ruleId)).thenReturn(new Targets(Set.of(DISCORD, SLACK), true));
+        readings.add(new ReadResult.Ok(new Snapshot(Map.of(), Map.of("achievements", StatValue.of("Achievements", 1)))));
+        readings.add(new ReadResult.Ok(new Snapshot(Map.of(), Map.of("achievements", StatValue.of("Achievements", 2)))));
+
+        poller.tick();
+        tick(Duration.ofSeconds(120));
+
+        verify(publisher, times(1)).statChanged(eq(user), any(), any(), eq("steam"), any(),
+                eq(new Targets(Set.of(DISCORD, SLACK), true)));
+    }
+
+    @Test
+    void incompleteBindingResolvesWithTheIncompleteFlag() {
+        binding.setStatus(GameBinding.Status.INCOMPLETE);
+
+        poller.tick();
+
+        verify(routes).resolve(user, binding, null, true, EventLineKind.ACHIEVEMENTS);
+    }
+
+    @Test
+    void aVariantResolvesWithItsParentCard() {
+        GameBinding variant = new GameBinding();
+        variant.setUser(user);
+        variant.setSourceType(GameBinding.SourceType.BATTLENET);
+        variant.setSourceId("WoW:Forever");
+        GameBinding parent = new GameBinding();
+        parent.setSourceType(GameBinding.SourceType.BATTLENET);
+        parent.setSourceId("WoW");
+        when(bindings.findByUserAndSourceIdAndSourceType(user, "WoW:Forever", GameBinding.SourceType.BATTLENET))
+                .thenReturn(Optional.of(variant));
+        when(bindings.findByUserAndSourceIdAndSourceType(user, "WoW", GameBinding.SourceType.BATTLENET))
+                .thenReturn(Optional.of(parent));
+        games.put(user.getId(), new DetectedGame("WoW:Forever", GameBinding.SourceType.BATTLENET, "WoW"));
+
+        poller.tick();
+
+        verify(routes).resolve(user, variant, parent, false, EventLineKind.ACHIEVEMENTS);
+    }
+
+    @Test
+    void targetsAreResolvedOncePerReading() {
+        poller.tick();
+
+        verify(routes, times(1)).resolve(user, binding, null, false, EventLineKind.ACHIEVEMENTS);
+        verify(routes, times(1)).resolve(user, binding, null, false, EventLineKind.NOTABLE_STATS);
+    }
+
+    @Test
+    void aProviderNotReadForLackOfDestinationStartsOverFromANewReference() {
+        readings.add(reading("A"));
+        readings.add(reading("A", "B", "C"));
+        readings.add(reading("A", "B", "C", "D"));
+        poller.tick();
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), any())).thenReturn(Targets.NONE);
+        tick(Duration.ofSeconds(120));
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), any())).thenReturn(new Targets(Set.of(DISCORD), false));
+        tick(Duration.ofSeconds(120));
+        tick(Duration.ofSeconds(120));
+
+        verify(publisher, times(1)).achievementUnlocked(any(), any(), any(), any(), any(), any());
+        verify(publisher).achievementUnlocked(any(), any(), any(), any(),
+                eq(new OutboundData.AchievementInfo("D", "nD", "dD", "icon", null, null, null)), any());
     }
 
     @Test
@@ -320,8 +435,10 @@ class GameEventsPollerTest {
 
     @Test
     void steamRuleStatsAreAskedAndThresholdsPublished() {
-        when(rules.rulesFor(eq(user), any())).thenReturn(List.of(new RuleSpec(ProviderKey.STEAM, "total_kills",
+        UUID ruleId = UUID.randomUUID();
+        when(rules.rulesFor(eq(user), any())).thenReturn(List.of(new RuleSpec(ruleId, ProviderKey.STEAM, "total_kills",
                 new BigDecimal("100"), RuleSpec.Direction.UP)));
+        when(routes.resolveRule(ruleId)).thenReturn(new Targets(Set.of(SLACK), false));
         readings.add(new ReadResult.Ok(new Snapshot(Map.of(), Map.of("total_kills",
                 StatValue.of("Kills", 95)))));
         readings.add(new ReadResult.Ok(new Snapshot(Map.of(), Map.of("total_kills",
@@ -333,7 +450,7 @@ class GameEventsPollerTest {
         verify(steam, times(2)).read(eq(user), any(), eq(java.util.Set.of("total_kills")));
         verify(publisher).thresholdCrossed(eq(user), eq("32399"), eq("Counter-Strike"), eq("steam"),
                 eq(new OutboundData.StatDelta("total_kills", "Kills", "95", "101", new BigDecimal("95"),
-                        new BigDecimal("101"))), eq(new BigDecimal("100")), eq(true), any());
+                        new BigDecimal("101"))), eq(new BigDecimal("100")), eq(true), eq(new Targets(Set.of(SLACK), false)));
     }
 
     @Test

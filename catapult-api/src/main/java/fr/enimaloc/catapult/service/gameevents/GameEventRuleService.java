@@ -120,7 +120,10 @@ public class GameEventRuleService {
                 .orElseThrow(() -> new ApiProblem(ErrorCode.NOT_FOUND, "Unknown rule")));
     }
 
-    /** The rules that apply to {@code game}: its card's and, for a Battle.net variant, its parent card's. */
+    /**
+     * The rules that apply to {@code game}, each with its id: its card's and, for a Battle.net variant, its parent
+     * card's.
+     */
     @Transactional(readOnly = true)
     public List<RuleSpec> rulesFor(UserAccount user, DetectedGame game) {
         List<GameBinding> cards = new ArrayList<>();
@@ -141,19 +144,22 @@ public class GameEventRuleService {
                 log.debug("Game events: rule {} names an unknown provider", rule.getId());
                 continue;
             }
-            specs.add(new RuleSpec(provider.get(), rule.getStatKey(), rule.getThreshold(),
+            specs.add(new RuleSpec(rule.getId(), provider.get(), rule.getStatKey(), rule.getThreshold(),
                     rule.getDirection() == null ? null : RuleSpec.Direction.valueOf(rule.getDirection())));
         }
-        return specs.stream().map(GameEventRuleService::normalized).distinct().toList();
+        return specs.stream().map(GameEventRuleService::normalized).toList();
     }
 
-    /** A threshold without trailing zeros, so that the same rule on two cards counts once. */
+    /**
+     * A threshold without trailing zeros. The same rule on two cards stays twice (each has its own line): the diff
+     * sends it once, to both.
+     */
     private static RuleSpec normalized(RuleSpec spec) {
         if (spec.threshold() == null) {
             return spec;
         }
         java.math.BigDecimal threshold = spec.threshold().stripTrailingZeros();
-        return new RuleSpec(spec.provider(), spec.statKey(),
+        return new RuleSpec(spec.id(), spec.provider(), spec.statKey(),
                 threshold.scale() < 0 ? threshold.setScale(0) : threshold, spec.direction());
     }
 

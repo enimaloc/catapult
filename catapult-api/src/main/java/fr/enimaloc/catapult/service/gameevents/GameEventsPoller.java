@@ -3,15 +3,13 @@ package fr.enimaloc.catapult.service.gameevents;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.domain.binding.GetterConfig;
-import fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType;
-import fr.enimaloc.catapult.domain.webhook.Webhook;
+import fr.enimaloc.catapult.domain.gameevents.EventLineKind;
 import fr.enimaloc.catapult.event.outbound.OutboundData;
 import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
 import fr.enimaloc.catapult.event.outbound.Targets;
 import fr.enimaloc.catapult.getter.DetectedGame;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.repository.binding.GameBindingRepository;
-import fr.enimaloc.catapult.repository.webhook.WebhookRepository;
 import fr.enimaloc.catapult.service.ActivityLogService;
 import fr.enimaloc.catapult.service.binding.GameStateService;
 import fr.enimaloc.catapult.service.binding.StreamStateService;
@@ -21,8 +19,6 @@ import fr.enimaloc.catapult.service.gameevents.GameEventDiff.DiffResult;
 import fr.enimaloc.catapult.service.gameevents.StatsReader.ReadResult;
 import fr.enimaloc.catapult.service.gameevents.StatsReader.Resolved;
 import fr.enimaloc.catapult.service.gameevents.readers.PublisherReaders;
-import fr.enimaloc.catapult.service.notification.TwitchatEventActionService;
-import fr.enimaloc.catapult.service.notification.TwitchatWidgetSettingsService;
 import fr.enimaloc.catapult.service.premium.PremiumService;
 import fr.enimaloc.catapult.site.SiteRole;
 import lombok.extern.slf4j.Slf4j;
@@ -35,6 +31,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,18 +45,17 @@ import java.util.stream.Collectors;
 /**
  * Reads the achievements and stats of the members live with a game detected, and sends what changed
  * (experiment {@value GameEventsGate#EXPERIMENT_KEY}): every 30 seconds for a premium member, every 2 minutes for
- * the others, only for a member with somewhere to send it. The first reading of a game sends nothing: it is the
+ * the others, only for a member with a route somewhere. Each event goes to the destinations of the card line that
+ * produced it; a provider none of whose lines goes anywhere is not read. The first reading of a game sends nothing: it is the
  * reference the next ones are compared to. A new game, the end of the live or the bot turned off forget it.
  */
 @Slf4j
 @Component
 public class GameEventsPoller {
 
-    private static final Set<String> GAME_EVENT_WIRES = Set.of("achievement.unlocked", "stats.changed",
-            "stats.threshold_crossed");
-    private static final List<TwitchatNotificationEventType> GAME_EVENT_TYPES = List.of(
-            TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED, TwitchatNotificationEventType.STAT_CHANGED,
-            TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED);
+    /** The fixed lines a reading can produce events for, resolved once per reading. */
+    private static final List<EventLineKind> FIXED_LINES = List.of(EventLineKind.ACHIEVEMENTS,
+            EventLineKind.NOTABLE_STATS);
     /** The providers an admin can stop, by the detection provider that stops them. */
     private static final Map<ProviderKey, GetterConfig.Provider> STOPPABLE = Map.of(
             ProviderKey.STEAM, GetterConfig.Provider.STEAM, ProviderKey.XBOX, GetterConfig.Provider.XBOX,
@@ -73,9 +69,7 @@ public class GameEventsPoller {
     private final GameEventsGate gate;
     private final GameBindingRepository bindings;
     private final EmergencyStopService emergency;
-    private final WebhookRepository webhooks;
-    private final TwitchatWidgetSettingsService widget;
-    private final TwitchatEventActionService twitchatActions;
+    private final GameEventRouteService routes;
     private final GameEventSources sources;
     private final GameEventRuleService rules;
     private final OutboundEventPublisher publisher;
@@ -99,21 +93,20 @@ public class GameEventsPoller {
     public GameEventsPoller(GameStateService gameState, StreamStateService streams, UserAccountRepository users,
                             PremiumService premium, SiteRole siteRole, GameEventsGate gate,
                             GameBindingRepository bindings, EmergencyStopService emergency,
-                            WebhookRepository webhooks, TwitchatWidgetSettingsService widget,
-                            TwitchatEventActionService twitchatActions, GameEventSources sources, GameEventRuleService rules,
+                            GameEventRouteService routes, GameEventSources sources, GameEventRuleService rules,
                             OutboundEventPublisher publisher, ActivityLogService activityLog,
                             GameEventsProperties properties, List<StatsReader> platformReaders,
                             PublisherReaders publisherReaders) {
-        this(gameState, streams, users, premium, siteRole, gate, bindings, emergency, webhooks, widget,
-                twitchatActions, sources, rules, publisher, activityLog, properties,
+        this(gameState, streams, users, premium, siteRole, gate, bindings, emergency, routes, sources, rules,
+                publisher, activityLog, properties,
                 concat(platformReaders, publisherReaders.all()), Executors.newVirtualThreadPerTaskExecutor(),
                 Clock.systemUTC());
     }
 
     GameEventsPoller(GameStateService gameState, StreamStateService streams, UserAccountRepository users,
                      PremiumService premium, SiteRole siteRole, GameEventsGate gate, GameBindingRepository bindings,
-                     EmergencyStopService emergency, WebhookRepository webhooks, TwitchatWidgetSettingsService widget,
-                     TwitchatEventActionService twitchatActions, GameEventSources sources, GameEventRuleService rules,
+                     EmergencyStopService emergency, GameEventRouteService routes, GameEventSources sources,
+                     GameEventRuleService rules,
                      OutboundEventPublisher publisher, ActivityLogService activityLog,
                      GameEventsProperties properties, List<StatsReader> readers, Executor executor, Clock clock) {
         this.gameState = gameState;
@@ -124,9 +117,7 @@ public class GameEventsPoller {
         this.gate = gate;
         this.bindings = bindings;
         this.emergency = emergency;
-        this.webhooks = webhooks;
-        this.widget = widget;
-        this.twitchatActions = twitchatActions;
+        this.routes = routes;
         this.sources = sources;
         this.rules = rules;
         this.publisher = publisher;
@@ -183,7 +174,7 @@ public class GameEventsPoller {
         Optional<GameBinding> binding = bindings.findByUserAndSourceIdAndSourceType(user, game.getSourceId(),
                 game.getSourceType());
         if (!streams.isLive(user) || !user.isBotEnabled() || binding.map(GameBinding::isIgnored).orElse(false)
-                || !gate.rolledOut(user) || !hasDestination(user)) {
+                || !gate.rolledOut(user) || !routes.hasAnyRoute(user)) {
             sessions.remove(user.getId());
             nextCheck.put(user.getId(), clock.instant().plus(RECHECK));
             return;
@@ -212,6 +203,7 @@ public class GameEventsPoller {
             session.nextResolve = now.plus(RESOLVE_RETRY);
         }
         List<RuleSpec> specs = rules.rulesFor(user, game);
+        Routing routing = routing(user, binding.orElse(null), specs);
         String twitchId = binding.map(GameBinding::getTwitchGameId).orElse(null);
         String gameName = binding.map(b -> b.getTwitchGameName() != null ? b.getTwitchGameName() : b.getGameName())
                 .orElse(game.getSourceName());
@@ -220,6 +212,11 @@ public class GameEventsPoller {
             GetterConfig.Provider stoppable = STOPPABLE.get(provider);
             if (stoppable != null && emergency.isStopped(user, stoppable)) {
                 // what changed while it was stopped is not news: the next reading is a new reference
+                session.snapshots.remove(provider);
+                continue;
+            }
+            if (!routing.reads(provider, specs)) {
+                // nowhere to send it: not read, and what changed meanwhile will not be news either
                 session.snapshots.remove(provider);
                 continue;
             }
@@ -239,7 +236,12 @@ public class GameEventsPoller {
                         + " achievements at once on " + provider.wire() + ", taken as the new reference");
                 continue;
             }
-            diff.events().forEach(event -> publish(user, twitchId, gameName, event));
+            for (GameEvent event : diff.events()) {
+                Targets targets = routing.targets(event);
+                if (!targets.isEmpty()) {
+                    publish(user, twitchId, gameName, event, targets);
+                }
+            }
         }
     }
 
@@ -269,37 +271,67 @@ public class GameEventsPoller {
         return readers.stream().filter(reader -> reader.provider() == provider).findFirst().orElseThrow();
     }
 
-    /** A webhook or a Twitchat action for at least one of the events. */
-    private boolean hasDestination(UserAccount user) {
-        // Provisional until the routes decide: reads the stored subscription, which no longer drives delivery.
-        boolean webhook = webhooks.findByUserAndEnabledTrue(user).stream()
-                .anyMatch(hook -> Webhook.ALL_EVENTS.equals(hook.getEvents())
-                        || GAME_EVENT_WIRES.stream().anyMatch(hook.getEvents()::contains));
-        return webhook || widget.isEnabled(user) && GAME_EVENT_TYPES.stream()
-                .anyMatch(type -> !twitchatActions.enabledActions(user, type).isEmpty());
+    /** Where each line of the game read now goes: the card's fixed lines and each of its rules. */
+    private Routing routing(UserAccount user, GameBinding binding, List<RuleSpec> specs) {
+        GameBinding parent = binding == null || binding.parentSourceId() == null ? null
+                : bindings.findByUserAndSourceIdAndSourceType(user, binding.parentSourceId(), binding.getSourceType())
+                        .orElse(null);
+        boolean incomplete = binding != null && binding.getStatus() == GameBinding.Status.INCOMPLETE;
+        Map<EventLineKind, Targets> fixed = new EnumMap<>(EventLineKind.class);
+        FIXED_LINES.forEach(kind -> fixed.put(kind, routes.resolve(user, binding, parent, incomplete, kind)));
+        Map<UUID, Targets> byRule = new HashMap<>();
+        specs.forEach(spec -> byRule.computeIfAbsent(spec.id(), routes::resolveRule));
+        return new Routing(fixed, byRule);
     }
 
-    private void publish(UserAccount user, String twitchId, String gameName, GameEvent event) {
+    private void publish(UserAccount user, String twitchId, String gameName, GameEvent event, Targets targets) {
         String provider = event.provider().wire();
         switch (event) {
             case GameEvent.AchievementUnlocked unlocked -> {
                 Achievement a = unlocked.achievement();
                 publisher.achievementUnlocked(user, twitchId, gameName, provider, new OutboundData.AchievementInfo(
-                        a.id(), a.name(), a.description(), a.iconUrl(), a.rarity(), a.points(), a.unlockedAt()), Targets.NONE);
+                        a.id(), a.name(), a.description(), a.iconUrl(), a.rarity(), a.points(), a.unlockedAt()), targets);
             }
             case GameEvent.StatChanged changed ->
                     publisher.statChanged(user, twitchId, gameName, provider, delta(changed.key(), changed.before(),
-                            changed.after()), Targets.NONE);
+                            changed.after()), targets);
             case GameEvent.ThresholdCrossed crossed ->
                     publisher.thresholdCrossed(user, twitchId, gameName, provider,
                             delta(crossed.key(), crossed.before(), crossed.after()), crossed.threshold(),
-                            crossed.direction() == RuleSpec.Direction.UP, Targets.NONE);
+                            crossed.direction() == RuleSpec.Direction.UP, targets);
         }
     }
 
     private static OutboundData.StatDelta delta(String key, StatValue before, StatValue after) {
         return new OutboundData.StatDelta(key, after.name(), before.display(), after.display(), before.number(),
                 after.number());
+    }
+
+    /**
+     * Where the lines of the game read now go, resolved once per reading: an event goes to the union of the
+     * destinations of the lines it comes from.
+     */
+    private record Routing(Map<EventLineKind, Targets> fixed, Map<UUID, Targets> rules) {
+
+        Targets targets(GameEvent event) {
+            return event.origins().stream().map(this::targets).reduce(Targets.NONE, Targets::union);
+        }
+
+        private Targets targets(Origin origin) {
+            return origin.line() == EventLineKind.RULE ? rules.getOrDefault(origin.ruleId(), Targets.NONE)
+                    : fixed.getOrDefault(origin.line(), Targets.NONE);
+        }
+
+        /**
+         * Whether a line {@code provider} can produce goes somewhere: its achievements (any provider may have
+         * some), its notable stats, or one of the game's rules on it.
+         */
+        boolean reads(ProviderKey provider, List<RuleSpec> specs) {
+            return !targets(Origin.ACHIEVEMENTS).isEmpty()
+                    || !NotableStats.of(provider).isEmpty() && !targets(Origin.NOTABLE_STATS).isEmpty()
+                    || specs.stream().anyMatch(spec -> spec.provider() == provider
+                    && !targets(Origin.rule(spec.id())).isEmpty());
+        }
     }
 
     /** A member's game being read: its providers once resolved and their last readings. */

@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.gameevents;
 
+import fr.enimaloc.catapult.domain.gameevents.EventLineKind;
 import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Achievement;
 import fr.enimaloc.catapult.service.gameevents.GameEventDiff.DiffResult;
 import org.junit.jupiter.api.Test;
@@ -10,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -36,7 +38,7 @@ class GameEventDiffTest {
     }
 
     private static RuleSpec threshold(String key, String value, RuleSpec.Direction direction) {
-        return new RuleSpec(P, key, new BigDecimal(value), direction);
+        return new RuleSpec(UUID.randomUUID(), P, key, new BigDecimal(value), direction);
     }
 
     @Test
@@ -107,7 +109,7 @@ class GameEventDiffTest {
     void ruleWithoutThresholdEmitsStatChange() {
         List<GameEvent> events = diff(snapshot(List.of(), stat("total_kills", "1")),
                 snapshot(List.of(), stat("total_kills", "2")), Set.of(),
-                List.of(new RuleSpec(P, "total_kills", null, null))).events();
+                List.of(new RuleSpec(UUID.randomUUID(), P, "total_kills", null, null))).events();
 
         assertThat(events).singleElement().isInstanceOf(GameEvent.StatChanged.class);
     }
@@ -116,7 +118,7 @@ class GameEventDiffTest {
     void notableAndRuleNoDuplicate() {
         List<GameEvent> events = diff(snapshot(List.of(), stat("gamerscore", "1")),
                 snapshot(List.of(), stat("gamerscore", "2")), Set.of("gamerscore"),
-                List.of(new RuleSpec(P, "gamerscore", null, null))).events();
+                List.of(new RuleSpec(UUID.randomUUID(), P, "gamerscore", null, null))).events();
 
         assertThat(events).hasSize(1);
     }
@@ -180,6 +182,60 @@ class GameEventDiffTest {
     @Test
     void rulesOfAnotherProviderAreIgnored() {
         assertThat(diff(snapshot(List.of(), stat("elo", "1")), snapshot(List.of(), stat("elo", "2")), Set.of(),
-                List.of(new RuleSpec(ProviderKey.FACEIT, "elo", null, null))).events()).isEmpty();
+                List.of(new RuleSpec(UUID.randomUUID(), ProviderKey.FACEIT, "elo", null, null))).events()).isEmpty();
+    }
+
+    @Test
+    void anAchievementComesFromTheAchievementsLine() {
+        List<GameEvent> events = diff(snapshot(List.of(), Map.of()), snapshot(List.of(unlocked("1", null)), Map.of()),
+                Set.of(), List.of()).events();
+
+        assertThat(events).singleElement().extracting(GameEvent::origins)
+                .isEqualTo(Set.of(Origin.ACHIEVEMENTS));
+    }
+
+    @Test
+    void aNotableStatComesFromTheNotableStatsLine() {
+        List<GameEvent> events = diff(snapshot(List.of(), stat("elo", "1")), snapshot(List.of(), stat("elo", "2")),
+                Set.of("elo"), List.of()).events();
+
+        assertThat(events).singleElement().extracting(GameEvent::origins)
+                .isEqualTo(Set.of(Origin.NOTABLE_STATS));
+    }
+
+    @Test
+    void notableStatAlsoFollowedByARuleIsOneEventWithTwoOrigins() {
+        UUID ruleId = UUID.randomUUID();
+        List<GameEvent> events = diff(snapshot(List.of(), stat("gamerscore", "1")),
+                snapshot(List.of(), stat("gamerscore", "2")), Set.of("gamerscore"),
+                List.of(new RuleSpec(ruleId, P, "gamerscore", null, null))).events();
+
+        assertThat(events).singleElement().isInstanceOfSatisfying(GameEvent.StatChanged.class, changed ->
+                assertThat(changed.origins()).containsExactlyInAnyOrder(Origin.NOTABLE_STATS,
+                        new Origin(EventLineKind.RULE, ruleId)));
+    }
+
+    @Test
+    void aThresholdComesFromItsRule() {
+        UUID ruleId = UUID.randomUUID();
+        List<GameEvent> events = diff(snapshot(List.of(), stat("elo", "990")), snapshot(List.of(), stat("elo", "1010")),
+                Set.of(), List.of(new RuleSpec(ruleId, P, "elo", new BigDecimal("1000"), RuleSpec.Direction.UP)))
+                .events();
+
+        assertThat(events).singleElement().extracting(GameEvent::origins)
+                .isEqualTo(Set.of(new Origin(EventLineKind.RULE, ruleId)));
+    }
+
+    @Test
+    void theSameThresholdOnAVariantAndItsParentIsOneEventWithBothRules() {
+        UUID variant = UUID.randomUUID();
+        UUID parent = UUID.randomUUID();
+        List<GameEvent> events = diff(snapshot(List.of(), stat("elo", "990")), snapshot(List.of(), stat("elo", "1010")),
+                Set.of(), List.of(new RuleSpec(variant, P, "elo", new BigDecimal("1000"), RuleSpec.Direction.UP),
+                        new RuleSpec(parent, P, "elo", new BigDecimal("1000.0000"), RuleSpec.Direction.UP)))
+                .events();
+
+        assertThat(events).singleElement().extracting(GameEvent::origins).isEqualTo(Set.of(
+                new Origin(EventLineKind.RULE, variant), new Origin(EventLineKind.RULE, parent)));
     }
 }

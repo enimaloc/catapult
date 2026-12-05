@@ -5,6 +5,7 @@ import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Achievem
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -26,7 +27,8 @@ public final class GameEventDiff {
     /**
      * The events from {@code before} to {@code after}: the achievements newly unlocked (in unlock order), a
      * {@code StatChanged} for each changed stat that is {@code notable} or followed by a rule without threshold, and
-     * a {@code ThresholdCrossed} per threshold rule crossed. No {@code before} (a first reading) sends nothing.
+     * a {@code ThresholdCrossed} per threshold crossed, each with the lines it comes from. No {@code before} (a
+     * first reading) sends nothing.
      */
     public static DiffResult diff(ProviderKey provider, Snapshot before, Snapshot after, Set<String> notable,
                                   List<RuleSpec> rules, int burstLimit) {
@@ -44,27 +46,32 @@ public final class GameEventDiff {
         fresh.forEach(achievement -> events.add(new GameEvent.AchievementUnlocked(provider, achievement)));
 
         List<RuleSpec> mine = rules.stream().filter(rule -> rule.provider() == provider).toList();
-        Set<String> followed = new LinkedHashSet<>(notable);
-        mine.stream().filter(rule -> !rule.hasThreshold()).forEach(rule -> followed.add(rule.statKey()));
-        for (String key : followed) {
+        Map<String, Set<Origin>> followed = new LinkedHashMap<>();
+        notable.forEach(key -> followed.computeIfAbsent(key, k -> new LinkedHashSet<>()).add(Origin.NOTABLE_STATS));
+        mine.stream().filter(rule -> !rule.hasThreshold()).forEach(rule -> followed
+                .computeIfAbsent(rule.statKey(), k -> new LinkedHashSet<>()).add(Origin.rule(rule.id())));
+        followed.forEach((key, origins) -> {
             StatValue old = before.stats().get(key);
             StatValue now = after.stats().get(key);
             if (old != null && now != null && changed(old, now)) {
-                events.add(new GameEvent.StatChanged(provider, key, old, now));
+                events.add(new GameEvent.StatChanged(provider, key, old, now, origins));
             }
-        }
-        for (RuleSpec rule : mine) {
-            if (!rule.hasThreshold()) {
-                continue;
-            }
-            StatValue old = before.stats().get(rule.statKey());
-            StatValue now = after.stats().get(rule.statKey());
+        });
+        // the same threshold on two cards (a variant and its parent) is crossed once, for both rules
+        Map<Threshold, Set<Origin>> thresholds = new LinkedHashMap<>();
+        mine.stream().filter(RuleSpec::hasThreshold).forEach(rule -> thresholds
+                .computeIfAbsent(new Threshold(rule.statKey(), plain(rule.threshold()),
+                        rule.direction()), k -> new LinkedHashSet<>())
+                .add(Origin.rule(rule.id())));
+        thresholds.forEach((threshold, origins) -> {
+            StatValue old = before.stats().get(threshold.statKey());
+            StatValue now = after.stats().get(threshold.statKey());
             if (old != null && now != null && old.number() != null && now.number() != null
-                    && crossed(old.number(), now.number(), rule)) {
-                events.add(new GameEvent.ThresholdCrossed(provider, rule.statKey(), old, now, rule.threshold(),
-                        rule.direction()));
+                    && crossed(old.number(), now.number(), threshold)) {
+                events.add(new GameEvent.ThresholdCrossed(provider, threshold.statKey(), old, now,
+                        threshold.value(), threshold.direction(), origins));
             }
-        }
+        });
         return new DiffResult(List.copyOf(events), false);
     }
 
@@ -76,10 +83,20 @@ public final class GameEventDiff {
     }
 
     /** Up: from under the threshold to it or over; down: from over it to it or under. */
-    private static boolean crossed(BigDecimal old, BigDecimal now, RuleSpec rule) {
-        return switch (rule.direction()) {
-            case UP -> old.compareTo(rule.threshold()) < 0 && now.compareTo(rule.threshold()) >= 0;
-            case DOWN -> old.compareTo(rule.threshold()) > 0 && now.compareTo(rule.threshold()) <= 0;
+    private static boolean crossed(BigDecimal old, BigDecimal now, Threshold threshold) {
+        return switch (threshold.direction()) {
+            case UP -> old.compareTo(threshold.value()) < 0 && now.compareTo(threshold.value()) >= 0;
+            case DOWN -> old.compareTo(threshold.value()) > 0 && now.compareTo(threshold.value()) <= 0;
         };
+    }
+
+    /** Without trailing zeros nor exponent: 1000.0000 and 1000 are the same threshold, sent as 1000. */
+    private static BigDecimal plain(BigDecimal value) {
+        BigDecimal stripped = value.stripTrailingZeros();
+        return stripped.scale() < 0 ? stripped.setScale(0) : stripped;
+    }
+
+    /** One threshold of a stat, whatever the rules that set it. */
+    private record Threshold(String statKey, BigDecimal value, RuleSpec.Direction direction) {
     }
 }
