@@ -478,4 +478,21 @@ class HttpRiotClientTest {
                 .isInstanceOf(RiotUnavailableException.class);
         verify(limiter, never()).acquire(anyString());
     }
+
+    @Test
+    void theLeagueReadNow_neverWaitsForTheLimiter() throws IOException {
+        json(EUW + "/lol/league/v4/entries/by-puuid/" + PUUID, "lol-league.json");
+        json(EUW + "/tft/league/v1/by-puuid/" + PUUID, "tft-league.json");
+
+        assertThat(client.lolLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID)).isNotEmpty();
+        assertThat(client.tftLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID))
+                .containsExactly(new LeagueEntry("RANKED_TFT", "PLATINUM", "IV", 3, 22, 71));
+        verify(limiter, times(2)).tryAcquire(anyString());
+        verify(limiter, never()).acquire(anyString());
+
+        when(limiter.tryAcquire(anyString())).thenReturn(false);
+        assertThatThrownBy(() -> client.lolLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID))
+                .isInstanceOf(RiotUnavailableException.class);
+        verify(limiter, never()).acquire(anyString());
+    }
 }

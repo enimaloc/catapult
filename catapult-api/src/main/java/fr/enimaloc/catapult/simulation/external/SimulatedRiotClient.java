@@ -84,6 +84,16 @@ public class SimulatedRiotClient implements RiotClient {
     }
 
     @Override
+    public List<LeagueEntry> lolLeagueNow(RiotPlatform platform, String puuid, String keyId) {
+        return lolLeague(platform, puuid, keyId);
+    }
+
+    @Override
+    public List<LeagueEntry> tftLeagueNow(RiotPlatform platform, String puuid, String keyId) {
+        return tftLeague(platform, puuid, keyId);
+    }
+
+    @Override
     public List<LeagueEntry> tftLeague(RiotPlatform platform, String puuid, String keyId) {
         return List.of(ranked("RANKED_TFT", "PLATINUM", "IV", 3, 22, 71, 30, 25));
     }

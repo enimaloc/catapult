@@ -35,6 +35,12 @@ public interface RiotClient {
     /** The game the summoner is in now; empty when they are in none (Riot's JSON 404). */
     Optional<LiveGame> lolActiveGame(RiotPlatform platform, String puuid, String keyId);
 
+    /** {@link #lolLeague}, never waiting for the limiter: a call it would delay is refused. */
+    List<LeagueEntry> lolLeagueNow(RiotPlatform platform, String puuid, String keyId);
+
+    /** {@link #tftLeague}, never waiting for the limiter: a call it would delay is refused. */
+    List<LeagueEntry> tftLeagueNow(RiotPlatform platform, String puuid, String keyId);
+
     /** The Teamfight Tactics ranked queues; empty when unranked. */
     List<LeagueEntry> tftLeague(RiotPlatform platform, String puuid, String keyId);
 

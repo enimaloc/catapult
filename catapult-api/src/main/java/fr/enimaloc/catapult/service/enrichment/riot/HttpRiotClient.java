@@ -47,7 +47,8 @@ import java.util.regex.Pattern;
  * key that resolved it (Riot encrypts its ids per key project): that key gone from the pool, or Riot's 400
  * "Exception decrypting", is a {@link RiotStaleIdException}; a 403 keeps the key off that game's routes only. A 429
  * pauses only the key's bucket on that host (the limiter's). Every request asks the {@link RiotRateLimiter} first;
- * the match routes, read by the game events poller only, never wait for it (a delayed slot is refused).
+ * the match routes and the league reads "now", read by the game events poller only, never wait for it (a delayed
+ * slot is refused).
  */
 @Component
 public class HttpRiotClient implements RiotClient {
@@ -176,6 +177,18 @@ public class HttpRiotClient implements RiotClient {
         return Optional.of(new LiveGame(text(json.path("gameMode")), text(json.path("gameType")),
                 integer(json.path("gameQueueConfigId")), champion, started,
                 json.path("gameLength").isNumber() ? json.get("gameLength").asLong() : null));
+    }
+
+    @Override
+    public List<LeagueEntry> lolLeagueNow(RiotPlatform platform, String puuid, String keyId) {
+        return entries(personal(platform.cluster(), Family.LOL, keyId,
+                platform.host() + "/lol/league/v4/entries/by-puuid/{puuid}", false, puuid));
+    }
+
+    @Override
+    public List<LeagueEntry> tftLeagueNow(RiotPlatform platform, String puuid, String keyId) {
+        return entries(personal(platform.cluster(), Family.TFT, keyId,
+                platform.host() + "/tft/league/v1/by-puuid/{puuid}", false, puuid));
     }
 
     @Override

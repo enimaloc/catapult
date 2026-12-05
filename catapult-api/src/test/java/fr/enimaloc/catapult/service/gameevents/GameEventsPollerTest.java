@@ -113,7 +113,7 @@ class GameEventsPollerTest {
         when(steam.producesAchievements()).thenReturn(true);
         when(steam.covers(any(), any())).thenReturn(true);
         when(steam.resolve(eq(user), any(), any())).thenReturn(Optional.of(new Resolved(ProviderKey.STEAM, "730")));
-        when(steam.read(eq(user), any(), any())).thenAnswer(inv -> readings.isEmpty()
+        when(steam.read(eq(user), any(), any(), anyBoolean())).thenAnswer(inv -> readings.isEmpty()
                 ? new ReadResult.Skipped("none") : readings.removeFirst());
 
         poller = new GameEventsPoller(gameState, streams, users, premium, siteRole, gate, bindings, emergency, routes,
@@ -148,7 +148,7 @@ class GameEventsPollerTest {
         poller.tick();
 
         verify(steam, never()).resolve(any(), any(), any());
-        verify(steam, never()).read(any(), any(), any());
+        verify(steam, never()).read(any(), any(), any(), anyBoolean());
     }
 
     @Test
@@ -168,21 +168,21 @@ class GameEventsPollerTest {
     void notLiveNoRead() {
         when(streams.isLive(user)).thenReturn(false);
         poller.tick();
-        verify(steam, never()).read(any(), any(), any());
+        verify(steam, never()).read(any(), any(), any(), anyBoolean());
     }
 
     @Test
     void botOffNoRead() {
         user.setBotEnabled(false);
         poller.tick();
-        verify(steam, never()).read(any(), any(), any());
+        verify(steam, never()).read(any(), any(), any(), anyBoolean());
     }
 
     @Test
     void ignoredBindingNoRead() {
         binding.setIgnored(true);
         poller.tick();
-        verify(steam, never()).read(any(), any(), any());
+        verify(steam, never()).read(any(), any(), any(), anyBoolean());
     }
 
     @Test
@@ -196,7 +196,7 @@ class GameEventsPollerTest {
     void closedExperimentNoRead() {
         when(gate.rolledOut(user)).thenReturn(false);
         poller.tick();
-        verify(steam, never()).read(any(), any(), any());
+        verify(steam, never()).read(any(), any(), any(), anyBoolean());
     }
 
     @Test
@@ -206,7 +206,7 @@ class GameEventsPollerTest {
         poller.tick();
 
         verify(steam, never()).resolve(any(), any(), any());
-        verify(steam, never()).read(any(), any(), any());
+        verify(steam, never()).read(any(), any(), any(), anyBoolean());
     }
 
     @Test
@@ -218,7 +218,7 @@ class GameEventsPollerTest {
 
         poller.tick();
 
-        verify(steam, never()).read(any(), any(), any());
+        verify(steam, never()).read(any(), any(), any(), anyBoolean());
     }
 
     @Test
@@ -231,7 +231,7 @@ class GameEventsPollerTest {
 
         poller.tick();
 
-        verify(steam).read(eq(user), any(), any());
+        verify(steam).read(eq(user), any(), any(), anyBoolean());
     }
 
     @Test
@@ -346,13 +346,13 @@ class GameEventsPollerTest {
         poller.tick();
         tick(Duration.ofSeconds(20));
         tick(Duration.ofSeconds(15));
-        verify(steam, times(2)).read(eq(user), any(), any());
+        verify(steam, times(2)).read(eq(user), any(), any(), anyBoolean());
 
         when(premium.isPremium(user)).thenReturn(false);
         tick(Duration.ofSeconds(60));
-        verify(steam, times(2)).read(eq(user), any(), any());
+        verify(steam, times(2)).read(eq(user), any(), any(), anyBoolean());
         tick(Duration.ofSeconds(65));
-        verify(steam, times(3)).read(eq(user), any(), any());
+        verify(steam, times(3)).read(eq(user), any(), any(), anyBoolean());
     }
 
     @Test
@@ -411,7 +411,7 @@ class GameEventsPollerTest {
     void emergencyStoppedProviderSkipped() {
         when(emergency.isStopped(user, GetterConfig.Provider.STEAM)).thenReturn(true);
         poller.tick();
-        verify(steam, never()).read(any(), any(), any());
+        verify(steam, never()).read(any(), any(), any(), anyBoolean());
     }
 
     @Test
@@ -448,7 +448,7 @@ class GameEventsPollerTest {
         poller.tick();
         tick(Duration.ofSeconds(120));
 
-        verify(steam, times(2)).read(eq(user), any(), eq(java.util.Set.of("total_kills")));
+        verify(steam, times(2)).read(eq(user), any(), eq(java.util.Set.of("total_kills")), anyBoolean());
         verify(publisher).thresholdCrossed(eq(user), eq("32399"), eq("Counter-Strike"), eq("steam"),
                 eq(new OutboundData.StatDelta("total_kills", "Kills", "95", "101", new BigDecimal("95"),
                         new BigDecimal("101"))), eq(new BigDecimal("100")), eq(true), eq(new Targets(Set.of(SLACK), false)));
@@ -479,7 +479,7 @@ class GameEventsPollerTest {
         games.put(user.getId(), new DetectedGame("440", GameBinding.SourceType.STEAM, "TF2"));
         tick(Duration.ofSeconds(5));
 
-        verify(steam, times(2)).read(eq(user), any(), any());
+        verify(steam, times(2)).read(eq(user), any(), any(), anyBoolean());
     }
 
     @Test
@@ -489,9 +489,9 @@ class GameEventsPollerTest {
 
         poller.tick();
         tick(Duration.ofSeconds(120));
-        verify(steam, never()).read(any(), any(), any());
+        verify(steam, never()).read(any(), any(), any(), anyBoolean());
         tick(Duration.ofSeconds(200));
-        verify(steam, times(1)).read(eq(user), any(), any());
+        verify(steam, times(1)).read(eq(user), any(), any(), anyBoolean());
     }
 
     @Test
@@ -561,6 +561,64 @@ class GameEventsPollerTest {
     }
 
     @Test
+    void aStatsOnlyMemberIsReadWithoutMatches() {
+        when(steam.producesMatches()).thenReturn(true);
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), eq(EventLineKind.MATCH_ENDED)))
+                .thenReturn(Targets.NONE);
+
+        poller.tick();
+
+        verify(steam).read(eq(user), any(), any(), eq(false));
+    }
+
+    @Test
+    void matchesAreWantedOnlyWhenTheMatchLineIsRoutedAndTheReaderHasSome() {
+        when(steam.producesMatches()).thenReturn(true);
+        poller.tick();
+        verify(steam).read(eq(user), any(), any(), eq(true));
+
+        when(steam.producesMatches()).thenReturn(false);
+        tick(Duration.ofSeconds(120));
+        verify(steam).read(eq(user), any(), any(), eq(false));
+    }
+
+    @Test
+    void matchesFirstWantedMidSessionAreOnlyAReference() {
+        when(steam.producesMatches()).thenReturn(true);
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), eq(EventLineKind.MATCH_ENDED)))
+                .thenReturn(Targets.NONE);
+        readings.add(matchReading());
+        poller.tick();
+
+        // the match line gets a destination: what was played meanwhile is not news
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), eq(EventLineKind.MATCH_ENDED)))
+                .thenReturn(new Targets(Set.of(SLACK), false));
+        readings.add(matchReading(match("m1", "2026-12-03T20:01:00Z", Map.of())));
+        tick(Duration.ofSeconds(120));
+        verify(publisher, never()).matchEnded(any(), any(), any(), any(), any(), any());
+
+        readings.add(matchReading(match("m2", "2026-12-03T20:05:00Z", Map.of()),
+                match("m1", "2026-12-03T20:01:00Z", Map.of())));
+        tick(Duration.ofSeconds(120));
+        verify(publisher).matchEnded(eq(user), any(), any(), any(),
+                org.mockito.ArgumentMatchers.argThat(info -> info.matchId().equals("m2")), any());
+    }
+
+    @Test
+    void twoNewMatchesInOneReadingCarryNoRatingDelta() {
+        when(steam.producesMatches()).thenReturn(true);
+        readings.add(matchReading());
+        readings.add(matchReading(match("m2", "2026-12-03T20:02:00Z", Map.of()),
+                match("m1", "2026-12-03T20:01:00Z", Map.of())));
+
+        poller.tick();
+        tick(Duration.ofSeconds(120));
+
+        verify(steam, never()).ratingDelta(any(), any(), any());
+        verify(publisher, times(2)).matchEnded(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
     void aMatchBeforeTheSessionStartIsNotPublished() {
         when(steam.producesMatches()).thenReturn(true);
         readings.add(matchReading());
@@ -581,7 +639,7 @@ class GameEventsPollerTest {
 
         poller.tick();
 
-        verify(steam, never()).read(any(), any(), any());
+        verify(steam, never()).read(any(), any(), any(), anyBoolean());
     }
 
     @Test
@@ -591,10 +649,10 @@ class GameEventsPollerTest {
                 .thenReturn(new Targets(Set.of(DISCORD), false));
 
         poller.tick();
-        verify(steam, never()).read(any(), any(), any());
+        verify(steam, never()).read(any(), any(), any(), anyBoolean());
 
         when(steam.producesMatches()).thenReturn(true);
         tick(Duration.ofSeconds(120));
-        verify(steam, times(1)).read(eq(user), any(), any());
+        verify(steam, times(1)).read(eq(user), any(), any(), anyBoolean());
     }
 }

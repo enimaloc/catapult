@@ -43,8 +43,13 @@ public interface StatsReader {
         return Optional.empty();
     }
 
-    /** One reading; {@code ruleStats} are the extra stats the member's rules follow (Steam's per-game stats). */
-    ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats);
+    /**
+     * One reading; {@code ruleStats} are the extra stats the member's rules follow (Steam's per-game stats).
+     * {@code matches}: whether the finished matches are wanted (the match line goes somewhere and the reader
+     * {@linkplain #producesMatches() has some}); when not, the reader makes no match call and its snapshot holds no
+     * match, and a failure of the matches alone never skips the reading.
+     */
+    ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats, boolean matches);
 
     /**
      * The provider's id of the game; a publisher read again by the detected game keeps it ({@code game},

@@ -61,7 +61,7 @@ public class RetroAchievementsReader implements StatsReader {
     }
 
     @Override
-    public ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats) {
+    public ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats, boolean matches) {
         return ReaderSupport.guarded(provider(), () -> {
             Optional<PlatformStats> game = ra.freshGame(user, Integer.parseInt(target.targetId()),
                     ReaderSupport.share(share, PollerShare.Pool.RETROACHIEVEMENTS));

@@ -35,8 +35,11 @@ import fr.enimaloc.catapult.service.gameevents.ProviderKey;
 import fr.enimaloc.catapult.service.gameevents.Snapshot;
 import fr.enimaloc.catapult.service.gameevents.StatValue;
 import fr.enimaloc.catapult.service.gameevents.StatsReader;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -59,9 +62,16 @@ public class PublisherReaders {
 
     private final Map<ProviderKey, StatsReader> readers = new LinkedHashMap<>();
 
+    @Autowired
     public PublisherReaders(BlizzardStatsService blizzard, BungieStatsService bungie, RiotStatsService riot,
                             FaceitStatsService faceit, ChessStatsService chess, OsuStatsService osu,
                             HypixelStatsService hypixel, SupercellStatsService supercell, PollerShare share) {
+        this(blizzard, bungie, riot, faceit, chess, osu, hypixel, supercell, share, Clock.systemUTC());
+    }
+
+    PublisherReaders(BlizzardStatsService blizzard, BungieStatsService bungie, RiotStatsService riot,
+                     FaceitStatsService faceit, ChessStatsService chess, OsuStatsService osu,
+                     HypixelStatsService hypixel, SupercellStatsService supercell, PollerShare share, Clock clock) {
         add(new Reader<BlizzardStats>(ProviderKey.BLIZZARD, BlizzardStats::status,
                 (game, igdbId) -> PublisherGames.blizzard(game, igdbId).isPresent()
                         || PublisherGames.isBlizzardVariant(game),
@@ -71,7 +81,7 @@ public class PublisherReaders {
                 (game, igdbId) -> PublisherGames.bungie(igdbId).isPresent(),
                 (target, user) -> bungie.forDetected(user, target.igdbId(), Locale.FRANCE, FetchBudget.UNLIMITED),
                 PublisherReaders::bungie));
-        add(new RiotReader(riot, share));
+        add(new RiotReader(riot, share, clock));
         add(new Reader<FaceitStats>(ProviderKey.FACEIT, FaceitStats::status,
                 (game, igdbId) -> faceit.gameOf(game, igdbId).isPresent(),
                 (target, user) -> faceit.forDetected(user, target.game(), target.igdbId(), FetchBudget.UNLIMITED),
@@ -157,7 +167,7 @@ public class PublisherReaders {
         }
 
         @Override
-        public ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats) {
+        public ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats, boolean matches) {
             return ReaderSupport.guarded(provider, () -> {
                 Optional<T> found = fetch.fetch(target, user);
                 if (found.isEmpty() || status.apply(found.get()) != Status.OK) {
@@ -193,15 +203,27 @@ public class PublisherReaders {
 
         private final RiotStatsService riot;
         private final PollerShare share;
-        /** The last rank read again, by member and queue, on the ladder ({@link #ladder}). */
-        private final Map<String, Integer> lastRead = new ConcurrentHashMap<>();
+        private final Clock clock;
+        /**
+         * How long a rank read again beats the cached one: the league cache's lifetime, after which the cached rank
+         * is at least as recent (and saw the games played meanwhile, off stream too).
+         */
+        static final Duration LAST_READ_VALID = Duration.ofMinutes(10);
 
-        RiotReader(RiotStatsService riot, PollerShare share) {
+        /** A rank read again, on the ladder ({@link #ladder}), and when. */
+        private record Read(int ladder, Instant at) {
+        }
+
+        /** The last rank read again, by member and queue. */
+        private final Map<String, Read> lastRead = new ConcurrentHashMap<>();
+
+        RiotReader(RiotStatsService riot, PollerShare share, Clock clock) {
             super(ProviderKey.RIOT, RiotStats::status, (game, igdbId) -> riot.gameOf(igdbId).isPresent(),
                     (target, user) -> riot.forDetected(user, target.igdbId(), Locale.FRANCE, FetchBudget.UNLIMITED),
                     PublisherReaders::riot);
             this.riot = riot;
             this.share = share;
+            this.clock = clock;
         }
 
         @Override
@@ -210,18 +232,18 @@ public class PublisherReaders {
         }
 
         @Override
-        public ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats) {
-            ReadResult ranks = super.read(user, target, ruleStats);
-            if (!(ranks instanceof ReadResult.Ok ok)) {
+        public ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats, boolean matches) {
+            ReadResult ranks = super.read(user, target, ruleStats, matches);
+            if (!matches || !(ranks instanceof ReadResult.Ok ok)) {
                 return ranks;
             }
-            // The poller's share spent, or Riot failing: the whole reading is skipped, so that the reference keeps
-            // the matches already seen and a new one comes with the next reading
+            // Matches wanted but the poller's share spent, or Riot failing: the whole reading is skipped, so that the
+            // reference keeps the matches already seen and a new one comes with the next reading
             return ReaderSupport.guarded(provider(), () -> {
-                List<Match> matches = riot.matches(user, target.igdbId(),
+                List<Match> found = riot.matches(user, target.igdbId(),
                                 ReaderSupport.share(share, PollerShare.Pool.RIOT))
                         .orElse(List.of()).stream().map(RiotReader::match).toList();
-                return new ReadResult.Ok(new Snapshot(ok.snapshot().unlocked(), ok.snapshot().stats(), matches));
+                return new ReadResult.Ok(new Snapshot(ok.snapshot().unlocked(), ok.snapshot().stats(), found));
             });
         }
 
@@ -239,15 +261,20 @@ public class PublisherReaders {
                 return Optional.empty();
             }
             String memo = user.getId() + ":" + queueType;
-            Integer before = lastRead.get(memo);
-            if (before == null) {
-                before = cached(user, target, queueType);
-            }
-            lastRead.put(memo, after);
+            Instant now = clock.instant();
+            Read last = lastRead.get(memo);
+            Integer before = last != null && now.isBefore(last.at().plus(LAST_READ_VALID)) ? last.ladder()
+                    : cached(user, target, queueType);
+            lastRead.put(memo, new Read(after, now));
             if (before == null || before.equals(after)) {
                 return Optional.empty();
             }
-            return Optional.of(Map.of("lpDelta", after - before));
+            int delta = after - before;
+            // A League of Legends change against the result is another match's (or a decay): not this one's
+            if (game == RiotGame.LOL && ("win".equals(match.result()) ? delta < 0 : delta > 0)) {
+                return Optional.empty();
+            }
+            return Optional.of(Map.of("lpDelta", delta));
         }
 
         /** The rank of {@code queueType} the cached stats show, on the ladder; null when they show none. */

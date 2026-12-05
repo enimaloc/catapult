@@ -226,13 +226,26 @@ public class GameEventsPoller {
                     .collect(Collectors.toSet());
             Set<String> ruleStats = specs.stream().filter(spec -> spec.provider() == provider)
                     .map(RuleSpec::statKey).filter(stat -> !notable.contains(stat)).collect(Collectors.toSet());
-            ReadResult result = reader.read(user, target.getValue(), ruleStats);
+            boolean matches = routing.wantsMatches(reader);
+            ReadResult result = reader.read(user, target.getValue(), ruleStats, matches);
             if (!(result instanceof ReadResult.Ok ok)) {
                 continue;
             }
-            DiffResult diff = GameEventDiff.diff(provider, session.snapshots.get(provider), ok.snapshot(), notable,
+            Snapshot before = session.snapshots.get(provider);
+            if (matches && before != null && !session.matchesRead.contains(provider)) {
+                // the previous reading had no matches: the ones played meanwhile are the reference, not news
+                before = new Snapshot(before.unlocked(), before.stats(), ok.snapshot().matches());
+            }
+            DiffResult diff = GameEventDiff.diff(provider, before, ok.snapshot(), notable,
                     specs, properties.getBurstLimit(), properties.getMatchBurstLimit(), session.startedAt);
             session.snapshots.put(provider, ok.snapshot());
+            if (matches) {
+                session.matchesRead.add(provider);
+            } else {
+                session.matchesRead.remove(provider);
+            }
+            // A rating change read now belongs to a match only when it is the only new one
+            boolean oneNewMatch = diff.events().stream().filter(GameEvent.MatchEnded.class::isInstance).count() == 1;
             if (diff.burst()) {
                 activityLog.addEntry(user.getId(), "INFO", "Game events: more than " + properties.getBurstLimit()
                         + " achievements at once on " + provider.wire() + ", taken as the new reference");
@@ -248,7 +261,7 @@ public class GameEventsPoller {
                 if (targets.isEmpty()) {
                     continue;
                 }
-                if (event instanceof GameEvent.MatchEnded ended) {
+                if (event instanceof GameEvent.MatchEnded ended && oneNewMatch) {
                     event = withRatingDelta(user, reader, target.getValue(), ended);
                 }
                 publish(user, twitchId, gameName, event, targets);
@@ -359,10 +372,15 @@ public class GameEventsPoller {
          * Whether a line {@code reader} can produce goes somewhere: its achievements or its matches when it has
          * some, its notable stats, or one of the game's rules on it.
          */
+        /** Whether {@code reader}'s finished matches go somewhere this reading. */
+        boolean wantsMatches(StatsReader reader) {
+            return reader.producesMatches() && !targets(Origin.MATCH_ENDED).isEmpty();
+        }
+
         boolean reads(StatsReader reader, List<RuleSpec> specs) {
             ProviderKey provider = reader.provider();
             return reader.producesAchievements() && !targets(Origin.ACHIEVEMENTS).isEmpty()
-                    || reader.producesMatches() && !targets(Origin.MATCH_ENDED).isEmpty()
+                    || wantsMatches(reader)
                     || !NotableStats.of(provider).isEmpty() && !targets(Origin.NOTABLE_STATS).isEmpty()
                     || specs.stream().anyMatch(spec -> spec.provider() == provider
                     && !targets(Origin.rule(spec.id())).isEmpty());
@@ -378,6 +396,8 @@ public class GameEventsPoller {
         private volatile Map<ProviderKey, Resolved> targets;
         private volatile Instant nextResolve;
         private final Map<ProviderKey, Snapshot> snapshots = new ConcurrentHashMap<>();
+        /** The providers whose last reading held their matches. */
+        private final Set<ProviderKey> matchesRead = ConcurrentHashMap.newKeySet();
 
         private Session(String key, Instant startedAt) {
             this.key = key;

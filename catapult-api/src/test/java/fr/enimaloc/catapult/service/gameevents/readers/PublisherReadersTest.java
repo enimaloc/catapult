@@ -64,7 +64,7 @@ class PublisherReadersTest {
     private Snapshot read(ProviderKey provider) {
         StatsReader reader = readers.reader(provider);
         Resolved target = reader.resolve(user, game, "1").orElseThrow();
-        ReadResult result = reader.read(user, target, Set.of());
+        ReadResult result = reader.read(user, target, Set.of(), false);
         assertThat(result).isInstanceOf(ReadResult.Ok.class);
         return ((ReadResult.Ok) result).snapshot();
     }
@@ -184,7 +184,7 @@ class PublisherReadersTest {
         when(down.status()).thenReturn(Status.UNAVAILABLE);
         when(faceit.forDetected(eq(user), eq(game), eq("1"), any())).thenReturn(Optional.of(down));
         assertThat(readers.reader(ProviderKey.FACEIT).read(user,
-                new Resolved(ProviderKey.FACEIT, "1", game, "1"), Set.of()))
+                new Resolved(ProviderKey.FACEIT, "1", game, "1"), Set.of(), false))
                 .isInstanceOf(ReadResult.Skipped.class);
     }
 

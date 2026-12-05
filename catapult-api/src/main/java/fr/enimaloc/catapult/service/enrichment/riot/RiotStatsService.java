@@ -234,7 +234,7 @@ public class RiotStatsService {
 
     /**
      * The member's ranked queues on {@code game} read straight from Riot, without the shared cache (neither read nor
-     * written); empty when there is nothing to read.
+     * written) and never waiting for the Riot limiter; empty when there is nothing to read.
      *
      * @throws UpstreamBudgetExceededException when {@code budget} refuses the call
      */
@@ -249,8 +249,8 @@ public class RiotStatsService {
         RiotAccount account = member.get().account();
         charge(budget);
         return Optional.of(game == RiotGame.LOL
-                ? client.lolLeague(member.get().platform(), account.getPuuid(), account.getPuuidKeyId())
-                : client.tftLeague(member.get().platform(), account.getPuuid(), account.getPuuidKeyId()));
+                ? client.lolLeagueNow(member.get().platform(), account.getPuuid(), account.getPuuidKeyId())
+                : client.tftLeagueNow(member.get().platform(), account.getPuuid(), account.getPuuidKeyId()));
     }
 
     /** A member the Riot source can read: their declared account and its platform. */

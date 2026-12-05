@@ -75,6 +75,13 @@ class RiotMatchesReaderTest {
     private final PollerShare share = mock(PollerShare.class);
     private final EnrichmentProperties properties = new EnrichmentProperties();
     private final DetectedGame lol = new DetectedGame("x", GameBinding.SourceType.MANUAL, "League of Legends");
+    private final java.util.concurrent.atomic.AtomicReference<Instant> now =
+            new java.util.concurrent.atomic.AtomicReference<>(END.plusSeconds(60));
+    private final java.time.Clock clock = new java.time.Clock() {
+        @Override public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+        @Override public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+        @Override public Instant instant() { return now.get(); }
+    };
     private StatsReader reader;
     private UserAccount user;
 
@@ -96,7 +103,7 @@ class RiotMatchesReaderTest {
         properties.getRiot().setTftIgdbId("1234");
         reader = new PublisherReaders(mock(BlizzardStatsService.class), mock(BungieStatsService.class), riot,
                 mock(FaceitStatsService.class), mock(ChessStatsService.class), mock(OsuStatsService.class),
-                mock(HypixelStatsService.class), mock(SupercellStatsService.class), share)
+                mock(HypixelStatsService.class), mock(SupercellStatsService.class), share, clock)
                 .reader(ProviderKey.RIOT);
 
         user = new UserAccount();
@@ -129,7 +136,7 @@ class RiotMatchesReaderTest {
 
     private ReadResult readOnce(String igdbId) {
         Resolved target = reader.resolve(user, lol, igdbId).orElseThrow();
-        return reader.read(user, target, Set.of());
+        return reader.read(user, target, Set.of(), true);
     }
 
     private List<Match> matches(String igdbId) {
@@ -189,7 +196,7 @@ class RiotMatchesReaderTest {
         Resolved target = reader.resolve(user, lol, "115").orElseThrow();
         when(share.tryAcquire(PollerShare.Pool.RIOT)).thenReturn(false);
 
-        ReadResult result = reader.read(user, target, Set.of());
+        ReadResult result = reader.read(user, target, Set.of(), true);
 
         assertThat(result).isInstanceOf(ReadResult.Skipped.class);
         verify(client, never()).lolMatchIds(any(), anyString(), anyInt(), anyString());
@@ -198,7 +205,7 @@ class RiotMatchesReaderTest {
     @Test
     void theSummaryCarriesTheLpReadAgainRightNow() {
         Match match = matches("115").getFirst();
-        when(client.lolLeague(RiotPlatform.EUW1, PUUID, KEY_ID)).thenReturn(List.of(
+        when(client.lolLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID)).thenReturn(List.of(
                 new LeagueEntry("RANKED_SOLO_5x5", "GOLD", "II", 78, 62, 54)));
 
         Map<String, Object> delta = reader.ratingDelta(user, reader.resolve(user, lol, "115").orElseThrow(), match)
@@ -214,7 +221,7 @@ class RiotMatchesReaderTest {
         when(client.lolMatch(Cluster.EUROPE, "EUW1_2", PUUID, KEY_ID)).thenReturn(Optional.of(new LolMatch(
                 "EUW1_2", 420, null, END, 1600, "Ahri", 2, 7, 3, 150, false)));
         Match match = matches("115").getFirst();
-        when(client.lolLeague(RiotPlatform.EUW1, PUUID, KEY_ID)).thenReturn(List.of(
+        when(client.lolLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID)).thenReturn(List.of(
                 new LeagueEntry("RANKED_SOLO_5x5", "GOLD", "III", 82, 61, 55)));
 
         Map<String, Object> delta = reader.ratingDelta(user, reader.resolve(user, lol, "115").orElseThrow(), match)
@@ -237,6 +244,8 @@ class RiotMatchesReaderTest {
     @Test
     void anUnchangedRankHasNoLpChange() {
         Match match = matches("115").getFirst();
+        when(client.lolLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID)).thenReturn(List.of(
+                new LeagueEntry("RANKED_SOLO_5x5", "GOLD", "II", 57, 61, 54)));
 
         assertThat(reader.ratingDelta(user, reader.resolve(user, lol, "115").orElseThrow(), match)).isEmpty();
     }
@@ -260,11 +269,91 @@ class RiotMatchesReaderTest {
         assertThat(matches.get(1).result()).isEqualTo("loss");
         assertThat(matches.get(1).summary()).isEqualTo("6e — TFT");
 
-        when(client.tftLeague(RiotPlatform.EUW1, PUUID, KEY_ID)).thenReturn(List.of(
+        when(client.tftLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID)).thenReturn(List.of(
                 new LeagueEntry("RANKED_TFT", "PLATINUM", "IV", 38, 23, 71)));
         Map<String, Object> delta = reader.ratingDelta(user, reader.resolve(user, lol, "1234").orElseThrow(), top3)
                 .orElseThrow();
         assertThat(MatchSummaries.withSummary(ProviderKey.RIOT, top3.withDetail(delta)).summary())
                 .isEqualTo("Top 3 — TFT (+35 LP)");
+    }
+
+    private Resolved resolved(String igdbId) {
+        return reader.resolve(user, lol, igdbId).orElseThrow();
+    }
+
+    @Test
+    void theLpReReadNeverWaitsForTheLimiter() {
+        Match match = matches("115").getFirst();
+        when(client.lolLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID)).thenReturn(List.of(
+                new LeagueEntry("RANKED_SOLO_5x5", "GOLD", "II", 78, 62, 54)));
+
+        reader.ratingDelta(user, resolved("115"), match);
+
+        verify(client, times(1)).lolLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID);
+        // the only waiting league read is the cached one of the first reading
+        verify(client, times(1)).lolLeague(RiotPlatform.EUW1, PUUID, KEY_ID);
+    }
+
+    @Test
+    void aStatsOnlyReadingNeverCallsTheMatchRoutes() {
+        when(share.tryAcquire(PollerShare.Pool.RIOT)).thenReturn(false);
+
+        ReadResult result = reader.read(user, resolved("115"), Set.of(), false);
+
+        assertThat(result).isInstanceOf(ReadResult.Ok.class);
+        assertThat(((ReadResult.Ok) result).snapshot().stats()).containsKey("solo");
+        assertThat(((ReadResult.Ok) result).snapshot().matches()).isEmpty();
+        verify(client, never()).lolMatchIds(any(), anyString(), anyInt(), anyString());
+    }
+
+    @Test
+    void aMatchFailureWithMatchesWantedSkipsTheWholeReading() {
+        when(client.lolMatchIds(Cluster.EUROPE, PUUID, 5, KEY_ID))
+                .thenThrow(new fr.enimaloc.catapult.service.enrichment.riot.RiotForbiddenException("forbidden"));
+
+        // skipped, not stats without matches: the reference keeps the matches already seen
+        assertThat(reader.read(user, resolved("115"), Set.of(), true)).isInstanceOf(ReadResult.Skipped.class);
+    }
+
+    @Test
+    void anOldLastReadGivesWayToTheCachedRank() {
+        Match first = matches("115").getFirst();
+        when(client.lolLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID)).thenReturn(List.of(
+                new LeagueEntry("RANKED_SOLO_5x5", "GOLD", "II", 78, 62, 54)));
+        assertThat(reader.ratingDelta(user, resolved("115"), first)).contains(Map.of("lpDelta", 21));
+
+        // games played off stream: an hour later the cache holds Gold I 30 LP
+        now.set(now.get().plus(java.time.Duration.ofHours(1)));
+        store.clear();
+        when(client.lolLeague(RiotPlatform.EUW1, PUUID, KEY_ID)).thenReturn(List.of(
+                new LeagueEntry("RANKED_SOLO_5x5", "GOLD", "I", 30, 66, 54)));
+        when(client.lolLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID)).thenReturn(List.of(
+                new LeagueEntry("RANKED_SOLO_5x5", "GOLD", "I", 52, 67, 54)));
+
+        assertThat(reader.ratingDelta(user, resolved("115"), first)).contains(Map.of("lpDelta", 22));
+    }
+
+    @Test
+    void aRecentLastReadWinsOverTheCachedRank() {
+        Match first = matches("115").getFirst();
+        when(client.lolLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID)).thenReturn(List.of(
+                new LeagueEntry("RANKED_SOLO_5x5", "GOLD", "II", 78, 62, 54)));
+        reader.ratingDelta(user, resolved("115"), first);
+
+        now.set(now.get().plus(java.time.Duration.ofMinutes(5)));
+        when(client.lolLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID)).thenReturn(List.of(
+                new LeagueEntry("RANKED_SOLO_5x5", "GOLD", "II", 99, 63, 54)));
+
+        // the cache still says 57 LP, the last read 78
+        assertThat(reader.ratingDelta(user, resolved("115"), first)).contains(Map.of("lpDelta", 21));
+    }
+
+    @Test
+    void aDeltaAgainstTheResultIsDropped() {
+        Match win = matches("115").getFirst();
+        when(client.lolLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID)).thenReturn(List.of(
+                new LeagueEntry("RANKED_SOLO_5x5", "GOLD", "II", 40, 61, 55)));
+
+        assertThat(reader.ratingDelta(user, resolved("115"), win)).isEmpty();
     }
 }
