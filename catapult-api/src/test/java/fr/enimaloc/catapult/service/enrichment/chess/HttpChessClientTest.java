@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -32,10 +33,13 @@ class HttpChessClientTest {
 
     private static final String CHESSCOM = "https://api.chess.com/pub/player/";
     private static final String LICHESS = "https://lichess.org/api/user/";
+    private static final String LICHESS_GAMES = "https://lichess.org/api/games/user/";
 
     /** Records every call and every pause, and runs the call. */
     private static final class RecordingLimiter extends ChessRateLimiter {
         final List<ChessSite> calls = new ArrayList<>();
+        /** The calls made through the route that never waits for the slot. */
+        final List<ChessSite> callsNow = new ArrayList<>();
         final List<Duration> pauses = new ArrayList<>();
         /** Whether each pause came while the call still held the site's slot. */
         final List<Boolean> pausedInCall = new ArrayList<>();
@@ -48,6 +52,17 @@ class HttpChessClientTest {
         @Override
         public <T> T call(ChessSite site, Supplier<T> request) {
             calls.add(site);
+            inCall = true;
+            try {
+                return request.get();
+            } finally {
+                inCall = false;
+            }
+        }
+
+        @Override
+        public <T> T tryCall(ChessSite site, Supplier<T> request) {
+            callsNow.add(site);
             inCall = true;
             try {
                 return request.get();
@@ -380,5 +395,76 @@ class HttpChessClientTest {
         server.expect(requestTo(CHESSCOM + "erik/games")).andRespond(withSuccess(big, MediaType.APPLICATION_JSON));
 
         assertThatThrownBy(() -> client.chesscomGames("erik")).isInstanceOf(ChessUnavailableException.class);
+    }
+
+    // --- finished games ---
+
+    @Test
+    void parsesAChesscomMonthlyArchive() throws IOException {
+        answer(CHESSCOM + "hikaru/games/2026/03", "chesscom-archive.json");
+
+        List<ChesscomFinishedGame> games = client.chesscomArchive("Hikaru", YearMonth.of(2026, 3));
+
+        assertThat(games).containsExactly(
+                new ChesscomFinishedGame("https://www.chess.com/game/live/130000000001",
+                        Instant.ofEpochSecond(1764583200L), "rapid", "white", "Someone", 1498, "win", 1512),
+                new ChesscomFinishedGame("https://www.chess.com/game/live/130000000002",
+                        Instant.ofEpochSecond(1764586800L), "blitz", "black", "MagnusFan", 1820, "draw", 1431),
+                new ChesscomFinishedGame("https://www.chess.com/game/daily/130000000003",
+                        Instant.ofEpochSecond(1764590400L), "daily960", "white", "Rival", 1700, "loss", 1650));
+        // the poller's route: never waits for the site's slot
+        assertThat(limiter.callsNow).containsExactly(ChessSite.CHESSCOM);
+        assertThat(limiter.calls).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void chesscomArchiveWithoutTheListIsAnOutage() {
+        server.expect(requestTo(CHESSCOM + "hikaru/games/2026/12"))
+                .andRespond(withSuccess("{\"code\":1}", MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> client.chesscomArchive("hikaru", YearMonth.of(2026, 12)))
+                .isInstanceOf(ChessUnavailableException.class);
+    }
+
+    @Test
+    void parsesLichessNdjsonGames() throws IOException {
+        server.expect(requestTo(LICHESS_GAMES + "catapult?max=5&moves=false&pgnInJson=false"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.USER_AGENT, EnrichmentUserAgent.VALUE))
+                .andExpect(header(HttpHeaders.ACCEPT, "application/x-ndjson"))
+                .andRespond(withSuccess(fixture("lichess-games.ndjson"),
+                        MediaType.parseMediaType("application/x-ndjson")));
+
+        List<LichessGame> games = client.lichessGames("catapult", 5);
+
+        // the aborted game is no finished game; an engine has no name nor rating
+        assertThat(games).containsExactly(
+                new LichessGame("q7ZvsdUF", Instant.ofEpochMilli(1764590000000L), Instant.ofEpochMilli(1764590400000L),
+                        "blitz", "white", "MagnusFan", 1900, "white", 7),
+                new LichessGame("Ab12Cd34", Instant.ofEpochMilli(1764580000000L), Instant.ofEpochMilli(1764581000000L),
+                        "rapid", "black", "MagnusFan", 1820, null, 1),
+                new LichessGame("Ai00Ai00", Instant.ofEpochMilli(1764560000000L), Instant.ofEpochMilli(1764565000000L),
+                        "correspondence", "black", null, null, "white", null));
+        assertThat(limiter.callsNow).containsExactly(ChessSite.LICHESS);
+        assertThat(limiter.calls).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void aLichessLineThatIsNotJsonIsAnOutage() {
+        server.expect(requestTo(LICHESS_GAMES + "catapult?max=5&moves=false&pgnInJson=false"))
+                .andRespond(withSuccess("{\"id\":\"a\"}\nnot json\n",
+                        MediaType.parseMediaType("application/x-ndjson")));
+
+        assertThatThrownBy(() -> client.lichessGames("catapult", 5)).isInstanceOf(ChessUnavailableException.class);
+    }
+
+    @Test
+    void noLichessGameIsAnEmptyList() {
+        server.expect(requestTo(LICHESS_GAMES + "catapult?max=5&moves=false&pgnInJson=false"))
+                .andRespond(withSuccess("", MediaType.parseMediaType("application/x-ndjson")));
+
+        assertThat(client.lichessGames("catapult", 5)).isEmpty();
     }
 }

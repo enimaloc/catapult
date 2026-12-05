@@ -17,32 +17,49 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * {@link ChessClient} over {@code https://api.chess.com/pub/player/} and {@code https://lichess.org/api/user/}: no
  * key, the shared Catapult User-Agent. Redirects are never followed and any 3xx is an error (Chess.com redirects a
  * name with capitals to the lowercase one: the name is lowercased first); a 2xx that is not JSON or not of the
  * expected shape is an error, never "absent"; only the sites' recognised JSON 404 bodies mean "not found". Every
- * request goes through the {@link ChessRateLimiter} (one in flight per site); a 429 pauses the site.
+ * request goes through the {@link ChessRateLimiter} (one in flight per site; the finished games never wait for the
+ * slot); a 429 pauses the site.
  */
 @Component
 public class HttpChessClient implements ChessClient {
 
     static final String CHESSCOM = "https://api.chess.com/pub/player/";
     static final String LICHESS = "https://lichess.org/api/user/";
+    static final String LICHESS_GAMES = "https://lichess.org/api/games/user/";
+    private static final String JSON = "application/json";
+    private static final String NDJSON = "application/x-ndjson";
     private static final Duration PAUSE = Duration.ofSeconds(60);
     /** The longest pause a 429 can ask for: a larger Retry-After is not trusted. */
     private static final Duration MAX_PAUSE = Duration.ofMinutes(10);
     /** A player with many daily games in progress gets every PGN: well under this. */
     static final int MAX_BYTES = 4 * 1024 * 1024;
+    /** A month of games with their PGN: a few kilobytes a game, so thousands of games fit. */
+    static final int ARCHIVE_MAX_BYTES = 16 * 1024 * 1024;
+
+    /** The Chess.com result codes of a drawn game; every code but these and {@code win} is a loss. */
+    private static final Set<String> CHESSCOM_DRAWS = Set.of("agreed", "repetition", "stalemate", "insufficient",
+            "50move", "timevsinsufficient");
+
+    /** The Lichess statuses of a game that was not played to its end. */
+    private static final Set<String> UNFINISHED = Set.of("created", "started", "aborted", "noStart");
 
     /** The Chess.com time classes kept, by their stats key. */
     private static final Map<String, String> CHESSCOM_MODES = Map.of(
@@ -200,22 +217,123 @@ public class HttpChessClient implements ChessClient {
                 json.path("seenAt").isNumber() ? Instant.ofEpochMilli(json.get("seenAt").asLong()) : null);
     }
 
+    // --- finished games (the game events poller: never waits for the site's slot) ---
+
+    @Override
+    public List<ChesscomFinishedGame> chesscomArchive(String username, YearMonth month) {
+        String me = username.toLowerCase(Locale.ROOT);
+        URI uri = chesscom(username, "games", String.valueOf(month.getYear()),
+                String.format(Locale.ROOT, "%02d", month.getMonthValue()));
+        JsonNode json = object(json(ChessSite.CHESSCOM,
+                fetch(ChessSite.CHESSCOM, uri, JSON, ARCHIVE_MAX_BYTES, false, chesscomNotFound())));
+        if (!json.path("games").isArray()) {
+            throw garbled();
+        }
+        List<ChesscomFinishedGame> games = new ArrayList<>();
+        for (JsonNode game : json.get("games")) {
+            String url = text(game.path("url"));
+            Instant end = seconds(game.path("end_time"));
+            JsonNode white = game.path("white");
+            JsonNode black = game.path("black");
+            if (url == null || end == null || !white.isObject() || !black.isObject()) {
+                throw garbled();
+            }
+            String color = me.equals(lower(text(white.path("username")))) ? "white"
+                    : me.equals(lower(text(black.path("username")))) ? "black" : null;
+            if (color == null) {
+                // not one of theirs (a renamed account): nothing to tell from it
+                continue;
+            }
+            JsonNode mine = "white".equals(color) ? white : black;
+            JsonNode theirs = "white".equals(color) ? black : white;
+            games.add(new ChesscomFinishedGame(url, end, timeClass(text(game.path("time_class")),
+                    text(game.path("rules"))), color, text(theirs.path("username")), integer(theirs.path("rating")),
+                    chesscomResult(text(mine.path("result"))), integer(mine.path("rating"))));
+        }
+        return games;
+    }
+
+    /** The time class as the stats name it; another variant by its rules ({@code crazyhouse}, {@code chess960}). */
+    private static String timeClass(String timeClass, String rules) {
+        if (rules == null || "chess".equals(rules)) {
+            return timeClass;
+        }
+        return "chess960".equals(rules) && "daily".equals(timeClass) ? "daily960" : rules;
+    }
+
+    /** A player's Chess.com result code as {@code win}, {@code draw} or {@code loss} (every other code). */
+    private static String chesscomResult(String code) {
+        if (code == null) {
+            return null;
+        }
+        if ("win".equals(code)) {
+            return "win";
+        }
+        return CHESSCOM_DRAWS.contains(code) ? "draw" : "loss";
+    }
+
+    @Override
+    public List<LichessGame> lichessGames(String username, int max) {
+        String me = username.toLowerCase(Locale.ROOT);
+        URI uri = UriComponentsBuilder.fromUriString(LICHESS_GAMES).pathSegment(username)
+                .queryParam("max", max).queryParam("moves", false).queryParam("pgnInJson", false)
+                .encode().build().toUri();
+        byte[] body = fetch(ChessSite.LICHESS, uri, NDJSON, MAX_BYTES, false,
+                node -> "Not found".equals(text(node.path("error"))));
+        List<LichessGame> games = new ArrayList<>();
+        String lines = body == null ? "" : new String(body, StandardCharsets.UTF_8);
+        for (String line : lines.split("\n")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            JsonNode game = parseOrNull(line.getBytes(StandardCharsets.UTF_8));
+            if (game == null || !game.isObject() || text(game.path("id")) == null) {
+                throw garbled();
+            }
+            String status = text(game.path("status"));
+            if (status != null && UNFINISHED.contains(status)) {
+                continue;
+            }
+            JsonNode white = game.path("players").path("white");
+            JsonNode black = game.path("players").path("black");
+            String color = me.equals(text(white.path("user").path("id"))) ? "white"
+                    : me.equals(text(black.path("user").path("id"))) ? "black" : null;
+            if (color == null) {
+                continue;
+            }
+            JsonNode mine = "white".equals(color) ? white : black;
+            JsonNode theirs = "white".equals(color) ? black : white;
+            games.add(new LichessGame(game.get("id").asString(), millis(game.path("createdAt")),
+                    millis(game.path("lastMoveAt")), text(game.path("speed")), color,
+                    text(theirs.path("user").path("name")), integer(theirs.path("rating")),
+                    text(game.path("winner")), integer(mine.path("ratingDiff"))));
+        }
+        return games;
+    }
+
     // --- transport ---
 
     private JsonNode get(ChessSite site, URI uri, Predicate<JsonNode> notFound) {
-        return interpret(site, limiter.call(site, () -> {
-            Answer answer = send(uri);
+        return json(site, fetch(site, uri, JSON, MAX_BYTES, true, notFound));
+    }
+
+    /** The body of a 2xx answer, through the limiter (waiting for the slot or not); throws on anything else. */
+    private byte[] fetch(ChessSite site, URI uri, String accept, int maxBytes, boolean wait,
+                         Predicate<JsonNode> notFound) {
+        Supplier<Answer> request = () -> {
+            Answer answer = send(uri, accept, maxBytes);
             if (answer.status() == 429) {
                 // paused before the slot is given back: the next caller in line is refused, never sent
                 limiter.pause(site, retryAfter(answer.retryAfter()));
             }
             return answer;
-        }), notFound);
+        };
+        return interpret(site, wait ? limiter.call(site, request) : limiter.tryCall(site, request), notFound);
     }
 
-    private Answer send(URI uri) {
+    private Answer send(URI uri, String accept, int maxBytes) {
         try {
-            return restClient.get().uri(uri).header(HttpHeaders.ACCEPT, "application/json")
+            return restClient.get().uri(uri).header(HttpHeaders.ACCEPT, accept)
                     .header(HttpHeaders.USER_AGENT, EnrichmentUserAgent.VALUE)
                     .exchange((req, res) -> {
                         int status = res.getStatusCode().value();
@@ -223,7 +341,7 @@ public class HttpChessClient implements ChessClient {
                         if (status != 404 && !res.getStatusCode().is2xxSuccessful()) {
                             return new Answer(status, retryAfter, null, false);
                         }
-                        byte[] body = readLimited(res.getBody(), MAX_BYTES);
+                        byte[] body = readLimited(res.getBody(), maxBytes);
                         return new Answer(status, retryAfter, body, body == null);
                     });
         } catch (RestClientException e) {
@@ -237,7 +355,7 @@ public class HttpChessClient implements ChessClient {
         return bytes.length > max ? null : bytes;
     }
 
-    private JsonNode interpret(ChessSite site, Answer answer, Predicate<JsonNode> notFound) {
+    private byte[] interpret(ChessSite site, Answer answer, Predicate<JsonNode> notFound) {
         int status = answer.status();
         if (status == 429) {
             throw new ChessUnavailableException(site + " rate limit hit (429)");
@@ -255,7 +373,11 @@ public class HttpChessClient implements ChessClient {
         if (status < 200 || status >= 300) {
             throw new ChessUnavailableException(site + " answered " + status);
         }
-        JsonNode json = parseOrNull(answer.body());
+        return answer.body();
+    }
+
+    private JsonNode json(ChessSite site, byte[] body) {
+        JsonNode json = parseOrNull(body);
         if (json == null) {
             throw new ChessUnavailableException("the " + site + " answer is not JSON");
         }
@@ -304,6 +426,14 @@ public class HttpChessClient implements ChessClient {
 
     private static Integer integer(JsonNode node) {
         return node.isNumber() ? node.asInt() : null;
+    }
+
+    private static Instant millis(JsonNode node) {
+        return node.isNumber() && node.asLong() > 0 ? Instant.ofEpochMilli(node.asLong()) : null;
+    }
+
+    private static String lower(String name) {
+        return name == null ? null : name.toLowerCase(Locale.ROOT);
     }
 
     private static Instant seconds(JsonNode node) {

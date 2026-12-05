@@ -10,6 +10,8 @@ import fr.enimaloc.catapult.service.enrichment.bungie.BungieStatsService;
 import fr.enimaloc.catapult.service.enrichment.chess.ChessRating;
 import fr.enimaloc.catapult.service.enrichment.chess.ChessStats;
 import fr.enimaloc.catapult.service.enrichment.chess.ChessStatsService;
+import fr.enimaloc.catapult.service.enrichment.chess.ChesscomFinishedGame;
+import fr.enimaloc.catapult.service.enrichment.chess.LichessGame;
 import fr.enimaloc.catapult.service.enrichment.faceit.FaceitModels.LastMatch;
 import fr.enimaloc.catapult.service.enrichment.faceit.FaceitStats;
 import fr.enimaloc.catapult.service.enrichment.faceit.FaceitStatsService;
@@ -43,12 +45,18 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
@@ -58,7 +66,8 @@ import java.util.function.Supplier;
 /**
  * The publishers' readers (Blizzard, Bungie, Riot, FACEIT, chess, osu!, Hypixel, Supercell): their stats only
  * move at the end of a match, so they are read through their services and caches (2 to 10 minutes). The finished
- * matches (Riot, FACEIT, osu!) are read straight from the publisher, within the poller's share of its quota.
+ * matches (Riot, FACEIT, osu!, chess) are read straight from the publisher, within the poller's share of its quota
+ * (chess has none: its sites only ask for one request at a time, which the poller never waits for).
  */
 @Component
 public class PublisherReaders {
@@ -86,9 +95,7 @@ public class PublisherReaders {
                 PublisherReaders::bungie));
         add(new RiotReader(riot, share, clock));
         add(new FaceitReader(faceit, share, clock));
-        add(new Reader<ChessStats>(ProviderKey.CHESS, ChessStats::status, PublisherGames::chess,
-                (target, user) -> chess.forDetected(user, target.game(), target.igdbId(), FetchBudget.UNLIMITED),
-                PublisherReaders::chess));
+        add(new ChessReader(chess, clock));
         add(new OsuReader(osu, share));
         add(new Reader<HypixelStats>(ProviderKey.HYPIXEL, HypixelStats::status,
                 (game, igdbId) -> hypixel.gameOf(game, igdbId).isPresent(),
@@ -567,11 +574,160 @@ public class PublisherReaders {
                 default -> rank;
             };
         }
+    }
 
-        private static void putIfPresent(Map<String, Object> detail, String key, Object value) {
-            if (value != null) {
-                detail.put(key, value);
+    /**
+     * Chess: the ratings through the stats service and its cache, the finished games straight from the sites (never
+     * waiting for their slot): the Chess.com archive of the month, and of the previous one in the month's first
+     * hours (a game finished just before midnight is there), and the last Lichess games. A Lichess game brings its
+     * rating change; a Chess.com game's is its rating after the game against the one the previous reading showed.
+     */
+    private static final class ChessReader extends Reader<ChessStats> {
+
+        /** How long into a month the previous month's archive is still read. */
+        static final Duration PREVIOUS_MONTH_FOR = Duration.ofHours(6);
+        static final int LICHESS_MAX = 5;
+        /** The Chess.com games kept in a reading: the latest ones (a month can hold thousands). */
+        static final int CHESSCOM_KEPT = 20;
+
+        /** The stats of a reading, and when it was made. */
+        private record Reading(ChessStats stats, Instant at) {
+        }
+
+        /** The game before a Chess.com game in the same time class, in the archive read: its end, its rating. */
+        private record Earlier(Instant end, Integer rating) {
+        }
+
+        /** A member's last two readings with their games, and the earlier game of each Chess.com game read. */
+        private record Memory(Reading previous, Reading current, Map<String, Earlier> earlier) {
+        }
+
+        private final ChessStatsService chess;
+        private final Clock clock;
+        private final Map<UUID, Memory> memory = new ConcurrentHashMap<>();
+
+        ChessReader(ChessStatsService chess, Clock clock) {
+            super(ProviderKey.CHESS, ChessStats::status, PublisherGames::chess,
+                    (target, user) -> chess.forDetected(user, target.game(), target.igdbId(), FetchBudget.UNLIMITED),
+                    PublisherReaders::chess);
+            this.chess = chess;
+            this.clock = clock;
+        }
+
+        @Override
+        public boolean producesMatches() {
+            return true;
+        }
+
+        @Override
+        List<Match> matches(UserAccount user, Resolved target, ChessStats stats) {
+            Instant now = clock.instant();
+            YearMonth month = YearMonth.from(now.atZone(ZoneOffset.UTC));
+            List<ChesscomFinishedGame> archive = new ArrayList<>();
+            if (now.isBefore(month.atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant().plus(PREVIOUS_MONTH_FOR))) {
+                chess.chesscomArchive(user, month.minusMonths(1)).ifPresent(archive::addAll);
             }
+            chess.chesscomArchive(user, month).ifPresent(archive::addAll);
+            archive.sort(Comparator.comparing(ChesscomFinishedGame::endTime));
+            Map<String, Earlier> earlier = new HashMap<>();
+            Map<String, ChesscomFinishedGame> lastOfClass = new HashMap<>();
+            for (ChesscomFinishedGame game : archive) {
+                ChesscomFinishedGame last = lastOfClass.put(String.valueOf(game.timeClass()), game);
+                if (last != null) {
+                    earlier.put(game.url(), new Earlier(last.endTime(), last.ratingAfter()));
+                }
+            }
+            List<Match> played = new ArrayList<>();
+            archive.subList(Math.max(0, archive.size() - CHESSCOM_KEPT), archive.size()).reversed()
+                    .forEach(game -> played.add(match(game)));
+            chess.lichessGames(user, LICHESS_MAX).orElse(List.of()).forEach(game -> played.add(match(game)));
+            // only once every game was read: a skipped reading leaves the previous one as it was
+            memory.compute(user.getId(), (id, old) ->
+                    new Memory(old == null ? null : old.current(), new Reading(stats, now), Map.copyOf(earlier)));
+            return played;
+        }
+
+        /**
+         * A Chess.com game's change: its rating after the game against the one before, which is the previous
+         * reading's rating of that time class when it can be trusted (read within the last minutes, last played
+         * before this game and not before the earlier game of the archive), else the rating the earlier game of the
+         * archive left. Lichess games bring theirs.
+         */
+        @Override
+        public Optional<Map<String, Object>> ratingDelta(UserAccount user, Resolved target, Match match) {
+            Memory known = memory.get(user.getId());
+            if (!"chesscom".equals(match.detail().get("site")) || known == null
+                    || !(match.detail().get("rating") instanceof Integer after)) {
+                return Optional.empty();
+            }
+            Earlier earlier = known.earlier().get(match.id());
+            Integer before = previousRating(known.previous(), String.valueOf(match.detail().get("cadence")),
+                    match.endedAt(), earlier);
+            if (before == null && earlier != null) {
+                before = earlier.rating();
+            }
+            if (before == null || before.equals(after)) {
+                return Optional.empty();
+            }
+            int delta = after - before;
+            if (FreshRatings.againstResult(match.result(), delta)) {
+                return Optional.empty();
+            }
+            return Optional.of(Map.of("ratingDelta", delta));
+        }
+
+        /** The previous reading's rating of {@code cadence} when it is the one just before the game; else null. */
+        private Integer previousRating(Reading previous, String cadence, Instant end, Earlier earlier) {
+            if (previous == null || end == null
+                    || !clock.instant().isBefore(previous.at().plus(FreshRatings.LAST_READ_VALID))
+                    || previous.stats().chesscom() == null || previous.stats().chesscom().ratings() == null) {
+                return null;
+            }
+            ChessRating rating = previous.stats().chesscom().ratings().get(cadence);
+            if (rating == null || rating.rating() == null || rating.lastPlayed() == null) {
+                return null;
+            }
+            // last played at or after this game: it already counts it; before the earlier game: it misses that one
+            if (!rating.lastPlayed().isBefore(end)
+                    || earlier != null && rating.lastPlayed().isBefore(earlier.end())) {
+                return null;
+            }
+            return rating.rating();
+        }
+
+        static Match match(ChesscomFinishedGame game) {
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("site", "chesscom");
+            putIfPresent(detail, "cadence", game.timeClass());
+            putIfPresent(detail, "color", game.color());
+            putIfPresent(detail, "opponent", game.opponent());
+            putIfPresent(detail, "opponentRating", game.opponentRating());
+            putIfPresent(detail, "rating", game.ratingAfter());
+            detail.put("url", game.url());
+            return new Match(game.url(), null, game.endTime(), game.result(), null,
+                    MatchSummaries.summary(ProviderKey.CHESS, game.result(), detail), detail);
+        }
+
+        static Match match(LichessGame game) {
+            String result = game.winner() == null ? "draw" : game.winner().equals(game.color()) ? "win" : "loss";
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("site", "lichess");
+            putIfPresent(detail, "cadence", game.speed());
+            putIfPresent(detail, "color", game.color());
+            putIfPresent(detail, "opponent", game.opponent());
+            putIfPresent(detail, "opponentRating", game.opponentRating());
+            putIfPresent(detail, "ratingDelta", game.ratingDiff());
+            detail.put("url", "https://lichess.org/" + game.id());
+            Integer duration = game.createdAt() == null || game.lastMoveAt() == null ? null
+                    : (int) Duration.between(game.createdAt(), game.lastMoveAt()).toSeconds();
+            return new Match("lichess:" + game.id(), game.createdAt(), game.lastMoveAt(), result, duration,
+                    MatchSummaries.summary(ProviderKey.CHESS, result, detail), detail);
+        }
+    }
+
+    private static void putIfPresent(Map<String, Object> detail, String key, Object value) {
+        if (value != null) {
+            detail.put(key, value);
         }
     }
 

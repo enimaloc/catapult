@@ -9,6 +9,8 @@ import fr.enimaloc.catapult.service.enrichment.bungie.BungieStatsService;
 import fr.enimaloc.catapult.service.enrichment.chess.ChessRating;
 import fr.enimaloc.catapult.service.enrichment.chess.ChessStats;
 import fr.enimaloc.catapult.service.enrichment.chess.ChessStatsService;
+import fr.enimaloc.catapult.service.enrichment.chess.ChesscomFinishedGame;
+import fr.enimaloc.catapult.service.enrichment.chess.LichessGame;
 import fr.enimaloc.catapult.service.enrichment.faceit.FaceitStats;
 import fr.enimaloc.catapult.service.enrichment.faceit.FaceitStatsService;
 import fr.enimaloc.catapult.service.enrichment.hypixel.HypixelStatsService;
@@ -18,6 +20,8 @@ import fr.enimaloc.catapult.service.enrichment.riot.RiotStatsService;
 import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Achievement;
 import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Status;
 import fr.enimaloc.catapult.service.enrichment.supercell.SupercellStatsService;
+import fr.enimaloc.catapult.service.gameevents.Match;
+import fr.enimaloc.catapult.service.gameevents.MatchSummaries;
 import fr.enimaloc.catapult.service.gameevents.ProviderKey;
 import fr.enimaloc.catapult.service.gameevents.Snapshot;
 import fr.enimaloc.catapult.service.gameevents.StatsReader;
@@ -26,17 +30,26 @@ import fr.enimaloc.catapult.service.gameevents.StatsReader.Resolved;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class PublisherReadersTest {
@@ -50,13 +63,19 @@ class PublisherReadersTest {
     private final HypixelStatsService hypixel = mock(HypixelStatsService.class);
     private final SupercellStatsService supercell = mock(SupercellStatsService.class);
     private final DetectedGame game = new DetectedGame("x", GameBinding.SourceType.MANUAL, "Game");
+    private final AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-05T20:00:00Z"));
+    private final Clock clock = new Clock() {
+        @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(ZoneId zone) { return this; }
+        @Override public Instant instant() { return now.get(); }
+    };
     private PublisherReaders readers;
     private UserAccount user;
 
     @BeforeEach
     void setUp() {
         readers = new PublisherReaders(blizzard, bungie, riot, faceit, chess, osu, hypixel, supercell,
-                mock(fr.enimaloc.catapult.service.gameevents.PollerShare.class));
+                mock(fr.enimaloc.catapult.service.gameevents.PollerShare.class), clock);
         user = new UserAccount();
         user.setId(UUID.randomUUID());
     }
@@ -186,6 +205,235 @@ class PublisherReadersTest {
         assertThat(readers.reader(ProviderKey.FACEIT).read(user,
                 new Resolved(ProviderKey.FACEIT, "1", game, "1"), Set.of(), false))
                 .isInstanceOf(ReadResult.Skipped.class);
+    }
+
+    // --- chess games ---
+
+    private static final Instant GAME_END = Instant.parse("2026-12-05T19:58:00Z");
+
+    private static ChessStats chessStats(int rapid, Instant lastPlayed) {
+        return new ChessStats(Status.OK, ChessStats.GAME, "Hikaru",
+                new ChessStats.Chesscom(Status.OK, "hikaru", "https://www.chess.com/member/hikaru",
+                        Map.of("rapid", new ChessRating(rapid, null, null, null, null, null, null, null, null,
+                                lastPlayed)), null, null, null, null), null, null);
+    }
+
+    private static ChesscomFinishedGame chesscomGame(String url, Instant end, String result, int ratingAfter) {
+        return new ChesscomFinishedGame(url, end, "rapid", "white", "Someone", 1498, result, ratingAfter);
+    }
+
+    /** One reading of the chess reader with the matches wanted. */
+    private Snapshot readChess() {
+        StatsReader reader = readers.reader(ProviderKey.CHESS);
+        ReadResult result = reader.read(user, new Resolved(ProviderKey.CHESS, "1", game, "1"), Set.of(), true);
+        assertThat(result).isInstanceOf(ReadResult.Ok.class);
+        return ((ReadResult.Ok) result).snapshot();
+    }
+
+    private void chesscomGames(List<ChesscomFinishedGame> games) {
+        when(chess.chesscomArchive(eq(user), any())).thenReturn(Optional.of(games));
+        when(chess.lichessGames(eq(user), anyInt())).thenReturn(Optional.empty());
+    }
+
+    @Test
+    void chessProducesMatches() {
+        assertThat(readers.reader(ProviderKey.CHESS).producesMatches()).isTrue();
+    }
+
+    @Test
+    void chessDrawSummary() {
+        when(chess.forDetected(eq(user), eq(game), eq("1"), any()))
+                .thenReturn(Optional.of(chessStats(1500, GAME_END.minusSeconds(3600))));
+        chesscomGames(List.of(new ChesscomFinishedGame("https://www.chess.com/game/live/2", GAME_END, "blitz",
+                "black", "MagnusFan", 1820, "draw", 1431)));
+
+        Match match = readChess().matches().getFirst();
+
+        assertThat(match.summary()).isEqualTo("Nulle contre MagnusFan (1 820)");
+        assertThat(match.result()).isEqualTo("draw");
+        assertThat(match.id()).isEqualTo("https://www.chess.com/game/live/2");
+        assertThat(match.endedAt()).isEqualTo(GAME_END);
+        assertThat(match.detail()).containsEntry("site", "chesscom").containsEntry("cadence", "blitz")
+                .containsEntry("color", "black").containsEntry("opponent", "MagnusFan")
+                .containsEntry("opponentRating", 1820).containsEntry("rating", 1431)
+                .containsEntry("url", "https://www.chess.com/game/live/2");
+    }
+
+    @Test
+    void previousMonthArchiveReadOnlyEarlyInTheMonth() {
+        when(chess.forDetected(eq(user), eq(game), eq("1"), any()))
+                .thenReturn(Optional.of(chessStats(1500, null)));
+        chesscomGames(List.of());
+
+        now.set(Instant.parse("2026-12-01T05:59:59Z"));
+        readChess();
+        verify(chess).chesscomArchive(user, YearMonth.of(2026, 12));
+        verify(chess).chesscomArchive(user, YearMonth.of(2026, 11));
+
+        now.set(Instant.parse("2026-12-01T06:00:00Z"));
+        readChess();
+        verify(chess, times(2)).chesscomArchive(user, YearMonth.of(2026, 12));
+        verify(chess, times(1)).chesscomArchive(user, YearMonth.of(2026, 11));
+        verify(chess, times(2)).lichessGames(user, 5);
+    }
+
+    @Test
+    void theChesscomGamesOfBothMonthsAreKept() {
+        when(chess.forDetected(eq(user), eq(game), eq("1"), any()))
+                .thenReturn(Optional.of(chessStats(1500, null)));
+        now.set(Instant.parse("2026-12-01T00:10:00Z"));
+        when(chess.chesscomArchive(user, YearMonth.of(2026, 12))).thenReturn(Optional.of(List.of(
+                chesscomGame("https://www.chess.com/game/live/12", Instant.parse("2026-12-01T00:05:00Z"), "win",
+                        1508))));
+        when(chess.chesscomArchive(user, YearMonth.of(2026, 11))).thenReturn(Optional.of(List.of(
+                chesscomGame("https://www.chess.com/game/live/11", Instant.parse("2026-11-30T23:55:00Z"), "loss",
+                        1500))));
+        when(chess.lichessGames(eq(user), anyInt())).thenReturn(Optional.empty());
+
+        assertThat(readChess().matches()).extracting(Match::id).containsExactlyInAnyOrder(
+                "https://www.chess.com/game/live/12", "https://www.chess.com/game/live/11");
+    }
+
+    @Test
+    void lichessGameCarriesItsRatingDiff() {
+        when(chess.forDetected(eq(user), eq(game), eq("1"), any()))
+                .thenReturn(Optional.of(chessStats(1500, null)));
+        when(chess.chesscomArchive(eq(user), any())).thenReturn(Optional.empty());
+        when(chess.lichessGames(user, 5)).thenReturn(Optional.of(List.of(
+                new LichessGame("q7ZvsdUF", GAME_END.minusSeconds(400), GAME_END, "blitz", "white", "MagnusFan",
+                        1900, "white", 7),
+                new LichessGame("Ab12Cd34", GAME_END.minusSeconds(4000), GAME_END.minusSeconds(3000), "rapid",
+                        "black", "MagnusFan", 1820, "white", -6))));
+
+        List<Match> matches = readChess().matches();
+
+        Match won = matches.getFirst();
+        assertThat(won.id()).isEqualTo("lichess:q7ZvsdUF");
+        assertThat(won.result()).isEqualTo("win");
+        assertThat(won.durationSeconds()).isEqualTo(400);
+        assertThat(won.summary()).isEqualTo("Victoire contre MagnusFan (1 900) (+7)");
+        assertThat(won.detail()).containsEntry("site", "lichess").containsEntry("ratingDelta", 7)
+                .containsEntry("url", "https://lichess.org/q7ZvsdUF");
+        assertThat(matches.get(1).summary()).isEqualTo("Défaite contre MagnusFan (1 820) (−6)");
+        // the change comes with the game: nothing to read again
+        assertThat(readers.reader(ProviderKey.CHESS).ratingDelta(user, new Resolved(ProviderKey.CHESS, "1"), won))
+                .isEmpty();
+    }
+
+    @Test
+    void chesscomRatingDeltaComparesWithThePreviousReading() {
+        StatsReader reader = readers.reader(ProviderKey.CHESS);
+        Instant before = GAME_END.minusSeconds(3600);
+        when(chess.forDetected(eq(user), eq(game), eq("1"), any()))
+                .thenReturn(Optional.of(chessStats(1500, before)));
+        chesscomGames(List.of());
+        now.set(GAME_END.minusSeconds(60));
+        readChess();
+        // the stats cache moved on with the game: the previous reading still holds the rating before it
+        when(chess.forDetected(eq(user), eq(game), eq("1"), any()))
+                .thenReturn(Optional.of(chessStats(1512, GAME_END)));
+        chesscomGames(List.of(chesscomGame("https://www.chess.com/game/live/1", GAME_END, "win", 1512)));
+        now.set(GAME_END.plusSeconds(60));
+        Match match = readChess().matches().getFirst();
+
+        Optional<Map<String, Object>> delta = reader.ratingDelta(user, new Resolved(ProviderKey.CHESS, "1"), match);
+
+        assertThat(delta).contains(Map.of("ratingDelta", 12));
+        assertThat(MatchSummaries.withSummary(ProviderKey.CHESS, match.withDetail(delta.orElseThrow())).summary())
+                .isEqualTo("Victoire contre Someone (1 498) (+12)");
+    }
+
+    @Test
+    void aStaleChesscomRatingFallsBackOnThePreviousGameOfTheArchive() {
+        StatsReader reader = readers.reader(ProviderKey.CHESS);
+        // the rating of the previous reading was last played before an earlier game: it does not count it
+        when(chess.forDetected(eq(user), eq(game), eq("1"), any()))
+                .thenReturn(Optional.of(chessStats(1500, GAME_END.minusSeconds(3600))));
+        chesscomGames(List.of(chesscomGame("https://www.chess.com/game/live/1", GAME_END.minusSeconds(600), "win",
+                1508)));
+        now.set(GAME_END.minusSeconds(60));
+        readChess();
+        chesscomGames(List.of(
+                chesscomGame("https://www.chess.com/game/live/1", GAME_END.minusSeconds(600), "win", 1508),
+                chesscomGame("https://www.chess.com/game/live/2", GAME_END, "win", 1515)));
+        now.set(GAME_END.plusSeconds(60));
+        Match match = readChess().matches().stream()
+                .filter(m -> m.id().endsWith("/2")).findFirst().orElseThrow();
+
+        // the rating after the earlier game of the same time class, not 1500
+        assertThat(reader.ratingDelta(user, new Resolved(ProviderKey.CHESS, "1"), match))
+                .contains(Map.of("ratingDelta", 7));
+    }
+
+    @Test
+    void aChesscomRatingChangeAgainstTheResultIsDropped() {
+        StatsReader reader = readers.reader(ProviderKey.CHESS);
+        when(chess.forDetected(eq(user), eq(game), eq("1"), any()))
+                .thenReturn(Optional.of(chessStats(1500, GAME_END.minusSeconds(3600))));
+        chesscomGames(List.of());
+        now.set(GAME_END.minusSeconds(60));
+        readChess();
+        chesscomGames(List.of(chesscomGame("https://www.chess.com/game/live/1", GAME_END, "loss", 1510)));
+        now.set(GAME_END.plusSeconds(60));
+        Match match = readChess().matches().getFirst();
+
+        assertThat(reader.ratingDelta(user, new Resolved(ProviderKey.CHESS, "1"), match)).isEmpty();
+    }
+
+    @Test
+    void aChesscomRatingThatAlreadyCountsTheGameOrIsTooOldGivesNoDelta() {
+        StatsReader reader = readers.reader(ProviderKey.CHESS);
+        // the previous reading's rating already counts this game (last played at its end)
+        when(chess.forDetected(eq(user), eq(game), eq("1"), any()))
+                .thenReturn(Optional.of(chessStats(1512, GAME_END)));
+        chesscomGames(List.of());
+        now.set(GAME_END.plusSeconds(10));
+        readChess();
+        chesscomGames(List.of(chesscomGame("https://www.chess.com/game/live/1", GAME_END, "win", 1520)));
+        now.set(GAME_END.plusSeconds(60));
+        Match match = readChess().matches().getFirst();
+        assertThat(reader.ratingDelta(user, new Resolved(ProviderKey.CHESS, "1"), match)).isEmpty();
+
+        // a previous reading more than 10 minutes old is not trusted
+        UserAccount other = new UserAccount();
+        other.setId(UUID.randomUUID());
+        user = other;
+        when(chess.forDetected(eq(user), eq(game), eq("1"), any()))
+                .thenReturn(Optional.of(chessStats(1500, GAME_END.minusSeconds(7200))));
+        chesscomGames(List.of());
+        now.set(GAME_END.minusSeconds(3600));
+        readChess();
+        chesscomGames(List.of(chesscomGame("https://www.chess.com/game/live/1", GAME_END, "win", 1512)));
+        now.set(GAME_END.plusSeconds(60));
+        Match late = readChess().matches().getFirst();
+        assertThat(reader.ratingDelta(user, new Resolved(ProviderKey.CHESS, "1"), late)).isEmpty();
+    }
+
+    @Test
+    void chessGamesAreNotReadWhenNotWanted() {
+        when(chess.forDetected(eq(user), eq(game), eq("1"), any()))
+                .thenReturn(Optional.of(chessStats(1500, null)));
+
+        StatsReader reader = readers.reader(ProviderKey.CHESS);
+        ReadResult result = reader.read(user, new Resolved(ProviderKey.CHESS, "1", game, "1"), Set.of(), false);
+
+        assertThat(((ReadResult.Ok) result).snapshot().matches()).isEmpty();
+        verify(chess, never()).chesscomArchive(any(), any());
+        verify(chess, never()).lichessGames(any(), anyInt());
+    }
+
+    @Test
+    void aChessGamesFailureSkipsTheWholeReading() {
+        when(chess.forDetected(eq(user), eq(game), eq("1"), any()))
+                .thenReturn(Optional.of(chessStats(1500, null)));
+        when(chess.chesscomArchive(eq(user), any())).thenReturn(Optional.of(List.of()));
+        when(chess.lichessGames(eq(user), anyInt()))
+                .thenThrow(new fr.enimaloc.catapult.service.enrichment.chess.ChessUnavailableException("busy"));
+
+        ReadResult result = readers.reader(ProviderKey.CHESS).read(user,
+                new Resolved(ProviderKey.CHESS, "1", game, "1"), Set.of(), true);
+
+        assertThat(result).isInstanceOf(ReadResult.Skipped.class);
     }
 
     private static ChessRating rating(int value) {

@@ -22,6 +22,7 @@ public final class MatchSummaries {
             case RIOT -> riot(result, detail);
             case FACEIT -> faceit(result, detail);
             case OSU -> osu(detail);
+            case CHESS -> chess(result, detail);
             default -> null;
         };
     }
@@ -100,20 +101,50 @@ public final class MatchSummaries {
         return line.toString();
     }
 
+    /** A chess game: its result against the opponent and their rating, then the rating change. */
+    private static String chess(String result, Map<String, Object> detail) {
+        StringBuilder line = new StringBuilder(outcome(result));
+        if (detail.get("opponent") instanceof String opponent && !opponent.isBlank()) {
+            line.append(" contre ").append(opponent);
+            if (detail.get("opponentRating") instanceof Number rating) {
+                line.append(" (").append(thousands(rating.intValue())).append(')');
+            }
+        }
+        change(line, detail.get("ratingDelta"), null);
+        return line.toString();
+    }
+
+    /** {@code 1820} as {@code 1 820}: the thousands apart by a plain space. */
+    private static String thousands(int value) {
+        String digits = Integer.toString(Math.abs(value));
+        StringBuilder grouped = new StringBuilder();
+        for (int i = 0; i < digits.length(); i++) {
+            if (i > 0 && (digits.length() - i) % 3 == 0) {
+                grouped.append(' ');
+            }
+            grouped.append(digits.charAt(i));
+        }
+        return (value < 0 ? MINUS : "") + grouped;
+    }
+
     private static String outcome(String result) {
         return switch (result == null ? "" : result) {
             case "win" -> "Victoire";
             case "loss" -> "Défaite";
+            case "draw" -> "Nulle";
             default -> "Partie terminée";
         };
     }
 
-    /** Appends a non-zero rating change: {@code (+21 LP)}, {@code (−18 Elo)}. */
+    /** Appends a non-zero rating change: {@code (+21 LP)}, {@code (−18 Elo)}; {@code (+7)} without a unit. */
     private static void change(StringBuilder line, Object delta, String unit) {
         if (delta instanceof Number number && number.intValue() != 0) {
             int value = number.intValue();
-            line.append(" (").append(value > 0 ? "+" + value : MINUS + (-value)).append(' ').append(unit)
-                    .append(')');
+            line.append(" (").append(value > 0 ? "+" + value : MINUS + (-value));
+            if (unit != null) {
+                line.append(' ').append(unit);
+            }
+            line.append(')');
         }
     }
 }

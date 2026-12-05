@@ -12,6 +12,7 @@ import fr.enimaloc.catapult.service.enrichment.publisher.PublisherGames;
 import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Status;
 import org.springframework.stereotype.Service;
 
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -91,6 +92,40 @@ public class ChessStatsService {
                 : chesscom != null ? chesscom.status() : lichess.status();
         String shown = chesscom != null ? chesscom.username() : lichess.username();
         return Optional.of(new ChessStats(status, ChessStats.GAME, shown, chesscom, lichess, null));
+    }
+
+    /**
+     * The games the member finished on Chess.com in {@code month}, oldest first, straight from Chess.com (no cache,
+     * never waiting for the site's slot); empty when they declared no Chess.com account or its source is off, an
+     * empty list when Chess.com no longer knows the account.
+     *
+     * @throws ChessUnavailableException on any other failure (the slot taken now included)
+     */
+    public Optional<List<ChesscomFinishedGame>> chesscomArchive(UserAccount user, YearMonth month) {
+        Optional<String> username = accounts.findById(user.getId()).map(ChessAccount::getChesscomUsername)
+                .filter(name -> properties.source(EnrichmentSource.CHESS_CHESSCOM_STATS).enabled());
+        return username.map(name -> notFoundAsNone(() -> client.chesscomArchive(name, month)));
+    }
+
+    /**
+     * The last {@code max} games the member finished on Lichess, newest first, straight from Lichess (no cache,
+     * never waiting for the site's slot); empty when they declared no Lichess account or its source is off, an
+     * empty list when Lichess no longer knows the account.
+     *
+     * @throws ChessUnavailableException on any other failure (the slot taken now included)
+     */
+    public Optional<List<LichessGame>> lichessGames(UserAccount user, int max) {
+        Optional<String> id = accounts.findById(user.getId()).map(ChessAccount::getLichessId)
+                .filter(name -> properties.source(EnrichmentSource.CHESS_LICHESS_USER).enabled());
+        return id.map(name -> notFoundAsNone(() -> client.lichessGames(name, max)));
+    }
+
+    private static <T> List<T> notFoundAsNone(Supplier<List<T>> fetch) {
+        try {
+            return fetch.get();
+        } catch (ChessNotFoundException e) {
+            return List.of();
+        }
     }
 
     private ChessStats.Chesscom chesscom(String username, String member, FetchBudget budget, boolean detail) {
