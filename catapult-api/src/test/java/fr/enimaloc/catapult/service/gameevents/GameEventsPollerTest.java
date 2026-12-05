@@ -375,6 +375,27 @@ class GameEventsPollerTest {
     }
 
     @Test
+    void localRefusalsAreRetriedTwiceAtMostPerCadence() {
+        for (int i = 0; i < 10; i++) {
+            readings.add(new ReadResult.Skipped("NotSent", true));
+        }
+
+        poller.tick();
+        for (int i = 0; i < 5; i++) {
+            tick(Duration.ofSeconds(5));
+        }
+        // the poll, then two retries; the rest waits for the cadence
+        verify(steam, times(3)).read(eq(user), any(), any(), anyBoolean());
+
+        tick(Duration.ofSeconds(95));
+        verify(steam, times(4)).read(eq(user), any(), any(), anyBoolean());
+        tick(Duration.ofSeconds(5));
+        tick(Duration.ofSeconds(5));
+        tick(Duration.ofSeconds(5));
+        verify(steam, times(6)).read(eq(user), any(), any(), anyBoolean());
+    }
+
+    @Test
     void anOtherSkipWaitsForTheCadence() {
         readings.add(new ReadResult.Skipped("ChessUnavailableException"));
 

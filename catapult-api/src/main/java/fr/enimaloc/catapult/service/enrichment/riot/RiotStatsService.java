@@ -8,6 +8,7 @@ import fr.enimaloc.catapult.service.enrichment.EnrichmentCache;
 import fr.enimaloc.catapult.service.enrichment.EnrichmentProperties;
 import fr.enimaloc.catapult.service.enrichment.EnrichmentSource;
 import fr.enimaloc.catapult.service.enrichment.FetchBudget;
+import fr.enimaloc.catapult.service.enrichment.RefusedAfterSending;
 import fr.enimaloc.catapult.service.enrichment.UpstreamBudgetExceededException;
 import fr.enimaloc.catapult.service.enrichment.publisher.PublisherGames;
 import fr.enimaloc.catapult.service.enrichment.publisher.PublisherGames.RiotGame;
@@ -214,20 +215,25 @@ public class RiotStatsService {
         List<String> ids = lol ? client.lolMatchIds(cluster, puuid, MATCH_COUNT, keyId)
                 : client.tftMatchIds(cluster, puuid, MATCH_COUNT, keyId);
         List<RiotMatch> matches = new ArrayList<>();
-        for (String id : ids) {
-            String known = user.getId() + ":" + id;
-            RiotMatch match = knownMatches.get(known);
-            if (match == null) {
-                charge(budget);
-                Optional<? extends RiotMatch> fetched = lol ? client.lolMatch(cluster, id, puuid, keyId)
-                        : client.tftMatch(cluster, id, puuid, keyId);
-                if (fetched.isEmpty()) {
-                    continue;
+        try {
+            for (String id : ids) {
+                String known = user.getId() + ":" + id;
+                RiotMatch match = knownMatches.get(known);
+                if (match == null) {
+                    charge(budget);
+                    Optional<? extends RiotMatch> fetched = lol ? client.lolMatch(cluster, id, puuid, keyId)
+                            : client.tftMatch(cluster, id, puuid, keyId);
+                    if (fetched.isEmpty()) {
+                        continue;
+                    }
+                    match = fetched.get() instanceof LolMatch l ? localized(l) : fetched.get();
+                    knownMatches.put(known, match);
                 }
-                match = fetched.get() instanceof LolMatch l ? localized(l) : fetched.get();
-                knownMatches.put(known, match);
+                matches.add(match);
             }
-            matches.add(match);
+        } catch (RuntimeException e) {
+            // the ids were asked: trying again at once would ask them again
+            throw RefusedAfterSending.ifSent(true, e);
         }
         return Optional.of(matches);
     }

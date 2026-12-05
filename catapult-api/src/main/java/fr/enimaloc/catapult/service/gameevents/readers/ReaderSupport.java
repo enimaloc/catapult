@@ -64,16 +64,7 @@ final class ReaderSupport {
             return read.get();
         } catch (RuntimeException e) {
             log.debug("Game events: {} reading skipped ({})", provider.wire(), e.getClass().getSimpleName());
-            return new ReadResult.Skipped(e.getClass().getSimpleName(), refusedLocally(e));
+            return new ReadResult.Skipped(e.getClass().getSimpleName(), RefusedLocally.refused(e));
         }
-    }
-
-    private static boolean refusedLocally(Throwable failure) {
-        for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
-            if (t instanceof RefusedLocally) {
-                return true;
-            }
-        }
-        return false;
     }
 }

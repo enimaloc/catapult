@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.gameevents.readers;
 
+import fr.enimaloc.catapult.service.enrichment.chess.ChessUnavailableException;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.getter.DetectedGame;
@@ -437,6 +438,35 @@ class PublisherReadersTest {
         assertThat(((ReadResult.Ok) result).snapshot().matches()).isEmpty();
         verify(chess, never()).chesscomArchive(any(), any());
         verify(chess, never()).lichessGames(any(), anyInt());
+    }
+
+    @Test
+    void aLichessRefusalAfterTheChesscomArchiveWasAskedIsNotALocalRefusal() {
+        when(chess.forDetected(eq(user), eq(game), eq("1"), any()))
+                .thenReturn(Optional.of(chessStats(1500, null)));
+        when(chess.chesscomArchive(eq(user), any())).thenReturn(Optional.of(List.of()));
+        when(chess.lichessGames(eq(user), anyInt()))
+                .thenThrow(new ChessUnavailableException.NotSent("the slot is taken"));
+
+        ReadResult result = readers.reader(ProviderKey.CHESS).read(user,
+                new Resolved(ProviderKey.CHESS, "1", game, "1"), Set.of(), true);
+
+        // trying again would ask Chess.com again: it waits for the cadence
+        assertThat(result).isInstanceOf(ReadResult.Skipped.class);
+        assertThat(((ReadResult.Skipped) result).refusedLocally()).isFalse();
+    }
+
+    @Test
+    void aChessRefusalBeforeAnyGameWasAskedIsALocalRefusal() {
+        when(chess.forDetected(eq(user), eq(game), eq("1"), any()))
+                .thenReturn(Optional.of(chessStats(1500, null)));
+        when(chess.chesscomArchive(eq(user), any()))
+                .thenThrow(new ChessUnavailableException.NotSent("the slot is taken"));
+
+        ReadResult result = readers.reader(ProviderKey.CHESS).read(user,
+                new Resolved(ProviderKey.CHESS, "1", game, "1"), Set.of(), true);
+
+        assertThat(((ReadResult.Skipped) result).refusedLocally()).isTrue();
     }
 
     @Test

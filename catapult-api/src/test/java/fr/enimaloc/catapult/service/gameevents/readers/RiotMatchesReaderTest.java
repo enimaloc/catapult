@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.gameevents.readers;
 
+import fr.enimaloc.catapult.service.enrichment.riot.RiotUnavailableException;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.domain.enrichment.GameEnrichmentCacheEntry;
@@ -189,6 +190,18 @@ class RiotMatchesReaderTest {
         assertThat(again).extracting(Match::id).containsExactly("EUW1_2");
         verify(client, times(2)).lolMatchIds(Cluster.EUROPE, PUUID, 5, KEY_ID);
         verify(client, times(1)).lolMatch(Cluster.EUROPE, "EUW1_2", PUUID, KEY_ID);
+    }
+
+    @Test
+    void aRefusalAfterTheMatchIdsWereAskedIsNotALocalRefusal() {
+        Resolved target = reader.resolve(user, lol, "115").orElseThrow();
+        when(client.lolMatch(Cluster.EUROPE, "EUW1_2", PUUID, KEY_ID))
+                .thenThrow(new RiotUnavailableException.NotSent("no slot now"));
+
+        ReadResult result = reader.read(user, target, Set.of(), true);
+
+        assertThat(result).isInstanceOf(ReadResult.Skipped.class);
+        assertThat(((ReadResult.Skipped) result).refusedLocally()).isFalse();
     }
 
     @Test

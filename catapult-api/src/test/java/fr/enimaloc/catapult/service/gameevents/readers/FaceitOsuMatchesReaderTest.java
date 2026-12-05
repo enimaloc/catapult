@@ -264,6 +264,19 @@ class FaceitOsuMatchesReaderTest {
     }
 
     @Test
+    void anOsuStatsRefusalAfterThePlaysWereAskedIsNotALocalRefusal() {
+        // not resolved first: nothing cached nor paced, the stats are asked after the plays
+        Resolved target = new Resolved(ProviderKey.OSU, OSU_IGDB, osuGame, OSU_IGDB);
+        when(osuClient.recentPlays(OSU_ID, "osu", 5, "token")).thenReturn(List.of());
+        when(osuClient.me("token")).thenThrow(new fr.enimaloc.catapult.service.enrichment.osu.OsuExceptions.NotSent());
+
+        ReadResult result = reader(ProviderKey.OSU).read(user, target, Set.of(), true);
+
+        assertThat(result).isInstanceOf(ReadResult.Skipped.class);
+        assertThat(((ReadResult.Skipped) result).refusedLocally()).isFalse();
+    }
+
+    @Test
     void osuPassedScoreSummary() {
         when(osuClient.recentPlays(OSU_ID, "osu", 5, "token")).thenReturn(List.of(
                 score(4_200_000_001L, "S", 412.3, 98.72, true)));

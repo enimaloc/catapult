@@ -82,6 +82,8 @@ public class GameEventsPoller {
 
     /** How long a member who does not qualify (not live, bot off...) waits before being checked again. */
     static final Duration RECHECK = Duration.ofMinutes(1);
+    /** How many times a provider refused locally is read again at the next tick, per cadence; then it waits. */
+    static final int LOCAL_RETRIES = 2;
     /** How long a provider not found for the game waits before being looked up again. */
     static final Duration RESOLVE_RETRY = Duration.ofMinutes(5);
 
@@ -195,6 +197,7 @@ public class GameEventsPoller {
         Set<ProviderKey> only = due ? null : Set.copyOf(session.retryNow);
         if (due) {
             session.lastPoll = now;
+            session.retriesUsed.clear();
         }
         nextCheck.put(user.getId(), session.lastPoll.plus(cadence));
         if (due && session.targets == null) {
@@ -218,6 +221,9 @@ public class GameEventsPoller {
             if (only != null && !only.contains(provider)) {
                 continue;
             }
+            if (only != null) {
+                session.retriesUsed.merge(provider, 1, Integer::sum);
+            }
             session.retryNow.remove(provider);
             GetterConfig.Provider stoppable = STOPPABLE.get(provider);
             if (stoppable != null && emergency.isStopped(user, stoppable)) {
@@ -237,7 +243,8 @@ public class GameEventsPoller {
                     .map(RuleSpec::statKey).filter(stat -> !notable.contains(stat)).collect(Collectors.toSet());
             boolean matches = routing.wantsMatches(reader);
             ReadResult result = reader.read(user, target.getValue(), ruleStats, matches);
-            if (result instanceof ReadResult.Skipped skipped && skipped.refusedLocally()) {
+            if (result instanceof ReadResult.Skipped skipped && skipped.refusedLocally()
+                    && session.retriesUsed.getOrDefault(provider, 0) < LOCAL_RETRIES) {
                 // nothing was sent (another reading held the slot, the share is spent): next tick, not a cadence later
                 session.retryNow.add(provider);
                 nextCheck.put(user.getId(), now);
@@ -414,6 +421,8 @@ public class GameEventsPoller {
         private final Set<ProviderKey> matchesRead = ConcurrentHashMap.newKeySet();
         /** The providers whose last reading was refused before anything was sent: read again at the next tick. */
         private final Set<ProviderKey> retryNow = ConcurrentHashMap.newKeySet();
+        /** The retries made since the last poll, by provider ({@link #LOCAL_RETRIES} at most). */
+        private final Map<ProviderKey, Integer> retriesUsed = new ConcurrentHashMap<>();
 
         private Session(String key, Instant startedAt) {
             this.key = key;

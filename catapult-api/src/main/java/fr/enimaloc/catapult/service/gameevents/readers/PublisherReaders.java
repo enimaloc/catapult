@@ -3,6 +3,7 @@ package fr.enimaloc.catapult.service.gameevents.readers;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.getter.DetectedGame;
 import fr.enimaloc.catapult.service.enrichment.FetchBudget;
+import fr.enimaloc.catapult.service.enrichment.RefusedAfterSending;
 import fr.enimaloc.catapult.service.enrichment.blizzard.BlizzardStats;
 import fr.enimaloc.catapult.service.enrichment.blizzard.BlizzardStatsService;
 import fr.enimaloc.catapult.service.enrichment.bungie.BungieStats;
@@ -528,9 +529,14 @@ public class PublisherReaders {
                 return super.read(user, target, ruleStats, false);
             }
             return ReaderSupport.guarded(provider(), () -> {
-                List<Match> plays = osu.recentPlays(user, ReaderSupport.share(share, PollerShare.Pool.OSU))
-                        .orElse(List.of()).stream().map(OsuReader::match).toList();
+                Optional<List<OsuData.Score>> asked = osu.recentPlays(user,
+                        ReaderSupport.share(share, PollerShare.Pool.OSU));
+                List<Match> plays = asked.orElse(List.of()).stream().map(OsuReader::match).toList();
                 ReadResult stats = super.read(user, target, ruleStats, false);
+                if (stats instanceof ReadResult.Skipped skipped && skipped.refusedLocally() && asked.isPresent()) {
+                    // the plays were asked: trying again at once would ask them again
+                    return new ReadResult.Skipped(skipped.reason(), false);
+                }
                 return stats instanceof ReadResult.Ok ok
                         ? new ReadResult.Ok(new Snapshot(ok.snapshot().unlocked(), ok.snapshot().stats(), plays))
                         : stats;
@@ -624,10 +630,23 @@ public class PublisherReaders {
             Instant now = clock.instant();
             YearMonth month = YearMonth.from(now.atZone(ZoneOffset.UTC));
             List<ChesscomFinishedGame> archive = new ArrayList<>();
-            if (now.isBefore(month.atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant().plus(PREVIOUS_MONTH_FOR))) {
-                chess.chesscomArchive(user, month.minusMonths(1)).ifPresent(archive::addAll);
+            List<LichessGame> lichess;
+            boolean sent = false;
+            try {
+                if (now.isBefore(month.atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant()
+                        .plus(PREVIOUS_MONTH_FOR))) {
+                    Optional<List<ChesscomFinishedGame>> previous = chess.chesscomArchive(user, month.minusMonths(1));
+                    sent = previous.isPresent();
+                    previous.ifPresent(archive::addAll);
+                }
+                Optional<List<ChesscomFinishedGame>> current = chess.chesscomArchive(user, month);
+                sent |= current.isPresent();
+                current.ifPresent(archive::addAll);
+                lichess = chess.lichessGames(user, LICHESS_MAX).orElse(List.of());
+            } catch (RuntimeException e) {
+                // a site refused after the other was asked: trying again at once would ask it again
+                throw RefusedAfterSending.ifSent(sent, e);
             }
-            chess.chesscomArchive(user, month).ifPresent(archive::addAll);
             archive.sort(Comparator.comparing(ChesscomFinishedGame::endTime));
             Map<String, Earlier> earlier = new HashMap<>();
             Map<String, ChesscomFinishedGame> lastOfClass = new HashMap<>();
@@ -644,7 +663,7 @@ public class PublisherReaders {
             List<Match> played = new ArrayList<>();
             archive.subList(Math.max(0, archive.size() - CHESSCOM_KEPT), archive.size()).reversed()
                     .forEach(game -> played.add(match(game)));
-            chess.lichessGames(user, LICHESS_MAX).orElse(List.of()).forEach(game -> played.add(match(game)));
+            lichess.forEach(game -> played.add(match(game)));
             // only once every game was read: a skipped reading leaves the previous one as it was
             memory.compute(user.getId(), (id, old) ->
                     new Memory(old == null ? null : old.current(), new Reading(stats, now), Map.copyOf(earlier)));
