@@ -1,0 +1,19 @@
+<!--/* The texts channel-game-events.js draws the event destinations with (a card's panel, the settings' defaults
+     card): read from any element carrying data-game-event-route-labels, the copies being alike. */-->
+<div th:fragment="routeLabels" data-game-event-route-labels hidden
+     th:attr="data-label-match-ended=#{channel.events.line.match_ended},
+              data-label-achievements=#{channel.events.line.achievements},
+              data-label-notable-stats=#{channel.events.line.notable_stats},
+              data-label-line-unavailable=#{channel.events.line.unavailable},
+              data-label-all-games=#{channel.events.defaults.all_games},
+              data-label-incomplete=#{channel.events.defaults.incomplete},
+              data-label-follows=#{channel.events.follows},
+              data-label-follows-all-games=#{channel.events.follows_all_games},
+              data-label-nothing=#{channel.events.nothing},
+              data-label-customize=#{channel.events.customize},
+              data-label-reset=#{channel.events.reset},
+              data-label-twitchat-no-action=#{channel.events.twitchat_no_action},
+              data-label-no-destination=#{channel.events.no_destination},
+              data-label-destination-disabled=#{channel.events.destination_disabled},
+              data-label-delete=#{channel.game_events.delete},
+              data-label-unavailable=#{channel.game_events.error.unavailable}"></div>

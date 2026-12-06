@@ -319,6 +319,7 @@
 
     <div th:if="${ch.isOwner() and ch.gameEvents() == true}" id="game-events-labels" hidden
          th:attr="data-label-every=#{channel.game_events.every},data-label-up=#{channel.game_events.up},data-label-down=#{channel.game_events.down},data-label-empty=#{channel.game_events.empty},data-label-add=#{channel.game_events.add},data-label-delete=#{channel.game_events.delete},data-label-stat=#{channel.game_events.stat},data-label-threshold=#{channel.game_events.threshold},data-label-direction-up=#{channel.game_events.direction.up},data-label-direction-down=#{channel.game_events.direction.down},data-label-limit-reached=#{channel.game_events.error.limit_reached},data-label-invalid=#{channel.game_events.error.invalid},data-label-unavailable=#{channel.game_events.error.unavailable},data-label-hint=#{channel.game_events.hint}"></div>
+    <th:block th:if="${ch.isOwner() and ch.gameEvents() == true}"><div th:replace="~{fragments/game-events :: routeLabels}"></div></th:block>
 
     <mdui-dialog th:if="${ch.isOwner()}" id="binding-tw-details-dialog" class="admin-dialog tw-details-dialog"
                  close-on-overlay-click th:attr="headline=#{channel.bindings.tw.details.title},data-unavailable=#{channel.bindings.tw.details.unavailable}">

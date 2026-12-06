@@ -126,6 +126,19 @@
         </div>
     </mdui-card>
 
+    <!--/* Owner only, while the game-events experiment is open: where the events of a game whose card chose nothing
+         go (All games, then the Incomplete game block, which follows All games until customized). Drawn and saved
+         at each tick by channel-game-events.js, like a card's panel. */-->
+    <mdui-card id="channel-game-events-defaults" class="settings-card game-events-defaults-card" variant="outlined"
+               th:if="${channelPage.isOwner() and channelPage.gameEvents() == true}">
+        <div class="title-row">
+            <h3 th:text="#{channel.events.defaults.title}">Événements par défaut</h3>
+        </div>
+        <p class="game-events-hint" th:text="#{channel.events.defaults.intro}">Où partent les événements.</p>
+        <div class="game-event-routes" data-game-events-defaults></div>
+        <div th:replace="~{fragments/game-events :: routeLabels}"></div>
+    </mdui-card>
+
     <!--/* Only while the channel is in the raid.restore-game experiment (catapult-api says so). Off: the delay
          is greyed out, showing the 15 minutes suggested once switched on. */-->
     <mdui-card id="channel-raid-settings-form" class="settings-card" variant="outlined"
