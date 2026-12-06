@@ -135,8 +135,8 @@ window.CatapultGameEvents = (function () {
 
     /**
      * Draws a state's grid into `target`. `actions`: send(requests) and reset(line) answer the new state (null when
-     * refused, already said), ruleCell(line) gives a rule's label cell and deleteRule(line) deletes it (card only);
-     * redraw(state) draws it again. Blocks (the defaults' scopes) get a heading row each.
+     * refused, already said), ruleCell(line) gives a rule's label cell and deleteRule(line, run) its delete button,
+     * guarded by run (card only); redraw(state) draws it again. Blocks (the defaults' scopes) get a heading row each.
      */
     function drawGrid(target, state, text, actions, blocks) {
         target.replaceChildren();
@@ -189,7 +189,9 @@ window.CatapultGameEvents = (function () {
             const name = line.kind === "RULE" ? actions.ruleCell(line) : el("td", "game-event-line-label",
                 text[LINE_LABELS[line.kind]] ?? line.kind);
             row.append(name);
-            const lineName = name.textContent;
+            // A rule's cell holds its provider and its label: named apart, not run together.
+            const parts = [...name.querySelectorAll("span")].map(span => span.textContent);
+            const lineName = parts.length > 0 ? parts.join(" · ") : name.textContent;
             const end = el("td", "game-event-line-actions");
 
             if (!line.available) {
@@ -232,7 +234,7 @@ window.CatapultGameEvents = (function () {
                     end.append(reset);
                 }
             }
-            if (line.kind === "RULE" && actions.deleteRule) end.append(actions.deleteRule(line));
+            if (line.kind === "RULE" && actions.deleteRule) end.append(actions.deleteRule(line, run));
             row.append(end);
             body.append(row);
         }
@@ -271,12 +273,16 @@ window.CatapultGameEvents = (function () {
         return null;
     }
 
-    /** The ticks of one line, in order; the last answer is the new state (null when one was refused). */
+    /**
+     * The ticks of one line, in order. The answer is the state after the last one saved: a later refusal stops there
+     * but keeps what the earlier ones changed (null only when none was saved).
+     */
     async function sendAll(url, requests, text) {
         let state = null;
         for (const request of requests) {
-            state = await sendJson("PUT", url, request, text);
-            if (state == null) return null;
+            const next = await sendJson("PUT", url, request, text);
+            if (next == null) break;
+            state = next;
         }
         return state;
     }
@@ -329,13 +335,15 @@ window.CatapultGameEvents = (function () {
                     cell.append(el("span", "game-event-rule-label", rule ? ruleLabel(rule, text) : line.label));
                     return cell;
                 },
-                deleteRule: line => {
+                // Through the grid's guard: never while a tick is being saved, nor twice.
+                deleteRule: (line, run) => {
                     const remove = el("mdui-button-icon", "game-event-delete");
                     remove.setAttribute("icon", "delete");
                     remove.setAttribute("aria-label", text.labelDelete ?? "");
-                    remove.addEventListener("click", async () => {
-                        if (await post(`${base()}/event-rules/${line.ruleId}/delete`, {}, text)) load();
-                    });
+                    remove.addEventListener("click", () => run(async () => {
+                        if (await post(`${base()}/event-rules/${line.ruleId}/delete`, {}, text)) await load();
+                        return null;
+                    }));
                     return remove;
                 },
             };

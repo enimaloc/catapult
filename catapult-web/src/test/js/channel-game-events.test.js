@@ -293,6 +293,46 @@ describe("card destinations grid", () => {
         expect(rows().map(row => row.dataset.kind)).toEqual(["RULE", "RULE"]);
     });
 
+    it("draws what was saved when a later tick of Customize is refused", async () => {
+        const empty = { ...ROUTES, lines: [line("ACHIEVEMENTS")] };
+        const customized = { ...ROUTES, lines: [line("ACHIEVEMENTS", { customized: true,
+            routes: [{ kind: "WEBHOOK", webhookId: WH1 }] })] };
+        let puts = 0;
+        fetchMock.mockImplementation(async (url, init) => {
+            if (init?.method === "PUT") return ++puts === 1 ? response(200, customized) : response(502);
+            return response(200, url.includes("event-routes") ? empty : STATE);
+        });
+        await opened();
+        rows()[0].querySelector(".game-event-customize").click();
+        await flush();
+
+        expect(puts).toBe(2);
+        expect(showError).toHaveBeenCalledWith("indispo");
+        // The server's line is customized and ticked: the screen says so, not "follows the default".
+        expect(rows()[0].querySelector(".game-event-follows")).toBeNull();
+        expect([...rows()[0].querySelectorAll("input")].map(box => box.checked)).toEqual([true, false]);
+    });
+
+    it("names a rule's box by its provider, its label and the destination", async () => {
+        await opened();
+        expect(rows()[3].querySelector("input").getAttribute("aria-label"))
+            .toBe("FACEIT · Elo · à chaque changement · Discord");
+    });
+
+    it("does not delete a rule while a tick is being saved", async () => {
+        await opened();
+        let release;
+        fetchMock.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+        const box = rows()[3].querySelector("input");
+        box.checked = true;
+        box.dispatchEvent(new Event("change"));
+        rows()[3].querySelector(".game-event-delete").click();
+        await flush();
+        expect(postJson).not.toHaveBeenCalled();
+        release(response(200, ROUTES));
+        await flush();
+    });
+
     it("draws the previous state back when a tick is refused", async () => {
         await opened();
         fetchMock.mockImplementation(async (url, init) => init?.method === "PUT" ? response(404, { code: "not_found" })
