@@ -732,4 +732,189 @@ class GameEventsPollerTest {
         tick(Duration.ofSeconds(120));
         verify(steam, times(1)).read(eq(user), any(), any(), anyBoolean());
     }
+
+    private static Match played(String id, String startedAt, String endedAt) {
+        return new Match(id, startedAt == null ? null : Instant.parse(startedAt), Instant.parse(endedAt), "win", 1800,
+                "summary " + id, Map.of());
+    }
+
+    private void verifyMatchSent(String id, int times) {
+        verify(publisher, times(times)).matchEnded(eq(user), any(), any(), any(),
+                org.mockito.ArgumentMatchers.argThat(info -> info.matchId().equals(id)), any());
+    }
+
+    @Test
+    void matchFinishedJustAfterTheLiveEndsIsStillSent() {
+        when(steam.producesMatches()).thenReturn(true);
+        Targets matchTargets = new Targets(Set.of(SLACK), false);
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), eq(EventLineKind.MATCH_ENDED)))
+                .thenReturn(matchTargets);
+        readings.add(matchReading());
+        readings.add(matchReading());
+        readings.add(matchReading(played("m1", "2026-12-03T20:01:00Z", "2026-12-03T20:02:30Z")));
+        poller.tick();
+
+        // the live ends while m1 is being played (seen at 20:02): the grace keeps reading the matches
+        when(streams.isLive(user)).thenReturn(false);
+        tick(Duration.ofSeconds(120));
+        tick(Duration.ofSeconds(120));
+
+        verify(steam, times(3)).read(eq(user), any(), any(), eq(true));
+        verify(publisher, times(1)).matchEnded(eq(user), eq("32399"), eq("Counter-Strike"), eq("steam"),
+                org.mockito.ArgumentMatchers.argThat(info -> info.matchId().equals("m1")), eq(matchTargets));
+    }
+
+    @Test
+    void matchStartedAfterTheSessionEndedIsNotSentByTheGrace() {
+        when(steam.producesMatches()).thenReturn(true);
+        readings.add(matchReading());
+        readings.add(matchReading());
+        // the session ends at 20:02: m2 started after it; m3 has no start, its duration (30 min) dates it
+        readings.add(matchReading(played("m2", "2026-12-03T20:02:30Z", "2026-12-03T20:03:30Z"),
+                played("m3", null, "2026-12-03T20:03:00Z")));
+        poller.tick();
+        when(streams.isLive(user)).thenReturn(false);
+        tick(Duration.ofSeconds(120));
+        tick(Duration.ofSeconds(120));
+
+        verifyMatchSent("m2", 0);
+        verifyMatchSent("m3", 1);
+    }
+
+    @Test
+    void graceOnlyReadsMatchProviders() {
+        StatsReader riot = mock(StatsReader.class);
+        when(riot.provider()).thenReturn(ProviderKey.RIOT);
+        when(riot.producesMatches()).thenReturn(true);
+        when(riot.covers(any(), any())).thenReturn(true);
+        when(riot.resolve(eq(user), any(), any())).thenReturn(Optional.of(new Resolved(ProviderKey.RIOT, "puuid")));
+        List<ReadResult> riotReadings = new ArrayList<>(List.of(reading("A"), reading("A"),
+                new ReadResult.Ok(new Snapshot(Map.of("A", achievement("A"), "B", achievement("B")), Map.of(),
+                        List.of(played("m1", "2026-12-03T20:01:00Z", "2026-12-03T20:03:00Z"))))));
+        when(riot.read(eq(user), any(), any(), anyBoolean())).thenAnswer(inv -> riotReadings.isEmpty()
+                ? new ReadResult.Skipped("none") : riotReadings.removeFirst());
+        poller = new GameEventsPoller(gameState, streams, users, premium, siteRole, gate, bindings, emergency, routes,
+                new GameEventSources(List.of(steam, riot), igdb, mappings), rules, publisher, activityLog,
+                new GameEventsProperties(), List.of(steam, riot), Runnable::run, clock);
+
+        poller.tick();
+        when(streams.isLive(user)).thenReturn(false);
+        tick(Duration.ofSeconds(120));
+        tick(Duration.ofSeconds(120));
+
+        verify(steam, times(1)).read(eq(user), any(), any(), anyBoolean());
+        verify(riot, times(3)).read(eq(user), any(), any(), anyBoolean());
+        verify(riot, times(3)).read(eq(user), any(), eq(Set.of()), eq(true));
+        // only the matches: an achievement read by the grace is not sent
+        verify(publisher, never()).achievementUnlocked(any(), any(), any(), any(), any(), any());
+        verifyMatchSent("m1", 1);
+    }
+
+    @Test
+    void graceEndsAfterFiveMinutes() {
+        when(steam.producesMatches()).thenReturn(true);
+        for (int i = 0; i < 4; i++) {
+            readings.add(matchReading());
+        }
+        readings.add(matchReading(played("late", "2026-12-03T20:01:00Z", "2026-12-03T20:07:30Z")));
+        poller.tick();
+        when(streams.isLive(user)).thenReturn(false);
+        // the session ends at 20:02: grace readings at 20:02, 20:04 and 20:06, none at 20:08
+        for (int i = 0; i < 4; i++) {
+            tick(Duration.ofSeconds(120));
+        }
+
+        verify(steam, times(4)).read(eq(user), any(), any(), anyBoolean());
+        verify(publisher, never()).matchEnded(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void newSessionAndPreviousGraceCoexist() {
+        when(steam.producesMatches()).thenReturn(true);
+        when(steam.resolve(eq(user), any(), any())).thenAnswer(inv -> Optional.of(new Resolved(ProviderKey.STEAM,
+                inv.<DetectedGame>getArgument(1).getSourceId())));
+        Map<String, List<ReadResult>> byGame = new HashMap<>();
+        // the same account's matches, read by the grace of the first game and the session of the second
+        Match m1 = played("m1", "2026-12-03T19:50:00Z", "2026-12-03T20:00:50Z");
+        Match m2 = played("m2", "2026-12-03T20:01:30Z", "2026-12-03T20:02:50Z");
+        byGame.put("730", new ArrayList<>(List.of(matchReading(), matchReading(m1), matchReading(m2, m1))));
+        byGame.put("440", new ArrayList<>(List.of(matchReading(m1), matchReading(m2, m1), matchReading(m2, m1))));
+        when(steam.read(eq(user), any(), any(), anyBoolean())).thenAnswer(inv -> {
+            List<ReadResult> queue = byGame.get(inv.<Resolved>getArgument(1).targetId());
+            return queue.isEmpty() ? new ReadResult.Skipped("none") : queue.removeFirst();
+        });
+
+        poller.tick();
+        games.put(user.getId(), new DetectedGame("440", GameBinding.SourceType.STEAM, "TF2"));
+        tick(Duration.ofSeconds(60));
+        tick(Duration.ofSeconds(60));
+        tick(Duration.ofSeconds(60));
+        tick(Duration.ofSeconds(60));
+
+        // m1 started during the first game: its grace sends it; m2 after: the new session sends it, once each
+        verifyMatchSent("m1", 1);
+        verifyMatchSent("m2", 1);
+    }
+
+    @Test
+    void emergencyStopDropsTheGrace() {
+        when(steam.producesMatches()).thenReturn(true);
+        readings.add(matchReading());
+        readings.add(matchReading(played("m1", "2026-12-03T20:01:00Z", "2026-12-03T20:03:00Z")));
+        poller.tick();
+        when(streams.isLive(user)).thenReturn(false);
+        when(emergency.isStopped(user, GetterConfig.Provider.STEAM)).thenReturn(true);
+        tick(Duration.ofSeconds(120));
+        when(emergency.isStopped(user, GetterConfig.Provider.STEAM)).thenReturn(false);
+        tick(Duration.ofSeconds(120));
+
+        verify(steam, times(1)).read(eq(user), any(), any(), anyBoolean());
+        verify(publisher, never()).matchEnded(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aClosedExperimentDropsTheGrace() {
+        when(steam.producesMatches()).thenReturn(true);
+        readings.add(matchReading());
+        readings.add(matchReading());
+        readings.add(matchReading(played("m1", "2026-12-03T20:01:00Z", "2026-12-03T20:03:00Z")));
+        poller.tick();
+        when(streams.isLive(user)).thenReturn(false);
+        tick(Duration.ofSeconds(120));
+        when(gate.rolledOut(user)).thenReturn(false);
+        tick(Duration.ofSeconds(120));
+
+        verify(steam, times(2)).read(eq(user), any(), any(), anyBoolean());
+        verify(publisher, never()).matchEnded(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aGameNoLongerDetectedStillGetsItsGrace() {
+        when(steam.producesMatches()).thenReturn(true);
+        readings.add(matchReading());
+        readings.add(matchReading(played("m1", "2026-12-03T20:00:30Z", "2026-12-03T20:01:30Z")));
+        poller.tick();
+        games.remove(user.getId());
+        tick(Duration.ofSeconds(120));
+
+        verifyMatchSent("m1", 1);
+    }
+
+    @Test
+    void aMatchPlayedAcrossALiveRestartIsSentOnce() {
+        when(steam.producesMatches()).thenReturn(true);
+        Match x = played("x", "2026-12-03T20:01:00Z", "2026-12-03T20:03:30Z");
+        // session, grace, new session (x still being played), grace, new session
+        readings.addAll(List.of(matchReading(), matchReading(), matchReading(), matchReading(x), matchReading(x)));
+        poller.tick();
+        when(streams.isLive(user)).thenReturn(false);
+        tick(Duration.ofSeconds(120));
+        when(streams.isLive(user)).thenReturn(true);
+        tick(Duration.ofSeconds(60));
+        tick(Duration.ofSeconds(60));
+        tick(Duration.ofSeconds(60));
+
+        verify(steam, times(5)).read(eq(user), any(), any(), anyBoolean());
+        verifyMatchSent("x", 1);
+    }
 }

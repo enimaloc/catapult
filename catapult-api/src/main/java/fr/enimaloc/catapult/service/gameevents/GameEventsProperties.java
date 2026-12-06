@@ -21,6 +21,8 @@ public class GameEventsProperties {
     private int burstLimit = 10;
     /** More new matches than this in one reading are a sync, not play: a new baseline, no match sent. */
     private int matchBurstLimit = 5;
+    /** Seconds the finished matches are still read after a session ends, for the last match of the stream. */
+    private int matchGraceSeconds = 300;
     /** Event rules per game card. */
     private int maxRulesPerCard = 10;
 }

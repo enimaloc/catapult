@@ -32,6 +32,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,7 +49,8 @@ import java.util.stream.Collectors;
  * the others, only for a member with a route somewhere. Each event goes to the destinations of the card line that
  * produced it; a provider none of whose lines goes anywhere is not read. The first reading of a game sends nothing:
  * it is the reference the next ones are compared to, and only the matches finished after it are sent. A new game,
- * the end of the live or the bot turned off forget it.
+ * the end of the live or the bot turned off forget it, after a grace: for {@code match-grace-seconds} the matches
+ * alone are still read, and those started before the session ended are sent (the last match of the stream).
  */
 @Slf4j
 @Component
@@ -88,6 +90,8 @@ public class GameEventsPoller {
     static final Duration RESOLVE_RETRY = Duration.ofMinutes(5);
 
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
+    /** The session each member ended last, while its matches are still read; beside a new session, if any. */
+    private final Map<UUID, Grace> graces = new ConcurrentHashMap<>();
     /** When a member is next looked at: nothing, not even a query, runs for them before. */
     private final Map<UUID, Instant> nextCheck = new ConcurrentHashMap<>();
     private final Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
@@ -141,53 +145,86 @@ public class GameEventsPoller {
     public void tick() {
         if (!siteRole.isActive()) {
             sessions.clear();
+            graces.clear();
             return;
         }
         Map<UUID, DetectedGame> games = gameState.lastKnownGames();
-        sessions.keySet().removeIf(id -> games.get(id) == null);
-        nextCheck.keySet().removeIf(id -> games.get(id) == null);
         Instant now = clock.instant();
+        for (UUID id : List.copyOf(sessions.keySet())) {
+            if (games.get(id) == null) {
+                // the game is no longer detected: its matches are still read for a while
+                Optional.ofNullable(sessions.remove(id)).ifPresent(ended -> startGrace(id, ended, now));
+            }
+        }
+        graces.values().removeIf(grace -> !now.isBefore(grace.until()));
+        nextCheck.keySet().removeIf(id -> games.get(id) == null);
+        Set<UUID> members = new HashSet<>(graces.keySet());
         games.forEach((userId, game) -> {
-            if (game == null) {
-                return;
+            if (game != null) {
+                members.add(userId);
             }
-            Session current = sessions.get(userId);
-            boolean newGame = current != null && !current.key.equals(key(game));
-            Instant due = nextCheck.get(userId);
-            if (!newGame && due != null && now.isBefore(due)) {
-                return;
-            }
-            if (!inFlight.add(userId)) {
-                return;
+        });
+        for (UUID userId : members) {
+            DetectedGame game = games.get(userId);
+            boolean sessionDue = game != null && sessionDue(userId, game, now);
+            Grace grace = graces.get(userId);
+            if (!sessionDue && (grace == null || !grace.session().due(now)) || !inFlight.add(userId)) {
+                continue;
             }
             executor.execute(() -> {
                 try {
-                    users.findById(userId).ifPresent(user -> poll(user, game));
+                    users.findById(userId).ifPresent(user -> {
+                        if (sessionDue) {
+                            poll(user, game);
+                        }
+                        pollGrace(user);
+                    });
                 } catch (RuntimeException e) {
                     log.warn("Game events: reading of {} failed: {}", userId, e.toString());
                 } finally {
                     inFlight.remove(userId);
                 }
             });
-        });
+        }
+    }
+
+    /** Whether the member's game is to be looked at now: a new game at once, else when their check is due. */
+    private boolean sessionDue(UUID userId, DetectedGame game, Instant now) {
+        Session current = sessions.get(userId);
+        boolean newGame = current != null && !current.key.equals(key(game));
+        Instant due = nextCheck.get(userId);
+        return newGame || due == null || !now.isBefore(due);
     }
 
     /** One member: drops their session when they no longer qualify, reads them when their cadence is due. */
     void poll(UserAccount user, DetectedGame game) {
         Optional<GameBinding> binding = bindings.findByUserAndSourceIdAndSourceType(user, game.getSourceId(),
                 game.getSourceType());
-        if (!streams.isLive(user) || !user.isBotEnabled() || binding.map(GameBinding::isIgnored).orElse(false)
-                || !gate.rolledOut(user) || !routes.hasAnyRoute(user)) {
-            sessions.remove(user.getId());
-            nextCheck.put(user.getId(), clock.instant().plus(RECHECK));
-            return;
-        }
         String key = key(game);
         Instant now = clock.instant();
-        Session session = sessions.compute(user.getId(),
-                (id, current) -> current != null && current.key.equals(key) ? current : new Session(key, now));
-        Duration cadence = Duration.ofSeconds(premium.isPremium(user) ? properties.getPremiumIntervalSeconds()
-                : properties.getFreeIntervalSeconds());
+        boolean ignored = binding.map(GameBinding::isIgnored).orElse(false);
+        if (!streams.isLive(user) || !user.isBotEnabled() || ignored || !gate.rolledOut(user)
+                || !routes.hasAnyRoute(user)) {
+            Session ended = sessions.remove(user.getId());
+            // The live ended or the bot was turned off: the matches being played are still read a while. The
+            // experiment closed, no destination left or this very card ignored: nothing more goes out.
+            if (ended != null && !(ignored && ended.key.equals(key)) && gate.rolledOut(user)
+                    && routes.hasAnyRoute(user)) {
+                startGrace(user.getId(), ended, now);
+            }
+            nextCheck.put(user.getId(), now.plus(RECHECK));
+            return;
+        }
+        Session current = sessions.get(user.getId());
+        if (current != null && !current.key.equals(key) && sessions.remove(user.getId(), current)) {
+            // a new game: the previous one's matches are still read a while, beside the new session
+            startGrace(user.getId(), current, now);
+        }
+        Session session = sessions.computeIfAbsent(user.getId(), id -> new Session(key, game, now,
+                Optional.ofNullable(graces.get(id)).map(grace -> grace.session().announced)
+                        .orElseGet(ConcurrentHashMap::newKeySet)));
+        Duration cadence = cadence(user);
+        session.cadence = cadence;
         boolean due = session.lastPoll == null || !now.isBefore(session.lastPoll.plus(cadence));
         if (!due && session.retryNow.isEmpty()) {
             nextCheck.put(user.getId(), session.lastPoll.plus(cadence));
@@ -273,13 +310,14 @@ public class GameEventsPoller {
                 continue;
             }
             if (diff.matchBurst()) {
-                activityLog.addEntry(user.getId(), "INFO", "Game events: more than "
-                        + properties.getMatchBurstLimit() + " matches at once on " + provider.wire()
-                        + ", taken as the new reference");
+                logMatchBurst(user, provider);
             }
             for (GameEvent event : diff.events()) {
                 Targets targets = routing.targets(event);
                 if (targets.isEmpty()) {
+                    continue;
+                }
+                if (event instanceof GameEvent.MatchEnded ended && !session.announced.add(announcedKey(ended))) {
                     continue;
                 }
                 if (event instanceof GameEvent.MatchEnded ended && oneNewMatch) {
@@ -288,6 +326,127 @@ public class GameEventsPoller {
                 publish(user, twitchId, gameName, event, targets);
             }
         }
+    }
+
+    private Duration cadence(UserAccount user) {
+        return Duration.ofSeconds(premium.isPremium(user) ? properties.getPremiumIntervalSeconds()
+                : properties.getFreeIntervalSeconds());
+    }
+
+    private void logMatchBurst(UserAccount user, ProviderKey provider) {
+        activityLog.addEntry(user.getId(), "INFO", "Game events: more than " + properties.getMatchBurstLimit()
+                + " matches at once on " + provider.wire() + ", taken as the new reference");
+    }
+
+    /**
+     * {@code ended} goes on being read for its matches: only when one of its readings held them, the reference the
+     * grace compares to (a provider whose matches were never read cannot tell a new one, it is left out).
+     */
+    private void startGrace(UUID userId, Session ended, Instant now) {
+        if (ended.targets == null || ended.matchesRead.isEmpty()) {
+            return;
+        }
+        graces.put(userId, new Grace(ended, now, now.plusSeconds(properties.getMatchGraceSeconds())));
+    }
+
+    /**
+     * A reading of the member's ended session, at its cadence: only the providers with matches whose match line goes
+     * somewhere, only their matches, and only the matches started before the session ended. Over after the grace,
+     * when the experiment closes for them; a provider stopped by an admin is not read again.
+     */
+    void pollGrace(UserAccount user) {
+        Grace grace = graces.get(user.getId());
+        if (grace == null) {
+            return;
+        }
+        Instant now = clock.instant();
+        if (!now.isBefore(grace.until()) || !gate.rolledOut(user)) {
+            graces.remove(user.getId(), grace);
+            return;
+        }
+        Session session = grace.session();
+        Duration cadence = cadence(user);
+        session.cadence = cadence;
+        boolean due = session.lastPoll == null || !now.isBefore(session.lastPoll.plus(cadence));
+        if (!due && session.retryNow.isEmpty()) {
+            return;
+        }
+        Set<ProviderKey> only = due ? null : Set.copyOf(session.retryNow);
+        if (due) {
+            session.lastPoll = now;
+            session.retriesUsed.clear();
+        }
+        // the card of the ended session, resolved as during the session
+        GameBinding binding = bindings.findByUserAndSourceIdAndSourceType(user, session.game.getSourceId(),
+                session.game.getSourceType()).orElse(null);
+        Routing routing = routing(user, binding, List.of());
+        String twitchId = binding == null ? null : binding.getTwitchGameId();
+        String gameName = binding == null ? session.game.getSourceName()
+                : binding.getTwitchGameName() != null ? binding.getTwitchGameName() : binding.getGameName();
+        for (ProviderKey provider : List.copyOf(session.targets.keySet())) {
+            if (only != null && !only.contains(provider)) {
+                continue;
+            }
+            if (only != null) {
+                session.retriesUsed.merge(provider, 1, Integer::sum);
+            }
+            session.retryNow.remove(provider);
+            GetterConfig.Provider stoppable = STOPPABLE.get(provider);
+            if (stoppable != null && emergency.isStopped(user, stoppable)) {
+                // stopped by an admin: its grace is dropped
+                session.targets.remove(provider);
+                continue;
+            }
+            StatsReader reader = reader(provider);
+            Snapshot before = session.snapshots.get(provider);
+            if (!routing.wantsMatches(reader) || before == null || !session.matchesRead.contains(provider)) {
+                continue;
+            }
+            Resolved target = session.targets.get(provider);
+            ReadResult result = reader.read(user, target, Set.of(), true);
+            if (result instanceof ReadResult.Skipped skipped && skipped.refusedLocally()
+                    && session.retriesUsed.getOrDefault(provider, 0) < LOCAL_RETRIES) {
+                session.retryNow.add(provider);
+            }
+            if (!(result instanceof ReadResult.Ok ok)) {
+                continue;
+            }
+            // the session's matches go on as the reference; its achievements and stats are not compared any more
+            DiffResult diff = GameEventDiff.diff(provider, new Snapshot(Map.of(), Map.of(), before.matches()),
+                    new Snapshot(Map.of(), Map.of(), ok.snapshot().matches()), Set.of(), List.of(),
+                    properties.getBurstLimit(), properties.getMatchBurstLimit(), session.startedAt);
+            session.snapshots.put(provider, new Snapshot(before.unlocked(), before.stats(), ok.snapshot().matches()));
+            if (diff.matchBurst()) {
+                logMatchBurst(user, provider);
+                continue;
+            }
+            List<GameEvent.MatchEnded> ended = diff.events().stream()
+                    .filter(GameEvent.MatchEnded.class::isInstance).map(GameEvent.MatchEnded.class::cast)
+                    .filter(event -> startedBefore(event.match(), grace.sessionEnd())).toList();
+            for (GameEvent.MatchEnded event : ended) {
+                Targets targets = routing.targets(event);
+                if (targets.isEmpty() || !session.announced.add(announcedKey(event))) {
+                    continue;
+                }
+                publish(user, twitchId, gameName, ended.size() == 1 ? withRatingDelta(user, reader, target, event)
+                        : event, targets);
+            }
+        }
+    }
+
+    private static String announcedKey(GameEvent.MatchEnded ended) {
+        return ended.provider().wire() + ":" + ended.match().id();
+    }
+
+    /**
+     * Whether {@code match} started before {@code end}: its start, else its end minus its duration, else its end
+     * (a match of unknown length is only known to have started before the session ended when it ended before).
+     */
+    private static boolean startedBefore(Match match, Instant end) {
+        Instant start = match.startedAt() != null ? match.startedAt()
+                : match.durationSeconds() != null ? match.endedAt().minusSeconds(match.durationSeconds())
+                : match.endedAt();
+        return start.isBefore(end);
     }
 
     /** The match with the rating change read again now, as is when that read fails. */
@@ -408,15 +567,27 @@ public class GameEventsPoller {
         }
     }
 
+    /** A session ended at {@code sessionEnd} whose matches are read until {@code until}. */
+    private record Grace(Session session, Instant sessionEnd, Instant until) {
+    }
+
     /** A member's game being read: its providers once resolved and their last readings. */
     private static final class Session {
         private final String key;
+        private final DetectedGame game;
         /** When the poller first saw this game: only the matches finished after it are news. */
         private final Instant startedAt;
         private volatile Instant lastPoll;
+        /** The member's cadence at the last look, which tells when a grace is due without a query. */
+        private volatile Duration cadence;
         private volatile Map<ProviderKey, Resolved> targets;
         private volatile Instant nextResolve;
         private final Map<ProviderKey, Snapshot> snapshots = new ConcurrentHashMap<>();
+        /**
+         * The matches sent (provider:id), shared with the session that follows while this one is in grace: a
+         * match being played across a live restart is seen by both, and sent once.
+         */
+        private final Set<String> announced;
         /** The providers whose last reading held their matches. */
         private final Set<ProviderKey> matchesRead = ConcurrentHashMap.newKeySet();
         /** The providers whose last reading was refused before anything was sent: read again at the next tick. */
@@ -424,9 +595,16 @@ public class GameEventsPoller {
         /** The retries made since the last poll, by provider ({@link #LOCAL_RETRIES} at most). */
         private final Map<ProviderKey, Integer> retriesUsed = new ConcurrentHashMap<>();
 
-        private Session(String key, Instant startedAt) {
+        private Session(String key, DetectedGame game, Instant startedAt, Set<String> announced) {
             this.key = key;
+            this.game = game;
             this.startedAt = startedAt;
+            this.announced = announced;
+        }
+
+        /** Whether a reading is due at {@code now}: a cadence after the last one, or a local refusal to retry. */
+        private boolean due(Instant now) {
+            return lastPoll == null || cadence == null || !now.isBefore(lastPoll.plus(cadence)) || !retryNow.isEmpty();
         }
     }
 }
