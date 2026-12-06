@@ -442,7 +442,7 @@ public class GameEventsPoller {
                 continue;
             }
             Resolved target = session.targets.get(provider);
-            ReadResult result = reader.read(user, target, Set.of(), true);
+            ReadResult result = reader.readMatches(user, target);
             if (result instanceof ReadResult.Skipped skipped && skipped.refusedLocally()
                     && session.retriesUsed.getOrDefault(provider, 0) < LOCAL_RETRIES) {
                 session.retryNow.add(provider);

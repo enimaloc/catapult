@@ -115,6 +115,8 @@ class GameEventsPollerTest {
         when(steam.resolve(eq(user), any(), any())).thenReturn(Optional.of(new Resolved(ProviderKey.STEAM, "730")));
         when(steam.read(eq(user), any(), any(), anyBoolean())).thenAnswer(inv -> readings.isEmpty()
                 ? new ReadResult.Skipped("none") : readings.removeFirst());
+        // a grace's reading of the matches alone, counted here as a reading with the matches
+        when(steam.readMatches(eq(user), any())).thenCallRealMethod();
 
         poller = new GameEventsPoller(gameState, streams, users, premium, siteRole, gate, bindings, emergency, routes,
                 new GameEventSources(List.of(steam), igdb, mappings), rules, publisher, activityLog,
@@ -793,6 +795,7 @@ class GameEventsPollerTest {
                         List.of(played("m1", "2026-12-03T20:01:00Z", "2026-12-03T20:03:00Z"))))));
         when(riot.read(eq(user), any(), any(), anyBoolean())).thenAnswer(inv -> riotReadings.isEmpty()
                 ? new ReadResult.Skipped("none") : riotReadings.removeFirst());
+        when(riot.readMatches(eq(user), any())).thenCallRealMethod();
         poller = new GameEventsPoller(gameState, streams, users, premium, siteRole, gate, bindings, emergency, routes,
                 new GameEventSources(List.of(steam, riot), igdb, mappings), rules, publisher, activityLog,
                 new GameEventsProperties(), List.of(steam, riot), Runnable::run, clock);
@@ -1035,5 +1038,26 @@ class GameEventsPollerTest {
 
         tick(Duration.ofSeconds(90));
         verify(steam, times(3)).read(eq(user), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void aGraceReadsTheMatchesAloneNeverTheStats() {
+        when(steam.producesMatches()).thenReturn(true);
+        readings.add(matchReading());
+        readings.add(matchReading());
+        List<ReadResult> matchesAlone = new ArrayList<>(List.of(
+                matchReading(played("m1", "2026-12-03T20:01:00Z", "2026-12-03T20:03:00Z"))));
+        when(steam.readMatches(eq(user), any())).thenAnswer(inv -> matchesAlone.isEmpty()
+                ? new ReadResult.Skipped("none") : matchesAlone.removeFirst());
+        poller.tick();
+        tick(Duration.ofSeconds(120));
+        when(streams.isLive(user)).thenReturn(false);
+        // the stats would fail now: the grace does not read them, its match is sent all the same
+        readings.add(new ReadResult.Skipped("stats down"));
+        tick(Duration.ofSeconds(120));
+
+        verify(steam, times(2)).read(eq(user), any(), any(), anyBoolean());
+        verify(steam, times(1)).readMatches(eq(user), any());
+        verifyMatchSent("m1", 1);
     }
 }

@@ -188,7 +188,22 @@ public class PublisherReaders {
             });
         }
 
-        /** The finished matches, most recent first, for a reader that {@linkplain #producesMatches produces} some. */
+        @Override
+        public ReadResult readMatches(UserAccount user, Resolved target) {
+            if (!producesMatches()) {
+                return new ReadResult.Skipped("no matches");
+            }
+            return ReaderSupport.guarded(provider, () -> {
+                List<Match> played = matches(user, target, null);
+                return played.isEmpty() ? new ReadResult.Skipped("no match read")
+                        : new ReadResult.Ok(new Snapshot(Map.of(), Map.of(), played));
+            });
+        }
+
+        /**
+         * The finished matches, most recent first, for a reader that {@linkplain #producesMatches produces} some;
+         * {@code stats} are the reading's, null when the matches are read alone.
+         */
         List<Match> matches(UserAccount user, Resolved target, T stats) {
             return List.of();
         }
@@ -406,7 +421,10 @@ public class PublisherReaders {
 
         @Override
         List<Match> matches(UserAccount user, Resolved target, FaceitStats stats) {
-            return faceit.lastMatch(user, stats.game(), ReaderSupport.share(share, PollerShare.Pool.FACEIT))
+            PublisherGames.FaceitGame game = stats != null ? stats.game()
+                    : faceit.gameOf(target.game(), target.igdbId()).orElseThrow(() ->
+                            new IllegalStateException("No FACEIT game for " + target.igdbId()));
+            return faceit.lastMatch(user, game, ReaderSupport.share(share, PollerShare.Pool.FACEIT))
                     .flatMap(FaceitReader::match).stream().toList();
         }
 
@@ -543,6 +561,16 @@ public class PublisherReaders {
             });
         }
 
+        @Override
+        public ReadResult readMatches(UserAccount user, Resolved target) {
+            return ReaderSupport.guarded(provider(), () -> {
+                List<Match> plays = osu.recentPlays(user, ReaderSupport.share(share, PollerShare.Pool.OSU))
+                        .orElse(List.of()).stream().map(OsuReader::match).toList();
+                return plays.isEmpty() ? new ReadResult.Skipped("no match read")
+                        : new ReadResult.Ok(new Snapshot(Map.of(), Map.of(), plays));
+            });
+        }
+
         static Match match(OsuData.Score score) {
             String result = score.passed() ? "win" : null;
             Map<String, Object> detail = new LinkedHashMap<>();
@@ -664,9 +692,12 @@ public class PublisherReaders {
             archive.subList(Math.max(0, archive.size() - CHESSCOM_KEPT), archive.size()).reversed()
                     .forEach(game -> played.add(match(game)));
             lichess.forEach(game -> played.add(match(game)));
-            // only once every game was read: a skipped reading leaves the previous one as it was
-            memory.compute(user.getId(), (id, old) ->
-                    new Memory(old == null ? null : old.current(), new Reading(stats, now), Map.copyOf(earlier)));
+            // only once every game was read: a skipped reading leaves the previous one as it was; the games read
+            // alone (no stats) leave the last stats read as the rating before them
+            memory.compute(user.getId(), (id, old) -> stats == null
+                    ? new Memory(old == null ? null : old.current(), old == null ? null : old.current(),
+                    Map.copyOf(earlier))
+                    : new Memory(old == null ? null : old.current(), new Reading(stats, now), Map.copyOf(earlier)));
             return played;
         }
 

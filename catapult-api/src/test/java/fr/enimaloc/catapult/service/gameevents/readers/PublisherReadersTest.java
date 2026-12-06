@@ -486,4 +486,44 @@ class PublisherReadersTest {
     private static ChessRating rating(int value) {
         return new ChessRating(value, null, null, null, null, null, null, null, null, null);
     }
+
+    // --- the matches alone (a grace reading) ---
+
+    @Test
+    void readingTheMatchesAloneNeverReadsTheStats() {
+        when(riot.matches(eq(user), eq("1"), any())).thenReturn(Optional.of(List.of(
+                new fr.enimaloc.catapult.service.enrichment.riot.RiotModels.LolMatch("EUW1_2", 420,
+                        GAME_END.minusSeconds(1800), GAME_END, 1800, "Ahri", 8, 2, 11, 202, true))));
+
+        ReadResult result = readers.reader(ProviderKey.RIOT).readMatches(user,
+                new Resolved(ProviderKey.RIOT, "1", game, "1"));
+
+        assertThat(result).isInstanceOf(ReadResult.Ok.class);
+        Snapshot snapshot = ((ReadResult.Ok) result).snapshot();
+        assertThat(snapshot.matches()).extracting(Match::id).containsExactly("EUW1_2");
+        assertThat(snapshot.stats()).isEmpty();
+        verify(riot, never()).forDetected(any(), any(), any(), any());
+    }
+
+    @Test
+    void aStatsFailureCannotHideTheMatchesReadAlone() {
+        when(chess.forDetected(any(), any(), any(), any())).thenThrow(new ChessUnavailableException("down"));
+        chesscomGames(List.of(chesscomGame("https://www.chess.com/game/live/1", GAME_END, "win", 1512)));
+
+        ReadResult result = readers.reader(ProviderKey.CHESS).readMatches(user,
+                new Resolved(ProviderKey.CHESS, "1", game, "1"));
+
+        assertThat(result).isInstanceOf(ReadResult.Ok.class);
+        assertThat(((ReadResult.Ok) result).snapshot().matches()).extracting(Match::id)
+                .containsExactly("https://www.chess.com/game/live/1");
+        verify(chess, never()).forDetected(any(), any(), any(), any());
+    }
+
+    @Test
+    void noMatchReadAloneSkipsTheReading() {
+        when(riot.matches(eq(user), eq("1"), any())).thenReturn(Optional.empty());
+
+        assertThat(readers.reader(ProviderKey.RIOT).readMatches(user, new Resolved(ProviderKey.RIOT, "1", game, "1")))
+                .isInstanceOf(ReadResult.Skipped.class);
+    }
 }

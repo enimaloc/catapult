@@ -52,6 +52,15 @@ public interface StatsReader {
     ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats, boolean matches);
 
     /**
+     * A reading of the finished matches alone, for a session that ended: no stats are read, so a stats failure
+     * cannot hide a match; the snapshot holds neither achievements nor stats. Skipped when no match was read (the
+     * previous reading stays the reference). By default, a reading with the matches.
+     */
+    default ReadResult readMatches(UserAccount user, Resolved target) {
+        return read(user, target, Set.of(), true);
+    }
+
+    /**
      * The provider's id of the game; a publisher read again by the detected game keeps it ({@code game},
      * {@code igdbId}), null for the others.
      */
