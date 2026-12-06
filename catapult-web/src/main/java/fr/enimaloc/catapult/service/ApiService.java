@@ -842,6 +842,18 @@ public interface ApiService {
     CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleDto> addGameEventRule(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleRequest request);
     /** Deletes a rule of a game card; catapult-api's status. */
     int deleteGameEventRule(String username, UUID bindingId, UUID ruleId);
+    /** Where a game card's events go, line by line; catapult-api's status (403 closed, 404 unknown card). */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> gameEventRoutes(String username, UUID bindingId);
+    /** Ticks or unticks one destination of a card's line; catapult-api's status (400/403/404) with the new state. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> setGameEventRoute(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.EventRouteRequest request);
+    /** Puts a card's fixed line back on its default; catapult-api's status with the new state. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> resetGameEventRoute(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.EventLineResetRequest request);
+    /** Where the events of every game (ALL_GAMES) and of an incomplete game (INCOMPLETE) go by default. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> defaultEventRoutes(String username);
+    /** Ticks or unticks one destination of a default line; catapult-api's status with the new defaults. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> setDefaultEventRoute(String username, fr.enimaloc.catapult.common.dto.gameevents.EventRouteRequest request);
+    /** Puts a default line back (INCOMPLETE follows ALL_GAMES again, ALL_GAMES sends nowhere). */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> resetDefaultEventRoute(String username, fr.enimaloc.catapult.common.dto.gameevents.EventLineResetRequest request);
     /** The owner's webhooks; null when catapult-api fails or refuses (experiment closed to the channel). */
     fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto webhooks(String username);
     /** Creates one; catapult-api's status (201, or 400/403/409) with the webhook and its secret, shown once. */

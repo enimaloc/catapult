@@ -110,6 +110,31 @@ public class GameEventRouteService {
         return rules.findById(ruleId).flatMap(lines::findByRule).map(this::targets).orElse(Targets.NONE);
     }
 
+    /**
+     * The own destinations of a fixed line ({@code binding} for a BINDING line, null for a default) when it is
+     * customized, none included; empty when it follows its default.
+     */
+    @Transactional(readOnly = true)
+    public Optional<Targets> own(UserAccount user, EventScope scope, GameBinding binding, EventLineKind kind) {
+        requireFixed(kind);
+        return fixedLine(user, scope, binding, kind).map(this::targets);
+    }
+
+    /**
+     * What a fixed line follows while it is not customized: for a card its parent card's line (a variant), the
+     * INCOMPLETE block (an incomplete game) then ALL_GAMES; for INCOMPLETE the ALL_GAMES line; nothing for ALL_GAMES.
+     */
+    @Transactional(readOnly = true)
+    public Targets inherited(UserAccount user, EventScope scope, GameBinding binding, EventLineKind kind) {
+        requireFixed(kind);
+        return switch (scope) {
+            case ALL_GAMES -> Targets.NONE;
+            case INCOMPLETE -> resolve(user, null, null, false, kind);
+            case BINDING -> resolve(user, null, parentOf(user, binding),
+                    binding.getStatus() == GameBinding.Status.INCOMPLETE, kind);
+        };
+    }
+
     /** Whether any line of the member goes to an enabled webhook, or to Twitchat when theirs is on. */
     @Transactional(readOnly = true)
     public boolean hasAnyRoute(UserAccount user) {
@@ -125,7 +150,7 @@ public class GameEventRouteService {
                 .map(line -> new RouteUsage(line.getScope(),
                         line.getBinding() == null ? null : line.getBinding().getId(),
                         line.getBinding() == null ? null : line.getBinding().getSourceName(), line.getKind(),
-                        line.getRule() == null ? null : label(line.getRule())))
+                        line.getRule() == null ? null : ruleLabel(line.getRule())))
                 .sorted(Comparator.comparing(RouteUsage::scope)
                         .thenComparing(usage -> usage.gameName() == null ? "" : usage.gameName())
                         .thenComparing(RouteUsage::line))
@@ -135,11 +160,15 @@ public class GameEventRouteService {
     /**
      * Ticks or unticks one destination of a line. The first change of a line that follows its default customizes
      * it, starting from the destinations it resolved to. A rule's line (created with the rule) is the exception:
-     * it has no default.
+     * it has no default, and is ticked from its own card only ({@code bindingId}).
      */
     @Transactional
     public void set(UserAccount user, EventScope scope, UUID bindingId, EventLineKind kind, UUID ruleId,
                     EventDestination dest, UUID webhookId, boolean on) {
+        requireScope(scope, bindingId, kind);
+        if (dest == null || dest == EventDestination.WEBHOOK && webhookId == null) {
+            throw new ApiProblem(ErrorCode.INVALID, "A destination, with its webhook for a webhook");
+        }
         Webhook webhook = null;
         if (dest == EventDestination.WEBHOOK) {
             webhook = webhooks.findByIdAndUser(webhookId, user)
@@ -149,7 +178,8 @@ public class GameEventRouteService {
         GameEventLine line;
         if (kind == EventLineKind.RULE) {
             GameEventRule rule = ruleId == null ? null : rules.findById(ruleId).orElse(null);
-            if (rule == null || !rule.getBinding().getUser().getId().equals(user.getId())) {
+            if (rule == null || !rule.getBinding().getUser().getId().equals(user.getId())
+                    || !rule.getBinding().getId().equals(bindingId)) {
                 throw new ApiProblem(ErrorCode.NOT_FOUND, "Unknown rule");
             }
             line = lines.findByRule(rule).orElseGet(() -> newLine(user, EventScope.BINDING, rule.getBinding(), kind,
@@ -177,6 +207,7 @@ public class GameEventRouteService {
     /** Back to the default: deletes the fixed line and its routes. */
     @Transactional
     public void reset(UserAccount user, EventScope scope, UUID bindingId, EventLineKind kind) {
+        requireScope(scope, bindingId, kind);
         requireFixed(kind);
         GameBinding binding = scope == EventScope.BINDING ? card(user, bindingId) : null;
         fixedLine(user, scope, binding, kind).ifPresent(line -> {
@@ -202,12 +233,7 @@ public class GameEventRouteService {
     /** What the line would resolve to without being customized, copied onto it. */
     private void copyDefault(UserAccount user, EventScope scope, GameBinding binding, EventLineKind kind,
                              GameEventLine line) {
-        Targets inherited = switch (scope) {
-            case ALL_GAMES -> Targets.NONE;
-            case INCOMPLETE -> resolve(user, null, null, false, kind);
-            case BINDING -> resolve(user, null, parentOf(user, binding),
-                    binding.getStatus() == GameBinding.Status.INCOMPLETE, kind);
-        };
+        Targets inherited = inherited(user, scope, binding, kind);
         if (inherited.twitchat()) {
             routes.save(route(line, EventDestination.TWITCHAT, null));
         }
@@ -266,9 +292,28 @@ public class GameEventRouteService {
         }
     }
 
-    private static String label(GameEventRule rule) {
-        return rule.getThreshold() == null ? rule.getStatKey()
-                : rule.getStatKey() + " " + ("UP".equals(rule.getDirection()) ? ">=" : "<=") + " "
+    /**
+     * A card line names its card, a default none; a rule belongs to a card. Checked first: a default line would
+     * otherwise be saved without a scope, or a card's id silently dropped.
+     */
+    private static void requireScope(EventScope scope, UUID bindingId, EventLineKind kind) {
+        if (scope == null || kind == null) {
+            throw new ApiProblem(ErrorCode.INVALID, "A line needs its scope and its kind");
+        }
+        if ((scope == EventScope.BINDING) != (bindingId != null)) {
+            throw new ApiProblem(ErrorCode.INVALID, "A card line names its card, a default line none");
+        }
+        if (kind == EventLineKind.RULE && scope != EventScope.BINDING) {
+            throw new ApiProblem(ErrorCode.INVALID, "A rule belongs to a card");
+        }
+    }
+
+    /** A rule as the member reads it: its stat's name, then its threshold ("Elo >= 2000"). */
+    public static String ruleLabel(GameEventRule rule) {
+        String name = ProviderKey.fromWire(rule.getProvider())
+                .map(provider -> NotableStats.name(provider, rule.getStatKey())).orElse(rule.getStatKey());
+        return rule.getThreshold() == null ? name
+                : name + " " + ("UP".equals(rule.getDirection()) ? ">=" : "<=") + " "
                 + rule.getThreshold().stripTrailingZeros().toPlainString();
     }
 }

@@ -1726,6 +1726,27 @@ class MockApiServiceTest {
     }
 
     @Test
+    void gameEventRoutes_followTheDefaults_andNameTheCard() {
+        UUID binding = bindingId == null ? UUID.randomUUID() : UUID.fromString(bindingId);
+        var hook = service.createWebhook(username, new fr.enimaloc.catapult.common.dto.webhook.WebhookRequest(
+                "Discord", "https://discord.com/api/webhooks/1/a", "DISCORD", java.util.List.of("*"), null, true))
+                .body().webhook().id();
+        var tick = new fr.enimaloc.catapult.common.dto.gameevents.EventRouteRequest(null, "MATCH_ENDED", null,
+                "WEBHOOK", hook, true);
+
+        assertThat(service.gameEventRoutes(username, binding).body().destinations())
+                .extracting(destination -> destination.kind()).containsExactly("TWITCHAT", "WEBHOOK");
+        assertThat(service.setGameEventRoute(username, binding, tick).body().lines().getFirst().routes())
+                .hasSize(1);
+        assertThat(service.defaultEventRoutes(username).body().lines()).hasSize(6);
+        var usage = service.deleteWebhook(username, hook).usages().getFirst();
+        assertThat(usage.bindingId()).isEqualTo(binding);
+        assertThat(service.resetGameEventRoute(username, binding, new fr.enimaloc.catapult.common.dto.gameevents
+                .EventLineResetRequest(null, "MATCH_ENDED")).status()).isEqualTo(200);
+        assertThat(service.deleteWebhook(username, hook).status()).isEqualTo(204);
+    }
+
+    @Test
     void webhooks_areOfferedInMock_withTheFreeLimit_andShowOnTheOwnersPage() {
         var request = new fr.enimaloc.catapult.common.dto.webhook.WebhookRequest("Discord", "https://discord.com/api/webhooks/1/a", "DISCORD",
                 java.util.List.of("*"), null, true);
@@ -1739,9 +1760,13 @@ class MockApiServiceTest {
         assertThat(service.regenerateWebhookSecret(username, id).body().secret()).startsWith("whsec_");
         assertThat(service.testWebhook(username, id, new fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest("stream.started"))).isEqualTo(202);
         assertThat(service.webhookDeliveries(username, id)).hasSize(1);
+        assertThat(service.setDefaultEventRoute(username, new fr.enimaloc.catapult.common.dto.gameevents
+                .EventRouteRequest("ALL_GAMES", "ACHIEVEMENTS", null, "WEBHOOK", id, true)).status()).isEqualTo(200);
         var refused = service.deleteWebhook(username, id);
         assertThat(refused.status()).isEqualTo(409);
-        assertThat(refused.usages()).extracting(usage -> usage.line()).containsExactly("MATCH_ENDED", "ACHIEVEMENTS");
+        assertThat(refused.usages()).extracting(usage -> usage.line()).containsExactly("ACHIEVEMENTS");
+        service.resetDefaultEventRoute(username, new fr.enimaloc.catapult.common.dto.gameevents
+                .EventLineResetRequest("ALL_GAMES", "ACHIEVEMENTS"));
         assertThat(service.deleteWebhook(username, id).status()).isEqualTo(204);
         assertThat(service.deleteWebhook(username, id).status()).isEqualTo(404);
     }

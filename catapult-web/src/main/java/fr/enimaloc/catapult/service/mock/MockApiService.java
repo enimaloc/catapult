@@ -2701,6 +2701,61 @@ public class MockApiService implements ApiService {
     }
 
     @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> gameEventRoutes(String username, UUID bindingId) {
+        log.trace("gameEventRoutes({}, {})", username, bindingId);
+        MockData data = currentData();
+        return data.gameEvents().routes(bindingId, gameName(data, bindingId), eventDestinations(data));
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> setGameEventRoute(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.EventRouteRequest request) {
+        log.trace("setGameEventRoute({}, {})", username, bindingId);
+        MockData data = currentData();
+        return data.gameEvents().setRoute(bindingId, gameName(data, bindingId), request, eventDestinations(data));
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> resetGameEventRoute(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.EventLineResetRequest request) {
+        log.trace("resetGameEventRoute({}, {})", username, bindingId);
+        MockData data = currentData();
+        return data.gameEvents().resetRoute(bindingId, request, eventDestinations(data));
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> defaultEventRoutes(String username) {
+        log.trace("defaultEventRoutes({})", username);
+        MockData data = currentData();
+        return data.gameEvents().defaults(eventDestinations(data));
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> setDefaultEventRoute(String username, fr.enimaloc.catapult.common.dto.gameevents.EventRouteRequest request) {
+        log.trace("setDefaultEventRoute({})", username);
+        MockData data = currentData();
+        return data.gameEvents().setDefault(request, eventDestinations(data));
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> resetDefaultEventRoute(String username, fr.enimaloc.catapult.common.dto.gameevents.EventLineResetRequest request) {
+        log.trace("resetDefaultEventRoute({})", username);
+        MockData data = currentData();
+        return data.gameEvents().resetDefault(request, eventDestinations(data));
+    }
+
+    /** The card's game, named in the usages of a webhook; null for a card the mock does not hold. */
+    private static String gameName(MockData data, UUID bindingId) {
+        BindingDto binding = data.bindingById(bindingId.toString());
+        return binding == null ? null : binding.sourceName();
+    }
+
+    /** The member's webhooks, their Twitchat widget (connected with OBS) and their enabled Twitchat actions. */
+    private static MockGameEvents.Destinations eventDestinations(MockData data) {
+        return new MockGameEvents.Destinations(data.webhooks().state(data.isPremium(), true).webhooks(),
+                data.obsConnection() != null, type -> data.getTwitchatEvents().getOrDefault(type, List.of()).stream()
+                .anyMatch(fr.enimaloc.catapult.common.dto.twitchat.TwitchatEventActionDto::enabled));
+    }
+
+    @Override
     public fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto webhooks(String username) {
         log.trace("webhooks({})", username);
         MockData data = currentData();

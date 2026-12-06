@@ -1,6 +1,7 @@
 package fr.enimaloc.catapult.service.gameevents;
 
 import fr.enimaloc.catapult.api.error.ApiProblem;
+import fr.enimaloc.catapult.common.error.ErrorCode;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.domain.gameevents.EventDestination;
@@ -287,5 +288,68 @@ class GameEventRouteServiceTest {
         GameEventRule rank = rule(lol, "rank");
 
         assertThat(resolveRule(rank)).isEqualTo(Targets.NONE);
+    }
+
+    @Test
+    void setRefusesAMissingScopeOrAScopeThatDoesNotFitTheCard() {
+        assertInvalid(() -> service.set(user, null, null, EventLineKind.MATCH_ENDED, null,
+                EventDestination.TWITCHAT, null, true));
+        assertInvalid(() -> service.set(user, EventScope.ALL_GAMES, lol.getId(), EventLineKind.MATCH_ENDED, null,
+                EventDestination.TWITCHAT, null, true));
+        assertInvalid(() -> service.set(user, EventScope.BINDING, null, EventLineKind.MATCH_ENDED, null,
+                EventDestination.TWITCHAT, null, true));
+        assertInvalid(() -> service.set(user, EventScope.ALL_GAMES, null, EventLineKind.RULE, null,
+                EventDestination.TWITCHAT, null, true));
+        assertInvalid(() -> service.set(user, EventScope.ALL_GAMES, null, null, null,
+                EventDestination.TWITCHAT, null, true));
+        assertInvalid(() -> service.set(user, EventScope.ALL_GAMES, null, EventLineKind.MATCH_ENDED, null,
+                null, null, true));
+        em.flush();
+        assertThat(lines.findAll()).isEmpty();
+    }
+
+    @Test
+    void resetRefusesAMissingScopeOrAScopeThatDoesNotFitTheCard() {
+        assertInvalid(() -> service.reset(user, null, null, EventLineKind.MATCH_ENDED));
+        assertInvalid(() -> service.reset(user, EventScope.INCOMPLETE, lol.getId(), EventLineKind.MATCH_ENDED));
+        assertInvalid(() -> service.reset(user, EventScope.BINDING, null, EventLineKind.MATCH_ENDED));
+        assertInvalid(() -> service.reset(user, EventScope.ALL_GAMES, null, null));
+    }
+
+    @Test
+    void aRuleIsTickedOnlyFromItsOwnCard() {
+        GameEventRule rank = rule(lol, "rank");
+        GameBinding wow = binding("WoW", "wow", GameBinding.Status.AUTO);
+
+        assertThatThrownBy(() -> service.set(user, EventScope.BINDING, wow.getId(), EventLineKind.RULE,
+                rank.getId(), EventDestination.TWITCHAT, null, true))
+                .isInstanceOfSatisfying(ApiProblem.class,
+                        problem -> assertThat(problem.code()).isEqualTo(ErrorCode.NOT_FOUND));
+        assertThat(resolveRule(rank)).isEqualTo(Targets.NONE);
+    }
+
+    @Test
+    void ownAndInheritedTellWhatACardLineDoesAndWouldFollow() {
+        tick(EventScope.ALL_GAMES, null, EventLineKind.MATCH_ENDED, EventDestination.WEBHOOK, discord);
+        em.flush();
+        em.clear();
+
+        assertThat(service.own(user, EventScope.BINDING, lol, EventLineKind.MATCH_ENDED)).isEmpty();
+        assertThat(service.inherited(user, EventScope.BINDING, lol, EventLineKind.MATCH_ENDED))
+                .isEqualTo(new Targets(Set.of(discord.getId()), false));
+        assertThat(service.inherited(user, EventScope.INCOMPLETE, null, EventLineKind.MATCH_ENDED))
+                .isEqualTo(new Targets(Set.of(discord.getId()), false));
+        assertThat(service.inherited(user, EventScope.ALL_GAMES, null, EventLineKind.MATCH_ENDED))
+                .isEqualTo(Targets.NONE);
+
+        untick(EventScope.BINDING, lol, EventLineKind.MATCH_ENDED, EventDestination.WEBHOOK, discord);
+        em.flush();
+        em.clear();
+        assertThat(service.own(user, EventScope.BINDING, lol, EventLineKind.MATCH_ENDED)).contains(Targets.NONE);
+    }
+
+    private static void assertInvalid(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(ApiProblem.class,
+                problem -> assertThat(problem.code()).isEqualTo(ErrorCode.INVALID));
     }
 }

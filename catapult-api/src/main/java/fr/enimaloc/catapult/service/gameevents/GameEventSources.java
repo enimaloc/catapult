@@ -1,6 +1,7 @@
 package fr.enimaloc.catapult.service.gameevents;
 
 import fr.enimaloc.catapult.domain.binding.GameMapping;
+import fr.enimaloc.catapult.domain.gameevents.EventLineKind;
 import fr.enimaloc.catapult.getter.DetectedGame;
 import fr.enimaloc.catapult.repository.binding.GameMappingRepository;
 import fr.enimaloc.catapult.service.gameevents.readers.PublisherReaders;
@@ -37,7 +38,7 @@ public class GameEventSources {
         this(concat(platformReaders, publisherReaders.all()), igdb, mappings);
     }
 
-    GameEventSources(List<StatsReader> readers, IgdbService igdb, GameMappingRepository mappings) {
+    public GameEventSources(List<StatsReader> readers, IgdbService igdb, GameMappingRepository mappings) {
         this.readers = List.copyOf(readers);
         this.igdb = igdb;
         this.mappings = mappings;
@@ -66,6 +67,29 @@ public class GameEventSources {
             }
         }
         return new Coverage(igdbId, providers);
+    }
+
+    /**
+     * The fixed lines a game covered by {@code coverage} can produce: its finished matches and its achievements when
+     * one of its providers' readers has some, its notable stats when one of its providers has notable stats.
+     */
+    public Set<EventLineKind> lines(Coverage coverage) {
+        Set<EventLineKind> lines = EnumSet.noneOf(EventLineKind.class);
+        for (StatsReader reader : readers) {
+            if (!coverage.providers().contains(reader.provider())) {
+                continue;
+            }
+            if (reader.producesMatches()) {
+                lines.add(EventLineKind.MATCH_ENDED);
+            }
+            if (reader.producesAchievements()) {
+                lines.add(EventLineKind.ACHIEVEMENTS);
+            }
+            if (!NotableStats.of(reader.provider()).isEmpty()) {
+                lines.add(EventLineKind.NOTABLE_STATS);
+            }
+        }
+        return lines;
     }
 
     private String igdbId(DetectedGame game) {

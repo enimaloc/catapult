@@ -42,8 +42,12 @@ class MockWebhooks {
 
     private final Map<UUID, WebhookDto> webhooks = new LinkedHashMap<>();
     private final Map<UUID, List<WebhookDeliveryDto>> deliveries = new HashMap<>();
-    /** Webhooks whose pretended routes were already refused once. */
-    private final java.util.Set<UUID> cleared = new java.util.HashSet<>();
+    /** Where the member's game events go: a webhook routed there cannot be deleted. */
+    private final MockGameEvents gameEvents;
+
+    MockWebhooks(MockGameEvents gameEvents) {
+        this.gameEvents = gameEvents;
+    }
 
     synchronized WebhooksStateDto state(boolean premium, boolean premiumUi) {
         return new WebhooksStateDto(List.copyOf(webhooks.values()), premiumUi && !premium ? FREE_LIMIT : null,
@@ -85,22 +89,17 @@ class MockWebhooks {
         return new CustomBindingSave<>(200, dto, null);
     }
 
-    /**
-     * The mock has no routing cards yet: its oldest webhook is pretended to be routed to two, so its first
-     * deletion is refused with where (the member then "removes it from those cards"), the next one goes through.
-     */
+    /** Refused (409, with where) while a card or a default sends game events to it, as catapult-api does. */
     synchronized WebhookDeletion delete(UUID id) {
         if (!webhooks.containsKey(id)) {
             return new WebhookDeletion(404);
         }
-        if (id.equals(webhooks.keySet().iterator().next()) && cleared.add(id)) {
-            return new WebhookDeletion(409, List.of(
-                    new WebhookUsageDto("BINDING", UUID.randomUUID(), "League of Legends", "MATCH_ENDED", null),
-                    new WebhookUsageDto("ALL_GAMES", null, null, "ACHIEVEMENTS", null)));
+        List<WebhookUsageDto> usages = gameEvents.usagesOf(id);
+        if (!usages.isEmpty()) {
+            return new WebhookDeletion(409, usages);
         }
         deliveries.remove(id);
         webhooks.remove(id);
-        cleared.remove(id);
         return new WebhookDeletion(204);
     }
 
