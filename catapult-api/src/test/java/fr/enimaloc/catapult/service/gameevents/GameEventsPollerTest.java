@@ -996,4 +996,44 @@ class GameEventsPollerTest {
         verify(steam, times(5)).read(eq(user), any(), any(), anyBoolean());
         verifyMatchSent("x", 1);
     }
+
+    @Test
+    void aGraceHandsItsProviderOverToTheLiveSessionAfterOneMoreReading() {
+        when(steam.producesMatches()).thenReturn(true);
+        for (int i = 0; i < 7; i++) {
+            readings.add(matchReading());
+        }
+        // session 20:00, grace 20:02, new session of the same game 20:03, grace 20:04 (its last), session 20:05
+        poller.tick();
+        when(streams.isLive(user)).thenReturn(false);
+        tick(Duration.ofSeconds(120));
+        when(streams.isLive(user)).thenReturn(true);
+        for (int i = 0; i < 5; i++) {
+            tick(Duration.ofSeconds(60));
+        }
+
+        // session 20:07, no grace reading at 20:06: the live session reads the same matches
+        verify(steam, times(6)).read(eq(user), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void aSessionOfTheSameGameEndingAgainReplacesItsGrace() {
+        when(steam.producesMatches()).thenReturn(true);
+        for (int i = 0; i < 5; i++) {
+            readings.add(matchReading());
+        }
+        // session 20:00, ended 20:01 (grace due 20:02); again 20:01:30, ended 20:01:45 (grace due 20:03:30)
+        poller.tick();
+        games.remove(user.getId());
+        tick(Duration.ofSeconds(60));
+        games.put(user.getId(), cs2);
+        tick(Duration.ofSeconds(30));
+        games.remove(user.getId());
+        tick(Duration.ofSeconds(15));
+        tick(Duration.ofSeconds(15));
+        verify(steam, times(2)).read(eq(user), any(), any(), anyBoolean());
+
+        tick(Duration.ofSeconds(90));
+        verify(steam, times(3)).read(eq(user), any(), any(), anyBoolean());
+    }
 }

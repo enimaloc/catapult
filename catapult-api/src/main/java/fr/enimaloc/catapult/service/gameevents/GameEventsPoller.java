@@ -350,7 +350,8 @@ public class GameEventsPoller {
 
     /**
      * {@code ended} goes on being read for its matches: only when one of its readings held them, the reference the
-     * grace compares to (a provider whose matches were never read cannot tell a new one, it is left out).
+     * grace compares to (a provider whose matches were never read cannot tell a new one, it is left out). It takes
+     * the place of a grace of the same game: one grace per game, never two reading the same matches.
      */
     private void startGrace(UUID userId, Session ended, Instant now) {
         if (ended.targets == null || ended.matchesRead.isEmpty()) {
@@ -359,6 +360,7 @@ public class GameEventsPoller {
         Grace grace = new Grace(ended, now, now.plusSeconds(properties.getMatchGraceSeconds()));
         graces.compute(userId, (id, list) -> {
             List<Grace> all = list == null ? new CopyOnWriteArrayList<>() : list;
+            all.removeIf(other -> other.session().key.equals(ended.key));
             all.add(grace);
             return all;
         });
@@ -382,6 +384,8 @@ public class GameEventsPoller {
      * A reading of the member's ended session, at its cadence: only the providers with matches whose match line goes
      * somewhere, only their matches, and only the matches started before the session ended. Over after the grace,
      * when the experiment closes for them or their card is ignored; a provider stopped by an admin is not read again.
+     * A provider a live session of the same game reads the matches of is read once more (the matches finished before
+     * that session's reference), then left to that session.
      */
     private void pollGrace(UserAccount user, Grace grace) {
         Instant now = clock.instant();
@@ -390,6 +394,7 @@ public class GameEventsPoller {
             return;
         }
         Session session = grace.session();
+        Session live = sessions.get(user.getId());
         Duration cadence = cadence(user);
         session.cadence = cadence;
         boolean due = session.lastPoll == null || !now.isBefore(session.lastPoll.plus(cadence));
@@ -426,9 +431,14 @@ public class GameEventsPoller {
                 session.targets.remove(provider);
                 continue;
             }
+            boolean handedOver = live != null && live.key.equals(session.key)
+                    && live.snapshots.containsKey(provider) && live.matchesRead.contains(provider);
             StatsReader reader = reader(provider);
             Snapshot before = session.snapshots.get(provider);
             if (!routing.wantsMatches(reader) || before == null || !session.matchesRead.contains(provider)) {
+                if (handedOver) {
+                    session.targets.remove(provider);
+                }
                 continue;
             }
             Resolved target = session.targets.get(provider);
@@ -436,6 +446,10 @@ public class GameEventsPoller {
             if (result instanceof ReadResult.Skipped skipped && skipped.refusedLocally()
                     && session.retriesUsed.getOrDefault(provider, 0) < LOCAL_RETRIES) {
                 session.retryNow.add(provider);
+            }
+            if (handedOver && !session.retryNow.contains(provider)) {
+                // its last reading: the live session reads the same matches from now on
+                session.targets.remove(provider);
             }
             if (!(result instanceof ReadResult.Ok ok)) {
                 continue;
@@ -463,6 +477,9 @@ public class GameEventsPoller {
                 publish(user, twitchId, gameName, oneNewMatch ? withRatingDelta(user, reader, target, event)
                         : event, targets);
             }
+        }
+        if (session.targets.isEmpty()) {
+            dropGrace(user.getId(), grace);
         }
     }
 
