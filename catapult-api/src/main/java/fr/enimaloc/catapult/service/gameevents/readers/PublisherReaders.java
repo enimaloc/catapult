@@ -49,6 +49,7 @@ import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -63,6 +64,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * The publishers' readers (Blizzard, Bungie, Riot, FACEIT, chess, osu!, Hypixel, Supercell): their stats only
@@ -623,6 +625,8 @@ public class PublisherReaders {
         static final int LICHESS_MAX = 5;
         /** The Chess.com games kept in a reading: the latest ones (a month can hold thousands). */
         static final int CHESSCOM_KEPT = 20;
+        /** The members whose last readings are remembered: the ones read the longest ago are forgotten. */
+        static final int MEMBERS_KEPT = 1000;
 
         /** The stats of a reading, and when it was made. */
         private record Reading(ChessStats stats, Instant at) {
@@ -638,7 +642,13 @@ public class PublisherReaders {
 
         private final ChessStatsService chess;
         private final Clock clock;
-        private final Map<UUID, Memory> memory = new ConcurrentHashMap<>();
+        private final Map<UUID, Memory> memory = Collections.synchronizedMap(
+                new LinkedHashMap<>(64, 0.75f, true) {
+                    @Override
+                    protected boolean removeEldestEntry(Map.Entry<UUID, Memory> eldest) {
+                        return size() > MEMBERS_KEPT;
+                    }
+                });
 
         ChessReader(ChessStatsService chess, Clock clock) {
             super(ProviderKey.CHESS, ChessStats::status, PublisherGames::chess,
@@ -676,6 +686,10 @@ public class PublisherReaders {
                 throw RefusedAfterSending.ifSent(sent, e);
             }
             archive.sort(Comparator.comparing(ChesscomFinishedGame::endTime));
+            List<ChesscomFinishedGame> kept = archive.subList(Math.max(0, archive.size() - CHESSCOM_KEPT),
+                    archive.size());
+            Set<String> keptUrls = kept.stream().map(ChesscomFinishedGame::url).collect(Collectors.toSet());
+            // the earlier game of each kept game only (a month can hold thousands), searched in the whole archive
             Map<String, Earlier> earlier = new HashMap<>();
             Map<String, ChesscomFinishedGame> lastOfClass = new HashMap<>();
             for (ChesscomFinishedGame game : archive) {
@@ -684,13 +698,12 @@ public class PublisherReaders {
                     continue;
                 }
                 ChesscomFinishedGame last = lastOfClass.put(String.valueOf(game.timeClass()), game);
-                if (last != null) {
+                if (last != null && keptUrls.contains(game.url())) {
                     earlier.put(game.url(), new Earlier(last.endTime(), last.ratingAfter()));
                 }
             }
             List<Match> played = new ArrayList<>();
-            archive.subList(Math.max(0, archive.size() - CHESSCOM_KEPT), archive.size()).reversed()
-                    .forEach(game -> played.add(match(game)));
+            kept.reversed().forEach(game -> played.add(match(game)));
             lichess.forEach(game -> played.add(match(game)));
             // only once every game was read: a skipped reading leaves the previous one as it was; the games read
             // alone (no stats) leave the last stats read as the rating before them

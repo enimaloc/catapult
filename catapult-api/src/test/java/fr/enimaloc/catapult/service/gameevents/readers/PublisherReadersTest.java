@@ -36,6 +36,7 @@ import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -525,5 +526,69 @@ class PublisherReadersTest {
 
         assertThat(readers.reader(ProviderKey.RIOT).readMatches(user, new Resolved(ProviderKey.RIOT, "1", game, "1")))
                 .isInstanceOf(ReadResult.Skipped.class);
+    }
+
+    // --- what the chess reader keeps ---
+
+    private Object chessReaderField(String name) throws ReflectiveOperationException {
+        StatsReader reader = readers.reader(ProviderKey.CHESS);
+        java.lang.reflect.Field field = reader.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(reader);
+    }
+
+    /** The earlier games the chess reader keeps for {@code member}, by game url. */
+    private Map<?, ?> chessEarlier(UUID member) throws ReflectiveOperationException {
+        Object memory = ((Map<?, ?>) chessReaderField("memory")).get(member);
+        java.lang.reflect.Method earlier = memory.getClass().getDeclaredMethod("earlier");
+        earlier.setAccessible(true);
+        return (Map<?, ?>) earlier.invoke(memory);
+    }
+
+    @Test
+    void theChessReaderKeepsTheEarlierGameOfTheKeptGamesOnly() throws ReflectiveOperationException {
+        when(chess.forDetected(eq(user), eq(game), eq("1"), any()))
+                .thenReturn(Optional.of(chessStats(1500, null)));
+        List<ChesscomFinishedGame> month = new ArrayList<>();
+        for (int i = 0; i < 30; i++) {
+            month.add(chesscomGame("https://www.chess.com/game/live/" + i, GAME_END.minusSeconds(3600L * (30 - i)),
+                    "win", 1500 + i));
+        }
+        chesscomGames(month);
+
+        readChess();
+
+        // the 20 latest games are kept (10 to 29), and only theirs
+        assertThat(chessEarlier(user.getId()).keySet().stream().map(String::valueOf).toList())
+                .containsExactlyInAnyOrderElementsOf(java.util.stream.IntStream.range(10, 30)
+                        .mapToObj(i -> "https://www.chess.com/game/live/" + i).toList());
+        // the oldest game kept still knows the game before it, which is not kept
+        ChesscomFinishedGame oldest = month.get(10);
+        Match match = new Match(oldest.url(), null, oldest.endTime(), "win", null, "summary",
+                Map.of("site", "chesscom", "cadence", "rapid", "rating", 1510, "rated", true));
+        assertThat(readers.reader(ProviderKey.CHESS).ratingDelta(user, new Resolved(ProviderKey.CHESS, "1"), match))
+                .contains(Map.of("ratingDelta", 1));
+    }
+
+    @Test
+    void theChessReaderRemembersABoundedNumberOfMembers() throws ReflectiveOperationException {
+        when(chess.forDetected(any(), eq(game), eq("1"), any())).thenReturn(Optional.of(chessStats(1500, null)));
+        when(chess.chesscomArchive(any(), any())).thenReturn(Optional.of(List.of()));
+        when(chess.lichessGames(any(), anyInt())).thenReturn(Optional.empty());
+        java.lang.reflect.Field kept = readers.reader(ProviderKey.CHESS).getClass().getDeclaredField("MEMBERS_KEPT");
+        kept.setAccessible(true);
+        int limit = kept.getInt(null);
+
+        UserAccount first = user;
+        for (int i = 0; i <= limit; i++) {
+            readChess();
+            user = new UserAccount();
+            user.setId(UUID.randomUUID());
+        }
+
+        Map<?, ?> memory = (Map<?, ?>) chessReaderField("memory");
+        assertThat(memory).hasSize(limit);
+        // the member read the longest ago is the one forgotten
+        assertThat(memory.containsKey(first.getId())).isFalse();
     }
 }
