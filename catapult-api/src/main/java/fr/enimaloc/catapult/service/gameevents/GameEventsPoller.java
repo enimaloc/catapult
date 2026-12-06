@@ -39,6 +39,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
@@ -90,8 +91,11 @@ public class GameEventsPoller {
     static final Duration RESOLVE_RETRY = Duration.ofMinutes(5);
 
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
-    /** The session each member ended last, while its matches are still read; beside a new session, if any. */
-    private final Map<UUID, Grace> graces = new ConcurrentHashMap<>();
+    /**
+     * The sessions each member ended, while their matches are still read, each until its own end; beside a new
+     * session, if any.
+     */
+    private final Map<UUID, List<Grace>> graces = new ConcurrentHashMap<>();
     /** When a member is next looked at: nothing, not even a query, runs for them before. */
     private final Map<UUID, Instant> nextCheck = new ConcurrentHashMap<>();
     private final Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
@@ -156,7 +160,12 @@ public class GameEventsPoller {
                 Optional.ofNullable(sessions.remove(id)).ifPresent(ended -> startGrace(id, ended, now));
             }
         }
-        graces.values().removeIf(grace -> !now.isBefore(grace.until()));
+        for (UUID id : List.copyOf(graces.keySet())) {
+            graces.computeIfPresent(id, (k, list) -> {
+                list.removeIf(grace -> !now.isBefore(grace.until()));
+                return list.isEmpty() ? null : list;
+            });
+        }
         nextCheck.keySet().removeIf(id -> games.get(id) == null);
         Set<UUID> members = new HashSet<>(graces.keySet());
         games.forEach((userId, game) -> {
@@ -167,8 +176,9 @@ public class GameEventsPoller {
         for (UUID userId : members) {
             DetectedGame game = games.get(userId);
             boolean sessionDue = game != null && sessionDue(userId, game, now);
-            Grace grace = graces.get(userId);
-            if (!sessionDue && (grace == null || !grace.session().due(now)) || !inFlight.add(userId)) {
+            boolean graceDue = graces.getOrDefault(userId, List.of()).stream()
+                    .anyMatch(grace -> grace.session().due(now));
+            if (!sessionDue && !graceDue || !inFlight.add(userId)) {
                 continue;
             }
             executor.execute(() -> {
@@ -177,7 +187,7 @@ public class GameEventsPoller {
                         if (sessionDue) {
                             poll(user, game);
                         }
-                        pollGrace(user);
+                        pollGraces(user);
                     });
                 } catch (RuntimeException e) {
                     log.warn("Game events: reading of {} failed: {}", userId, e.toString());
@@ -221,8 +231,8 @@ public class GameEventsPoller {
             startGrace(user.getId(), current, now);
         }
         Session session = sessions.computeIfAbsent(user.getId(), id -> new Session(key, game, now,
-                Optional.ofNullable(graces.get(id)).map(grace -> grace.session().announced)
-                        .orElseGet(ConcurrentHashMap::newKeySet)));
+                graces.getOrDefault(id, List.of()).stream().map(grace -> grace.session().announced)
+                        .reduce((first, last) -> last).orElseGet(ConcurrentHashMap::newKeySet)));
         Duration cadence = cadence(user);
         session.cadence = cadence;
         boolean due = session.lastPoll == null || !now.isBefore(session.lastPoll.plus(cadence));
@@ -346,22 +356,37 @@ public class GameEventsPoller {
         if (ended.targets == null || ended.matchesRead.isEmpty()) {
             return;
         }
-        graces.put(userId, new Grace(ended, now, now.plusSeconds(properties.getMatchGraceSeconds())));
+        Grace grace = new Grace(ended, now, now.plusSeconds(properties.getMatchGraceSeconds()));
+        graces.compute(userId, (id, list) -> {
+            List<Grace> all = list == null ? new CopyOnWriteArrayList<>() : list;
+            all.add(grace);
+            return all;
+        });
+    }
+
+    private void dropGrace(UUID userId, Grace grace) {
+        graces.computeIfPresent(userId, (id, list) -> {
+            list.remove(grace);
+            return list.isEmpty() ? null : list;
+        });
+    }
+
+    /** A reading of each of the member's graces that is due. */
+    void pollGraces(UserAccount user) {
+        for (Grace grace : List.copyOf(graces.getOrDefault(user.getId(), List.of()))) {
+            pollGrace(user, grace);
+        }
     }
 
     /**
      * A reading of the member's ended session, at its cadence: only the providers with matches whose match line goes
      * somewhere, only their matches, and only the matches started before the session ended. Over after the grace,
-     * when the experiment closes for them; a provider stopped by an admin is not read again.
+     * when the experiment closes for them or their card is ignored; a provider stopped by an admin is not read again.
      */
-    void pollGrace(UserAccount user) {
-        Grace grace = graces.get(user.getId());
-        if (grace == null) {
-            return;
-        }
+    private void pollGrace(UserAccount user, Grace grace) {
         Instant now = clock.instant();
         if (!now.isBefore(grace.until()) || !gate.rolledOut(user)) {
-            graces.remove(user.getId(), grace);
+            dropGrace(user.getId(), grace);
             return;
         }
         Session session = grace.session();
@@ -379,6 +404,10 @@ public class GameEventsPoller {
         // the card of the ended session, resolved as during the session
         GameBinding binding = bindings.findByUserAndSourceIdAndSourceType(user, session.game.getSourceId(),
                 session.game.getSourceType()).orElse(null);
+        if (binding != null && binding.isIgnored()) {
+            dropGrace(user.getId(), grace);
+            return;
+        }
         Routing routing = routing(user, binding, List.of());
         String twitchId = binding == null ? null : binding.getTwitchGameId();
         String gameName = binding == null ? session.game.getSourceName()
@@ -420,15 +449,18 @@ public class GameEventsPoller {
                 logMatchBurst(user, provider);
                 continue;
             }
-            List<GameEvent.MatchEnded> ended = diff.events().stream()
-                    .filter(GameEvent.MatchEnded.class::isInstance).map(GameEvent.MatchEnded.class::cast)
+            List<GameEvent.MatchEnded> fresh = diff.events().stream()
+                    .filter(GameEvent.MatchEnded.class::isInstance).map(GameEvent.MatchEnded.class::cast).toList();
+            // as in the session: a rating change read now belongs to a match only when it is the only new one
+            boolean oneNewMatch = fresh.size() == 1;
+            List<GameEvent.MatchEnded> ended = fresh.stream()
                     .filter(event -> startedBefore(event.match(), grace.sessionEnd())).toList();
             for (GameEvent.MatchEnded event : ended) {
                 Targets targets = routing.targets(event);
                 if (targets.isEmpty() || !session.announced.add(announcedKey(event))) {
                     continue;
                 }
-                publish(user, twitchId, gameName, ended.size() == 1 ? withRatingDelta(user, reader, target, event)
+                publish(user, twitchId, gameName, oneNewMatch ? withRatingDelta(user, reader, target, event)
                         : event, targets);
             }
         }

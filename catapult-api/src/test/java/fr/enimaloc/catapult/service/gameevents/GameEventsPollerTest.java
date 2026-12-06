@@ -828,21 +828,43 @@ class GameEventsPollerTest {
         verify(publisher, never()).matchEnded(any(), any(), any(), any(), any(), any());
     }
 
-    @Test
-    void newSessionAndPreviousGraceCoexist() {
+    private static final Targets CS2_ROUTES = new Targets(Set.of(DISCORD), false);
+    private static final Targets TF2_ROUTES = new Targets(Set.of(SLACK), false);
+
+    /** A second card (TF2, "440") routed to SLACK, and readings by game: the first card stays routed to DISCORD. */
+    private Map<String, List<ReadResult>> twoCards() {
         when(steam.producesMatches()).thenReturn(true);
+        GameBinding tf2 = new GameBinding();
+        tf2.setUser(user);
+        tf2.setSourceType(GameBinding.SourceType.STEAM);
+        tf2.setSourceId("440");
+        when(bindings.findByUserAndSourceIdAndSourceType(user, "440", GameBinding.SourceType.STEAM))
+                .thenReturn(Optional.of(tf2));
+        when(routes.resolve(eq(user), org.mockito.ArgumentMatchers.same(tf2), any(), anyBoolean(), any()))
+                .thenReturn(TF2_ROUTES);
         when(steam.resolve(eq(user), any(), any())).thenAnswer(inv -> Optional.of(new Resolved(ProviderKey.STEAM,
                 inv.<DetectedGame>getArgument(1).getSourceId())));
         Map<String, List<ReadResult>> byGame = new HashMap<>();
+        when(steam.read(eq(user), any(), any(), anyBoolean())).thenAnswer(inv -> {
+            List<ReadResult> queue = byGame.get(inv.<Resolved>getArgument(1).targetId());
+            return queue == null || queue.isEmpty() ? new ReadResult.Skipped("none") : queue.removeFirst();
+        });
+        return byGame;
+    }
+
+    private void verifyMatchSent(String id, Targets targets) {
+        verify(publisher, times(1)).matchEnded(eq(user), any(), any(), any(),
+                org.mockito.ArgumentMatchers.argThat(info -> info.matchId().equals(id)), eq(targets));
+    }
+
+    @Test
+    void newSessionAndPreviousGraceCoexist() {
+        Map<String, List<ReadResult>> byGame = twoCards();
         // the same account's matches, read by the grace of the first game and the session of the second
         Match m1 = played("m1", "2026-12-03T19:50:00Z", "2026-12-03T20:00:50Z");
         Match m2 = played("m2", "2026-12-03T20:01:30Z", "2026-12-03T20:02:50Z");
         byGame.put("730", new ArrayList<>(List.of(matchReading(), matchReading(m1), matchReading(m2, m1))));
         byGame.put("440", new ArrayList<>(List.of(matchReading(m1), matchReading(m2, m1), matchReading(m2, m1))));
-        when(steam.read(eq(user), any(), any(), anyBoolean())).thenAnswer(inv -> {
-            List<ReadResult> queue = byGame.get(inv.<Resolved>getArgument(1).targetId());
-            return queue.isEmpty() ? new ReadResult.Skipped("none") : queue.removeFirst();
-        });
 
         poller.tick();
         games.put(user.getId(), new DetectedGame("440", GameBinding.SourceType.STEAM, "TF2"));
@@ -851,9 +873,66 @@ class GameEventsPollerTest {
         tick(Duration.ofSeconds(60));
         tick(Duration.ofSeconds(60));
 
-        // m1 started during the first game: its grace sends it; m2 after: the new session sends it, once each
+        // m1 started during the first game: its grace sends it to the first card's routes; m2 after: the new
+        // session sends it to the second card's routes; once each
         verifyMatchSent("m1", 1);
         verifyMatchSent("m2", 1);
+        verifyMatchSent("m1", CS2_ROUTES);
+        verifyMatchSent("m2", TF2_ROUTES);
+    }
+
+    @Test
+    void aSecondSessionEndingDoesNotCutTheFirstGraceShort() {
+        Map<String, List<ReadResult>> byGame = twoCards();
+        Match a1 = played("a1", "2026-12-03T20:00:30Z", "2026-12-03T20:03:50Z");
+        // CS2: session 20:00, grace 20:02 and 20:04 (a1 surfaces); TF2: session 20:01, its grace from 20:03
+        byGame.put("730", new ArrayList<>(List.of(matchReading(), matchReading(), matchReading(a1))));
+        byGame.put("440", new ArrayList<>(List.of(matchReading(), matchReading(), matchReading())));
+
+        poller.tick();
+        games.put(user.getId(), new DetectedGame("440", GameBinding.SourceType.STEAM, "TF2"));
+        tick(Duration.ofSeconds(60));
+        tick(Duration.ofSeconds(60));
+        when(streams.isLive(user)).thenReturn(false);
+        tick(Duration.ofSeconds(60));
+        tick(Duration.ofSeconds(60));
+
+        verifyMatchSent("a1", CS2_ROUTES);
+    }
+
+    @Test
+    void aGraceReadingWithTwoNewMatchesCarriesNoRatingDelta() {
+        when(steam.producesMatches()).thenReturn(true);
+        readings.add(matchReading());
+        readings.add(matchReading());
+        // two new matches in the reading: the rating change read now belongs to neither, even if one is not sent
+        readings.add(matchReading(played("before", "2026-12-03T20:01:00Z", "2026-12-03T20:02:30Z"),
+                played("after", "2026-12-03T20:02:30Z", "2026-12-03T20:03:30Z")));
+        poller.tick();
+        when(streams.isLive(user)).thenReturn(false);
+        tick(Duration.ofSeconds(120));
+        tick(Duration.ofSeconds(120));
+
+        verifyMatchSent("before", 1);
+        verify(steam, never()).ratingDelta(any(), any(), any());
+    }
+
+    @Test
+    void aCardIgnoredDuringTheGraceStopsIt() {
+        when(steam.producesMatches()).thenReturn(true);
+        readings.add(matchReading());
+        readings.add(matchReading());
+        readings.add(matchReading(played("m1", "2026-12-03T20:01:00Z", "2026-12-03T20:03:00Z")));
+        poller.tick();
+        when(streams.isLive(user)).thenReturn(false);
+        tick(Duration.ofSeconds(120));
+        binding.setIgnored(true);
+        tick(Duration.ofSeconds(120));
+        binding.setIgnored(false);
+        tick(Duration.ofSeconds(60));
+
+        verify(steam, times(2)).read(eq(user), any(), any(), anyBoolean());
+        verify(publisher, never()).matchEnded(any(), any(), any(), any(), any(), any());
     }
 
     @Test
