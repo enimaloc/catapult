@@ -19,6 +19,7 @@ CREATE TABLE game_event_line (
     CONSTRAINT game_event_line_unique UNIQUE NULLS NOT DISTINCT (user_id, scope, binding_id, line, rule_id)
 );
 CREATE INDEX game_event_line_binding_idx ON game_event_line (binding_id);
+CREATE INDEX game_event_line_rule_idx ON game_event_line (rule_id);
 
 CREATE TABLE game_event_route (
     id           UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
