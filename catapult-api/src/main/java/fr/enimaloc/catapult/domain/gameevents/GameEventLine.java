@@ -48,7 +48,7 @@ public class GameEventLine {
     private EventScope scope;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "line", nullable = false, length = 16)
+    @Column(name = "line", nullable = false, length = 32)
     private EventLineKind kind;
 
     /** The rule of a {@link EventLineKind#RULE} line; null otherwise. */

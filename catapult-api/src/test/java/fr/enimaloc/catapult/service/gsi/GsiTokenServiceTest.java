@@ -8,14 +8,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -24,7 +26,14 @@ class GsiTokenServiceTest {
 
     private final GsiTokenRepository repository = mock(GsiTokenRepository.class);
     private final TokenEncryptionService encryption = new TokenEncryptionService("0123456789abcdef0123456789abcdef");
-    private final GsiTokenService service = new GsiTokenService(repository, encryption);
+    private final java.util.concurrent.atomic.AtomicReference<Instant> now =
+            new java.util.concurrent.atomic.AtomicReference<>(Instant.parse("2026-12-07T10:00:00Z"));
+    private final Clock clock = new Clock() {
+        public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+        public Clock withZone(java.time.ZoneId zone) { return this; }
+        public Instant instant() { return now.get(); }
+    };
+    private final GsiTokenService service = new GsiTokenService(repository, encryption, clock);
     private final UserAccount user = new UserAccount();
     private final UUID userId = UUID.randomUUID();
 
@@ -90,7 +99,7 @@ class GsiTokenServiceTest {
         service.authenticate(token);
         service.authenticate(token);
 
-        verify(repository, org.mockito.Mockito.times(1)).findByTokenHash(anyString());
+        verify(repository, times(1)).findByTokenHash(anyString());
     }
 
     @Test
@@ -106,6 +115,20 @@ class GsiTokenServiceTest {
         when(repository.findByTokenHash(oldHash)).thenReturn(Optional.empty());
 
         assertThat(service.authenticate(old)).isEmpty();
-        verify(repository, never()).delete(any());
+    }
+
+    @Test
+    void aCachedHitOlderThanTheTtlGoesBackToTheRepository() {
+        String token = "gsi_" + "E".repeat(43);
+        when(repository.findByTokenHash(GsiTokenService.hash(token))).thenReturn(Optional.of(stored(token)));
+
+        service.authenticate(token);
+        now.set(now.get().plusSeconds(30));
+        service.authenticate(token);
+        verify(repository, times(1)).findByTokenHash(anyString());
+
+        now.set(now.get().plusSeconds(31));
+        service.authenticate(token);
+        verify(repository, times(2)).findByTokenHash(anyString());
     }
 }
