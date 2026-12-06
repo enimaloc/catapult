@@ -160,6 +160,8 @@ public class GameEventRoutesPanel {
             case ACHIEVEMENTS -> TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED;
             case NOTABLE_STATS -> TwitchatNotificationEventType.STAT_CHANGED;
             case RULE -> throw new IllegalArgumentException("A rule's type depends on its threshold");
+            // a live line is named after its type
+            default -> TwitchatNotificationEventType.valueOf(kind.name());
         };
     }
 

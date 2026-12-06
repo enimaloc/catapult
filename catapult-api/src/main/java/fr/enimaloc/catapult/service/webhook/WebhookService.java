@@ -57,6 +57,11 @@ public class WebhookService {
     private static final List<String> EVENT_TYPES = Arrays.stream(OutboundEventType.values())
             .filter(type -> !type.gameEvent()).map(OutboundEventType::wireName).toList();
 
+    /** The events a webhook can subscribe to, by their public name. */
+    public static List<String> subscribableEventTypes() {
+        return EVENT_TYPES;
+    }
+
     private final WebhookRepository webhooks;
     private final WebhookDeliveryRepository deliveries;
     private final WebhookGate gate;
@@ -303,6 +308,11 @@ public class WebhookService {
             case MATCH_ENDED -> new OutboundData.MatchEnded(new OutboundData.GameRef("21779", "League of Legends", null,
                     null), "riot", "EUW1_TEST", "win", Instant.now(), 1800, "Victoire en 30 min",
                     Map.of("champion", "Ahri", "kda", "8/2/11", "lpDelta", 21));
+            case KILL_SCORED, PLAYER_DIED, ASSIST_MADE, MULTIKILL_SCORED, KILLSTREAK_REACHED, ROUND_WON, ROUND_LOST,
+                 MVP_EARNED, BOMB_PLANTED, BOMB_DEFUSED, BOMB_EXPLODED, CLUTCH_WON, OPENING_KILL, TEAMMATE_ACE,
+                 MATCH_STARTED, HERO_LEVEL_UP, ITEM_PURCHASED, ROSHAN_KILLED, AEGIS_PICKED_UP, TIP_RECEIVED,
+                 BUILDING_LOST, BUYBACK_USED -> new OutboundData.LiveGameEvent(SAMPLE_GAME, "gsi",
+                    "Événement en direct de test", Map.of("score", "7-5"));
         };
     }
 }

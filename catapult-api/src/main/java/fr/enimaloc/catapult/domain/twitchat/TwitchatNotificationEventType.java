@@ -18,5 +18,28 @@ public enum TwitchatNotificationEventType {
     /** A stat of the game played live crossed one of the member's thresholds. */
     STAT_THRESHOLD_CROSSED,
     /** A match of the game played live ended. */
-    MATCH_ENDED
+    MATCH_ENDED,
+    // live game events (Game State Integration), named after their outbound type
+    KILL_SCORED,
+    PLAYER_DIED,
+    ASSIST_MADE,
+    MULTIKILL_SCORED,
+    KILLSTREAK_REACHED,
+    ROUND_WON,
+    ROUND_LOST,
+    MVP_EARNED,
+    BOMB_PLANTED,
+    BOMB_DEFUSED,
+    BOMB_EXPLODED,
+    CLUTCH_WON,
+    OPENING_KILL,
+    TEAMMATE_ACE,
+    MATCH_STARTED,
+    HERO_LEVEL_UP,
+    ITEM_PURCHASED,
+    ROSHAN_KILLED,
+    AEGIS_PICKED_UP,
+    TIP_RECEIVED,
+    BUILDING_LOST,
+    BUYBACK_USED
 }

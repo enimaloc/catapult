@@ -260,4 +260,61 @@ class WebhookBodiesTest {
         assertThat(embed.get("description").asString()).isEqualTo("Sur Counter-Strike");
         assertThat(embed.has("fields")).isFalse();
     }
+
+    private OutboundEvent live(OutboundEventType type, String summary) {
+        return new OutboundEvent(user, type, AT, new OutboundData.LiveGameEvent(CS, "gsi", summary,
+                java.util.Map.of("weapon", "AK-47", "headshot", true)));
+    }
+
+    @Test
+    void liveEventDiscordEmbed() {
+        JsonNode embed = render(webhook(WebhookFormat.DISCORD, null),
+                live(OutboundEventType.KILL_SCORED, "Kill à l'AK-47 (headshot)"), false).get("embeds").get(0);
+
+        assertThat(embed.get("title").asString()).isEqualTo("Kill");
+        assertThat(embed.get("color").asInt()).isEqualTo(0x2ECC71);
+        assertThat(embed.get("description").asString()).contains("Kill à l'AK-47 (headshot)").contains("Counter-Strike");
+        assertThat(embed.get("fields").toString()).contains("AK-47");
+
+        JsonNode died = render(webhook(WebhookFormat.DISCORD, null), live(OutboundEventType.PLAYER_DIED, "Mort"), false)
+                .get("embeds").get(0);
+        assertThat(died.get("color").asInt()).isEqualTo(0xE74C3C);
+        JsonNode planted = render(webhook(WebhookFormat.DISCORD, null), live(OutboundEventType.BOMB_PLANTED, "Bombe"),
+                false).get("embeds").get(0);
+        assertThat(planted.get("color").asInt()).isEqualTo(0x95A5A6);
+        assertThat(render(webhook(WebhookFormat.DISCORD, null), live(OutboundEventType.ROUND_WON, "x"), false)
+                .get("embeds").get(0).get("title").asString()).isEqualTo("Manche gagnée");
+    }
+
+    @Test
+    void everyLiveTypeHasAFrenchTitleAndAColour() {
+        for (OutboundEventType type : OutboundEventType.values()) {
+            if (type.live()) {
+                JsonNode embed = render(webhook(WebhookFormat.DISCORD, null), live(type, "x"), false)
+                        .get("embeds").get(0);
+                assertThat(embed.get("title").asString()).isNotBlank();
+                assertThat(embed.get("color").asInt()).isIn(0x2ECC71, 0xE74C3C, 0x95A5A6);
+            }
+        }
+    }
+
+    @Test
+    void genericLiveEventCarriesTypeSummaryAndDetail() {
+        JsonNode data = render(webhook(WebhookFormat.GENERIC, null),
+                live(OutboundEventType.KILL_SCORED, "Kill à l'AK-47 (headshot)"), false).get("data");
+
+        assertThat(data.get("type").asString()).isEqualTo("kill.scored");
+        assertThat(data.get("provider").asString()).isEqualTo("gsi");
+        assertThat(data.get("summary").asString()).isEqualTo("Kill à l'AK-47 (headshot)");
+        assertThat(data.get("detail")).isEqualTo(JSON.readTree("{\"weapon\":\"AK-47\",\"headshot\":true}"));
+        assertThat(data.get("game").get("name").asString()).isEqualTo("Counter-Strike");
+    }
+
+    @Test
+    void discordContentCanUseLiveVariables() {
+        JsonNode body = render(webhook(WebhookFormat.DISCORD, "{{summary}} ({{weapon}}) sur {{gameName}}"),
+                live(OutboundEventType.KILL_SCORED, "Kill"), false);
+
+        assertThat(body.get("content").asString()).isEqualTo("Kill (AK-47) sur Counter-Strike");
+    }
 }

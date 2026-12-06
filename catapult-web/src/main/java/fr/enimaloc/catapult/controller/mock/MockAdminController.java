@@ -68,8 +68,11 @@ public class MockAdminController {
             Map.entry("oldValue", "1990"), Map.entry("newValue", "2010"), Map.entry("threshold", "2000"),
             Map.entry("result", "win"), Map.entry("summary", "Victoire en 30 min"), Map.entry("champion", "Ahri"),
             Map.entry("kda", "8/2/11"), Map.entry("lpDelta", "21"));
-    private static final java.util.Set<String> GAME_EVENTS = java.util.Set.of("ACHIEVEMENT_UNLOCKED", "STAT_CHANGED",
+    private static final Set<String> GAME_EVENTS = Set.of("ACHIEVEMENT_UNLOCKED", "STAT_CHANGED",
             "STAT_THRESHOLD_CROSSED", "MATCH_ENDED");
+    /** What a live game event shows besides the game (its summary and a detail field). */
+    private static final Map<String, String> SAMPLE_LIVE_EVENT = Map.of("provider", "gsi",
+            "summary", "Kill à l'AK-47 (headshot)", "weapon", "AK-47", "headshot", "true", "score", "7-5");
 
     private final MockApiService mockApiService;
     private final ApplicationEventPublisher eventPublisher;
@@ -364,6 +367,9 @@ public class MockAdminController {
         }
         if (GAME_EVENTS.contains(event)) {
             variables.putAll(SAMPLE_GAME_EVENT);
+        }
+        if (TwitchatEvents.LIVE.contains(event)) {
+            variables.putAll(SAMPLE_LIVE_EVENT);
         }
         int sent = mockApiService.dispatchTwitchatEvent(event, variables);
         redirect.addFlashAttribute("twitchatResult", sent == 0

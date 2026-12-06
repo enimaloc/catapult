@@ -14,6 +14,7 @@ import fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType;
 import fr.enimaloc.catapult.event.outbound.GameEventVariables;
 import fr.enimaloc.catapult.event.outbound.OutboundData;
 import fr.enimaloc.catapult.event.outbound.OutboundEvent;
+import fr.enimaloc.catapult.event.outbound.OutboundEventType;
 import fr.enimaloc.catapult.service.ActivityLogService;
 import fr.enimaloc.catapult.service.binding.GameBindingLookup;
 import fr.enimaloc.catapult.service.binding.GameStateService;
@@ -59,6 +60,9 @@ public class TwitchatEventDispatcher {
     private static final Map<String, String> TEST_RAID = Map.of("raider", "Raideur de test",
             "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)", "sessionDuration", "3h30");
 
+    /** What a test of a live game event shows. */
+    private static final Map<String, String> TEST_LIVE_EVENT = Map.of("gameName", "Jeu de test", "provider", "gsi",
+            "summary", "Événement en direct de test", "score", "7-5");
     /** What a test of an achievement or stat event shows. */
     private static final Map<String, String> TEST_GAME_EVENT = Map.ofEntries(Map.entry("gameName", "Jeu de test"),
             Map.entry("provider", "steam"), Map.entry("achievementName", "Succès de test"),
@@ -210,7 +214,23 @@ public class TwitchatEventDispatcher {
                 Map<String, String> variables = GameEventVariables.of(event.data());
                 safely(user, "on" + type, () -> dispatch(user, type, variables, Map.of()));
             }
+            case KILL_SCORED, PLAYER_DIED, ASSIST_MADE, MULTIKILL_SCORED, KILLSTREAK_REACHED, ROUND_WON, ROUND_LOST,
+                 MVP_EARNED, BOMB_PLANTED, BOMB_DEFUSED, BOMB_EXPLODED, CLUTCH_WON, OPENING_KILL, TEAMMATE_ACE,
+                 MATCH_STARTED, HERO_LEVEL_UP, ITEM_PURCHASED, ROSHAN_KILLED, AEGIS_PICKED_UP, TIP_RECEIVED,
+                 BUILDING_LOST, BUYBACK_USED -> {
+                TwitchatNotificationEventType type = twitchatType(event.type());
+                Map<String, String> variables = GameEventVariables.of(event.data());
+                safely(user, "on" + type, () -> dispatch(user, type, variables, Map.of()));
+            }
         }
+    }
+
+    /** The Twitchat event of a live game event: the one of the same name. */
+    static TwitchatNotificationEventType twitchatType(OutboundEventType type) {
+        if (!type.live()) {
+            throw new IllegalArgumentException("Not a live event type: " + type);
+        }
+        return TwitchatNotificationEventType.valueOf(type.name());
     }
 
     /**
@@ -339,7 +359,7 @@ public class TwitchatEventDispatcher {
             case TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED, TwitchatNotificationEventType.STAT_CHANGED,
                  TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED, TwitchatNotificationEventType.MATCH_ENDED ->
                     TEST_GAME_EVENT;
-            default -> TEST_GAMES;
+            default -> TwitchatDefaultPayloads.LIVE.contains(type) ? TEST_LIVE_EVENT : TEST_GAMES;
         };
     }
 

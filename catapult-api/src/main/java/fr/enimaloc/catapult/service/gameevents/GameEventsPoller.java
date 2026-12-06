@@ -574,6 +574,9 @@ public class GameEventsPoller {
                 publisher.matchEnded(user, twitchId, gameName, provider, new OutboundData.MatchInfo(m.id(),
                         m.result(), m.endedAt(), m.durationSeconds(), m.summary(), m.detail()), targets);
             }
+            // never read by a poll: the game pushes it, published the same way
+            case GameEvent.LiveEvent live ->
+                    publisher.liveEvent(user, twitchId, gameName, live.type(), live.summary(), live.detail(), targets);
         }
     }
 

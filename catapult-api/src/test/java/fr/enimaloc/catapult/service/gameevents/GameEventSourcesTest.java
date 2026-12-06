@@ -85,7 +85,14 @@ class GameEventSourcesTest {
     @Test
     void theAdminsAreOfferedExactlyTheKnownProviders() {
         assertThat(fr.enimaloc.catapult.common.dto.gameevents.GameEventProviders.NAMES.keySet())
-                .containsExactly(java.util.Arrays.stream(ProviderKey.values()).map(ProviderKey::wire)
-                        .toArray(String[]::new));
+                .containsExactly(java.util.Arrays.stream(ProviderKey.values()).filter(ProviderKey::polled)
+                        .map(ProviderKey::wire).toArray(String[]::new));
+    }
+
+    @Test
+    void aMappingNamingTheLiveSourceLeavesItOut() {
+        mapping(true, "gsi", "steam");
+
+        assertThat(sources.coverage(retroArch).providers()).containsExactly(ProviderKey.STEAM);
     }
 }

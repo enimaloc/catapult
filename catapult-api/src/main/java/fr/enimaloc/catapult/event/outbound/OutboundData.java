@@ -41,6 +41,14 @@ public sealed interface OutboundData {
     }
 
     /**
+     * A live event of the game played, read from the game itself on {@code provider}: its French {@code summary} and
+     * its flat {@code detail} fields (camelCase keys). Its type is the event's.
+     */
+    record LiveGameEvent(GameRef game, String provider, String summary, Map<String, Object> detail)
+            implements OutboundData {
+    }
+
+    /**
      * A finished match: {@code result} is {@code win}, {@code loss}, {@code draw} or null when unknown; the
      * duration is null when unknown; {@code detail} carries flat provider fields (champion, kda, lpDelta...).
      */

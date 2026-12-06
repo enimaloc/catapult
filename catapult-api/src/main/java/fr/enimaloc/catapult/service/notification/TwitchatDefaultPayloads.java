@@ -3,7 +3,10 @@ package fr.enimaloc.catapult.service.notification;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatActionType;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType;
 
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -13,7 +16,21 @@ import java.util.Map;
  */
 public final class TwitchatDefaultPayloads {
 
-    public static final Map<TwitchatNotificationEventType, TwitchatDefaultPayload> DEFAULTS = Map.ofEntries(
+    /** The live game events (Game State Integration): one sentence each, off until the member adds it. */
+    public static final List<TwitchatNotificationEventType> LIVE = List.of(TwitchatNotificationEventType.KILL_SCORED,
+            TwitchatNotificationEventType.PLAYER_DIED, TwitchatNotificationEventType.ASSIST_MADE,
+            TwitchatNotificationEventType.MULTIKILL_SCORED, TwitchatNotificationEventType.KILLSTREAK_REACHED,
+            TwitchatNotificationEventType.ROUND_WON, TwitchatNotificationEventType.ROUND_LOST,
+            TwitchatNotificationEventType.MVP_EARNED, TwitchatNotificationEventType.BOMB_PLANTED,
+            TwitchatNotificationEventType.BOMB_DEFUSED, TwitchatNotificationEventType.BOMB_EXPLODED,
+            TwitchatNotificationEventType.CLUTCH_WON, TwitchatNotificationEventType.OPENING_KILL,
+            TwitchatNotificationEventType.TEAMMATE_ACE, TwitchatNotificationEventType.MATCH_STARTED,
+            TwitchatNotificationEventType.HERO_LEVEL_UP, TwitchatNotificationEventType.ITEM_PURCHASED,
+            TwitchatNotificationEventType.ROSHAN_KILLED, TwitchatNotificationEventType.AEGIS_PICKED_UP,
+            TwitchatNotificationEventType.TIP_RECEIVED, TwitchatNotificationEventType.BUILDING_LOST,
+            TwitchatNotificationEventType.BUYBACK_USED);
+
+    private static final Map<TwitchatNotificationEventType, TwitchatDefaultPayload> FIXED = Map.ofEntries(
             Map.entry(TwitchatNotificationEventType.CATEGORY_CHANGED_BY_CATAPULT, new TwitchatDefaultPayload(
                     "Catapult a changé la catégorie en {{gameName}}.", "message", "change", "Catapult",
                     orderedActions(
@@ -62,6 +79,16 @@ public final class TwitchatDefaultPayloads {
             Map.entry(TwitchatNotificationEventType.MATCH_ENDED, new TwitchatDefaultPayload(
                     "{{summary}} sur {{gameName}}", "message", "info", "Catapult", new LinkedHashMap<>()))
     );
+
+    /** Declared after the lists it is built from (static fields are set in order). */
+    public static final Map<TwitchatNotificationEventType, TwitchatDefaultPayload> DEFAULTS = build();
+
+    private static Map<TwitchatNotificationEventType, TwitchatDefaultPayload> build() {
+        Map<TwitchatNotificationEventType, TwitchatDefaultPayload> all = new EnumMap<>(FIXED);
+        LIVE.forEach(type -> all.put(type, new TwitchatDefaultPayload(
+                "{{summary}} sur {{gameName}}", "message", "info", "Catapult", new LinkedHashMap<>())));
+        return Collections.unmodifiableMap(all);
+    }
 
     // Preserves declaration order for the `actions` map of each event type, so prefill/UI
     // consumers iterating it (e.g. ApiTwitchatWidgetController) get a stable, deterministic

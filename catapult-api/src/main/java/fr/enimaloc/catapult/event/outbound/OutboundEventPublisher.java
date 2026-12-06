@@ -4,6 +4,7 @@ import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.twitch.TwitchCategoryCache;
 import fr.enimaloc.catapult.event.NoGameDetectedEvent;
 import fr.enimaloc.catapult.repository.twitch.TwitchCategoryCacheRepository;
+import fr.enimaloc.catapult.service.gameevents.ProviderKey;
 import fr.enimaloc.catapult.service.stream.SessionRecap;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -86,6 +88,16 @@ public class OutboundEventPublisher {
         publish(user, OutboundEventType.MATCH_ENDED, new OutboundData.MatchEnded(game(twitchGameId, gameName), provider,
                 match.matchId(), match.result(), match.endedAt(), match.durationSeconds(), match.summary(),
                 match.detail()), targets);
+    }
+
+    /** A live event of the game played; {@code type} must be a live type. */
+    public void liveEvent(UserAccount user, String twitchGameId, String gameName, OutboundEventType type, String summary,
+                          Map<String, Object> detail, Targets targets) {
+        if (!type.live()) {
+            throw new IllegalArgumentException("Not a live event type: " + type);
+        }
+        publish(user, type, new OutboundData.LiveGameEvent(game(twitchGameId, gameName), ProviderKey.GSI.wire(), summary,
+                detail), targets);
     }
 
     @EventListener
