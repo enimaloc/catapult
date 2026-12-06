@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.enrichment.osu;
 
+import fr.enimaloc.catapult.service.enrichment.UpstreamBudgetExceededException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -20,8 +21,9 @@ import java.util.function.Supplier;
  * {@code u:<uuid>:}): a read less than {@link #PER_PLAYER} after the previous one of the same key is not sent. A
  * caller crossing a read still under way waits for it (at most {@link #WAIT}) and shares its answer instead of
  * failing; one coming after a finished read within the minute gets that read's answer when it succeeded, else an
- * outage. Unlinking or deleting the member forgets their reads ({@link #forget}); finished reads are forgotten once
- * their minute is over.
+ * outage. A read refused before anything was sent (the limiter gave no slot, a budget refused) is not one: it is
+ * forgotten at once. Unlinking or deleting the member forgets their reads ({@link #forget}); finished reads are
+ * forgotten once their minute is over.
  */
 @Component
 public class OsuPlayerPacer {
@@ -73,6 +75,10 @@ public class OsuPlayerPacer {
                 return value;
             } catch (RuntimeException e) {
                 mine.completeExceptionally(e);
+                if (e instanceof OsuExceptions.NotSent || e instanceof UpstreamBudgetExceededException) {
+                    // nothing was sent to osu!: not a read of the player, the next one may go at once
+                    slots.remove(key, new Slot(now, mine));
+                }
                 throw e;
             }
         }

@@ -1,9 +1,13 @@
 /**
- * The "Events" panel of a game card (Overview tab, owner only, game-events experiment). Opened on demand, it reads
- * the card's rules and the stats they can follow from the relay (GET /channel/{name}/bindings/{id}/event-rules),
- * lists them, adds one (a stat followed at every change, or a threshold crossed up or down) and deletes one.
- * Its texts come from the #game-events-labels element's data-label-* attributes; refusals come back as a problem
- * whose code is translated from them.
+ * The game events' destinations and rules. In a game card (Overview tab, owner only, game-events experiment), the
+ * "Events" panel, opened on demand, reads the card's rules (GET /channel/{name}/bindings/{id}/event-rules) and where
+ * each line goes (GET .../event-routes): a grid of lines (match ended, achievements, notable stats, each rule) by
+ * destinations (Twitchat, each webhook by its name), a tick saved at once (PUT .../event-routes). A fixed line follows
+ * the default until customized; "Back to default" puts it back (POST .../event-routes/reset). The panel also adds and
+ * deletes rules. In the Settings tab, the "Default events" card ([data-game-events-defaults]) draws the same grid for
+ * the All games and Incomplete game blocks (/channel/{name}/event-routes/defaults).
+ * Texts come from the #game-events-labels and [data-game-event-route-labels] elements' data-label-* attributes;
+ * refusals come back as a problem whose code is translated from them.
  */
 window.CatapultGameEvents = (function () {
     /** The providers' own names: proper names, not translated. */
@@ -41,8 +45,12 @@ window.CatapultGameEvents = (function () {
         return node;
     }
 
+    /** The rules' texts and the destinations' ones, whichever element of the page carries them. */
     function labels() {
-        return document.getElementById("game-events-labels")?.dataset ?? {};
+        return {
+            ...(document.querySelector("[data-game-event-route-labels]")?.dataset ?? {}),
+            ...(document.getElementById("game-events-labels")?.dataset ?? {}),
+        };
     }
 
     function refusal(code, text) {
@@ -51,6 +59,236 @@ window.CatapultGameEvents = (function () {
         return text.labelUnavailable;
     }
 
+    // ---- Destinations grid -------------------------------------------------------------------------------------
+
+    const LINE_LABELS = {
+        MATCH_ENDED: "labelMatchEnded", ACHIEVEMENTS: "labelAchievements", NOTABLE_STATS: "labelNotableStats",
+    };
+
+    /** Whether a destination (a column, or a ticked one) is the given one: by kind, then by webhook, never by place. */
+    function sameDestination(a, b) {
+        return a.kind === b.kind && (a.kind !== "WEBHOOK" || a.webhookId === b.webhookId);
+    }
+
+    /**
+     * The columns: every webhook of the member; Twitchat while its widget is connected, or while a line still sends
+     * to it (else that tick would be invisible).
+     */
+    function columns(state) {
+        const routedToTwitchat = state.lines.some(line => line.routes.some(route => route.kind === "TWITCHAT"));
+        return state.destinations.filter(d => d.kind !== "TWITCHAT" || d.enabled || routedToTwitchat);
+    }
+
+    /** "↳ default: Discord, Twitchat" (the Incomplete game block: "follows All games"), by the destinations' names. */
+    function followsText(line, destinations, text) {
+        const names = line.followsDefault
+            .map(ref => destinations.find(d => sameDestination(d, ref))?.name)
+            .filter(Boolean);
+        const pattern = (line.scope === "INCOMPLETE" ? text.labelFollowsAllGames : text.labelFollows) ?? "{0}";
+        return pattern.replace("{0}", names.length ? names.join(", ") : (text.labelNothing ?? ""));
+    }
+
+    /** One tick or untick of a line, as the relay takes it. */
+    function routeRequest(line, destination, on) {
+        return {
+            scope: line.scope,
+            kind: line.kind,
+            ruleId: line.ruleId ?? null,
+            destination: destination.kind,
+            webhookId: destination.kind === "WEBHOOK" ? destination.webhookId : null,
+            on,
+        };
+    }
+
+    /**
+     * "Customize": the first tick of a line copies its default (server side), so ticking a destination it already
+     * follows customizes it unchanged. A default sending nowhere: tick then untick the first column, which leaves
+     * a customized line sending nowhere.
+     */
+    function customizeRequests(line, shown) {
+        if (line.followsDefault.length > 0) return [routeRequest(line, line.followsDefault[0], true)];
+        if (shown.length === 0) return [];
+        return [routeRequest(line, shown[0], true), routeRequest(line, shown[0], false)];
+    }
+
+    /** Whether the line shows its own boxes: a rule and All games always (no default above them), others customized. */
+    function ownsItsBoxes(line) {
+        return line.kind === "RULE" || line.scope === "ALL_GAMES" || line.customized;
+    }
+
+    /** Opens the channel's Integrations tab (webhooks, Twitchat), the way picking it does. */
+    function openIntegrations(event) {
+        const tabs = document.querySelector("mdui-tabs[data-hash-tabs]");
+        if (!tabs?.querySelector('mdui-tab[value="integrations"]')) return;
+        event?.preventDefault();
+        tabs.value = "integrations";
+        tabs.dispatchEvent(new Event("change"));
+        tabs.scrollIntoView?.({ block: "start" });
+    }
+
+    function integrationsLink(className, text) {
+        const link = el("a", className, text);
+        link.href = "#integrations";
+        link.addEventListener("click", openIntegrations);
+        return link;
+    }
+
+    /**
+     * Draws a state's grid into `target`. `actions`: send(requests) and reset(line) answer the new state (null when
+     * refused, already said), ruleCell(line) gives a rule's label cell and deleteRule(line, run) its delete button,
+     * guarded by run (card only); redraw(state) draws it again. Blocks (the defaults' scopes) get a heading row each.
+     */
+    function drawGrid(target, state, text, actions, blocks) {
+        target.replaceChildren();
+        const shown = columns(state);
+        const lines = shown.length > 0 ? state.lines : state.lines.filter(line => line.kind === "RULE");
+        if (shown.length === 0) target.append(integrationsLink("game-event-no-destination", text.labelNoDestination));
+        if (lines.length === 0) return;
+
+        const table = el("table", "game-event-grid");
+        const head = el("tr");
+        head.append(el("th"));
+        for (const destination of shown) {
+            const cell = el("th", "game-event-destination", destination.name);
+            if (!destination.enabled) {
+                cell.classList.add("disabled");
+                cell.append(el("span", "game-event-destination-disabled", text.labelDestinationDisabled));
+            }
+            head.append(cell);
+        }
+        head.append(el("th"));
+        table.append(el("thead"));
+        table.tHead.append(head);
+        const body = el("tbody");
+        table.append(body);
+
+        let busy = false;
+        async function run(work) {
+            if (busy) return;
+            busy = true;
+            table.classList.add("busy");
+            table.querySelectorAll("input, mdui-button, mdui-button-icon").forEach(node => { node.disabled = true; });
+            const next = await work();
+            busy = false;
+            actions.redraw(next ?? state);
+        }
+
+        let block = null;
+        for (const line of lines) {
+            if (blocks && line.scope !== block) {
+                block = line.scope;
+                const heading = el("tr", "game-event-block");
+                const title = el("th", null, block === "INCOMPLETE" ? text.labelIncomplete : text.labelAllGames);
+                title.colSpan = shown.length + 2;
+                heading.append(title);
+                body.append(heading);
+            }
+            const row = el("tr", "game-event-line");
+            row.dataset.kind = line.kind;
+            if (line.ruleId) row.dataset.ruleId = line.ruleId;
+            const name = line.kind === "RULE" ? actions.ruleCell(line) : el("td", "game-event-line-label",
+                text[LINE_LABELS[line.kind]] ?? line.kind);
+            row.append(name);
+            // A rule's cell holds its provider and its label: named apart, not run together.
+            const parts = [...name.querySelectorAll("span")].map(span => span.textContent);
+            const lineName = parts.length > 0 ? parts.join(" · ") : name.textContent;
+            const end = el("td", "game-event-line-actions");
+
+            if (!line.available) {
+                const cell = el("td", "game-event-unavailable", text.labelLineUnavailable);
+                cell.colSpan = shown.length;
+                row.append(cell);
+            } else if (!ownsItsBoxes(line)) {
+                const cell = el("td", "game-event-follows", followsText(line, state.destinations, text));
+                cell.colSpan = shown.length;
+                row.append(cell);
+                const customize = el("mdui-button", "game-event-customize", text.labelCustomize);
+                customize.setAttribute("variant", "text");
+                customize.addEventListener("click", () => run(() => actions.send(customizeRequests(line, shown))));
+                end.append(customize);
+            } else {
+                for (const destination of shown) {
+                    const cell = el("td", "game-event-box");
+                    const box = el("input");
+                    box.type = "checkbox";
+                    box.checked = line.routes.some(route => sameDestination(route, destination));
+                    box.setAttribute("aria-label", `${lineName} · ${destination.name}`);
+                    box.addEventListener("change", () =>
+                        run(() => actions.send([routeRequest(line, destination, box.checked)])));
+                    cell.append(box);
+                    if (destination.kind === "TWITCHAT" && box.checked && !line.twitchatActionEnabled) {
+                        const warning = integrationsLink("game-event-twitchat-warning");
+                        warning.title = text.labelTwitchatNoAction ?? "";
+                        warning.setAttribute("aria-label", text.labelTwitchatNoAction ?? "");
+                        const icon = el("mdui-icon");
+                        icon.setAttribute("name", "warning");
+                        warning.append(icon);
+                        cell.append(warning);
+                    }
+                    row.append(cell);
+                }
+                if (line.kind !== "RULE" && line.scope !== "ALL_GAMES") {
+                    const reset = el("mdui-button", "game-event-reset", text.labelReset);
+                    reset.setAttribute("variant", "text");
+                    reset.addEventListener("click", () => run(() => actions.reset(line)));
+                    end.append(reset);
+                }
+            }
+            if (line.kind === "RULE" && actions.deleteRule) end.append(actions.deleteRule(line, run));
+            row.append(end);
+            body.append(row);
+        }
+        target.append(table);
+    }
+
+    // ---- Requests ----------------------------------------------------------------------------------------------
+
+    async function getJson(url) {
+        try {
+            const answer = await fetch(url, { headers: { Accept: "application/json" }, credentials: "same-origin" });
+            return answer.ok ? await answer.json() : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /** A JSON request with the CSRF header; the answer's body, or null once its refusal is said. */
+    async function sendJson(method, url, payload, text) {
+        try {
+            const answer = method === "POST"
+                ? await CatapultCsrf.postJson(url, payload)
+                : await fetch(url, {
+                    method,
+                    headers: { "Content-Type": "application/json",
+                        "X-XSRF-TOKEN": CatapultCsrf.readCookie?.("XSRF-TOKEN") ?? "" },
+                    credentials: "same-origin",
+                    body: JSON.stringify(payload),
+                }).finally(() => window.CatapultSpa?.forget?.());
+            if (answer.ok) return await answer.json();
+            // A refused tick (feature closed, a card or webhook gone): nothing the member can fix from here.
+            CatapultChannel.showError(text.labelUnavailable);
+        } catch (e) {
+            CatapultChannel.showError(text.labelUnavailable);
+        }
+        return null;
+    }
+
+    /**
+     * The ticks of one line, in order. The answer is the state after the last one saved: a later refusal stops there
+     * but keeps what the earlier ones changed (null only when none was saved).
+     */
+    async function sendAll(url, requests, text) {
+        let state = null;
+        for (const request of requests) {
+            const next = await sendJson("PUT", url, request, text);
+            if (next == null) break;
+            state = next;
+        }
+        return state;
+    }
+
+    // ---- A card's panel ----------------------------------------------------------------------------------------
+
     function attach(panel) {
         if (panel.dataset.bound === "true") return;
         panel.dataset.bound = "true";
@@ -58,17 +296,13 @@ window.CatapultGameEvents = (function () {
         const body = panel.querySelector(".binding-events-body");
         const open = panel.querySelector(".binding-events-open");
         if (!bindingId || !body || !open) return;
-        const base = () => `${CatapultChannel.baseUrl()}/bindings/${bindingId}/event-rules`;
+        const base = () => `${CatapultChannel.baseUrl()}/bindings/${bindingId}`;
 
         async function load() {
             const text = labels();
-            try {
-                const answer = await fetch(base(), { headers: { Accept: "application/json" }, credentials: "same-origin" });
-                if (!answer.ok) return CatapultChannel.showError(text.labelUnavailable);
-                draw(await answer.json(), text);
-            } catch (e) {
-                CatapultChannel.showError(text.labelUnavailable);
-            }
+            const [rules, routes] = await Promise.all([getJson(`${base()}/event-rules`), getJson(`${base()}/event-routes`)]);
+            if (!rules || !routes) return CatapultChannel.showError(text.labelUnavailable);
+            draw(rules, routes, text);
         }
 
         async function post(url, payload, text) {
@@ -83,25 +317,39 @@ window.CatapultGameEvents = (function () {
             return false;
         }
 
-        function draw(state, text) {
+        function draw(state, routes, text) {
             body.replaceChildren();
             if (text.labelHint) body.append(el("p", "game-events-hint", text.labelHint));
-            const list = el("div", "game-event-rules");
-            if (state.rules.length === 0) list.append(el("p", "game-event-empty", text.labelEmpty));
-            for (const rule of state.rules) {
-                const row = el("div", "game-event-rule");
-                row.append(el("span", "game-event-rule-provider", PROVIDERS[rule.provider] ?? rule.provider));
-                row.append(el("span", "game-event-rule-label", ruleLabel(rule, text)));
-                const remove = el("mdui-button-icon", "game-event-delete");
-                remove.setAttribute("icon", "delete");
-                remove.setAttribute("aria-label", text.labelDelete ?? "");
-                remove.addEventListener("click", async () => {
-                    if (await post(`${base()}/${rule.id}/delete`, {}, text)) load();
-                });
-                row.append(remove);
-                list.append(row);
-            }
-            body.append(list);
+
+            const grid = el("div", "game-event-routes");
+            const actions = {
+                send: requests => sendAll(`${base()}/event-routes`, requests, text),
+                reset: line => sendJson("POST", `${base()}/event-routes/reset`,
+                    { scope: line.scope, kind: line.kind }, text),
+                redraw: next => drawGrid(grid, next, text, actions, false),
+                // A rule as the rules list names it (its stat's own name), else as the routes name it.
+                ruleCell: line => {
+                    const cell = el("td", "game-event-rule");
+                    const rule = state.rules.find(r => r.id === line.ruleId);
+                    if (rule) cell.append(el("span", "game-event-rule-provider", PROVIDERS[rule.provider] ?? rule.provider));
+                    cell.append(el("span", "game-event-rule-label", rule ? ruleLabel(rule, text) : line.label));
+                    return cell;
+                },
+                // Through the grid's guard: never while a tick is being saved, nor twice.
+                deleteRule: (line, run) => {
+                    const remove = el("mdui-button-icon", "game-event-delete");
+                    remove.setAttribute("icon", "delete");
+                    remove.setAttribute("aria-label", text.labelDelete ?? "");
+                    remove.addEventListener("click", () => run(async () => {
+                        if (await post(`${base()}/event-rules/${line.ruleId}/delete`, {}, text)) await load();
+                        return null;
+                    }));
+                    return remove;
+                },
+            };
+            drawGrid(grid, routes, text, actions, false);
+            body.append(grid);
+            if (state.rules.length === 0) body.append(el("p", "game-event-empty", text.labelEmpty));
 
             const form = el("form", "game-event-form");
             const stat = el("select");
@@ -138,7 +386,7 @@ window.CatapultGameEvents = (function () {
             add.addEventListener("click", async () => {
                 if (add.disabled) return;
                 add.disabled = true;
-                const saved = await post(base(), buildRuleRequest(form), text);
+                const saved = await post(`${base()}/event-rules`, buildRuleRequest(form), text);
                 add.disabled = false;
                 if (saved) load();
             });
@@ -153,12 +401,34 @@ window.CatapultGameEvents = (function () {
         });
     }
 
+    // ---- The settings' "Default events" card -------------------------------------------------------------------
+
+    function attachDefaults(target) {
+        if (target.dataset.bound === "true") return;
+        target.dataset.bound = "true";
+        const base = () => `${CatapultChannel.baseUrl()}/event-routes/defaults`;
+        const text = labels();
+        const actions = {
+            send: requests => sendAll(base(), requests, text),
+            reset: line => sendJson("POST", `${base()}/reset`, { scope: line.scope, kind: line.kind }, text),
+            redraw: next => drawGrid(target, next, text, actions, true),
+        };
+        getJson(base()).then(state => {
+            if (!state) return CatapultChannel.showError(text.labelUnavailable);
+            actions.redraw(state);
+        });
+    }
+
     function bind() {
         document.querySelectorAll(".binding-events-panel").forEach(attach);
+        document.querySelectorAll("[data-game-events-defaults]").forEach(attachDefaults);
     }
 
     document.addEventListener("catapult:render", bind);
     document.addEventListener("catapult:lazy", bind);
 
-    return { ruleLabel, buildRuleRequest, bind };
+    return {
+        ruleLabel, buildRuleRequest, bind,
+        sameDestination, columns, followsText, routeRequest, customizeRequests,
+    };
 })();

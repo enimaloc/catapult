@@ -6,6 +6,8 @@ import fr.enimaloc.catapult.common.dto.webhook.WebhookDeliveryDto;
 import fr.enimaloc.catapult.common.dto.webhook.WebhookDto;
 import fr.enimaloc.catapult.common.dto.webhook.WebhookRequest;
 import fr.enimaloc.catapult.common.dto.webhook.WebhookSecretDto;
+import fr.enimaloc.catapult.common.dto.webhook.WebhookUsageDto;
+import fr.enimaloc.catapult.service.gameevents.GameEventRouteService;
 import fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest;
 import fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto;
 import fr.enimaloc.catapult.common.error.ErrorCode;
@@ -35,6 +37,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.OptionalInt;
 import java.util.UUID;
 
@@ -50,8 +53,9 @@ public class WebhookService {
     static final int NAME_MAX = 80;
     /** A member's Test button makes Catapult call a URL of theirs: once per member in this window, no more. */
     static final Duration TEST_INTERVAL = Duration.ofSeconds(10);
+    /** The events a webhook can subscribe to: channel events only, game events are routed by their rules. */
     private static final List<String> EVENT_TYPES = Arrays.stream(OutboundEventType.values())
-            .map(OutboundEventType::wireName).toList();
+            .filter(type -> !type.gameEvent()).map(OutboundEventType::wireName).toList();
 
     private final WebhookRepository webhooks;
     private final WebhookDeliveryRepository deliveries;
@@ -62,19 +66,22 @@ public class WebhookService {
     private final TokenEncryptionService encryption;
     private final WebhookEnqueuer enqueuer;
     private final UserAccountRepository users;
+    private final GameEventRouteService routes;
     private final Clock clock;
 
     @Autowired
     public WebhookService(WebhookRepository webhooks, WebhookDeliveryRepository deliveries, WebhookGate gate,
                           PremiumService premium, PremiumUiGate premiumUi, WebhookUrlGuard urlGuard,
-                          TokenEncryptionService encryption, WebhookEnqueuer enqueuer, UserAccountRepository users) {
-        this(webhooks, deliveries, gate, premium, premiumUi, urlGuard, encryption, enqueuer, users, Clock.systemUTC());
+                          TokenEncryptionService encryption, WebhookEnqueuer enqueuer, UserAccountRepository users,
+                          GameEventRouteService routes) {
+        this(webhooks, deliveries, gate, premium, premiumUi, urlGuard, encryption, enqueuer, users, routes,
+                Clock.systemUTC());
     }
 
     WebhookService(WebhookRepository webhooks, WebhookDeliveryRepository deliveries, WebhookGate gate,
                    PremiumService premium, PremiumUiGate premiumUi, WebhookUrlGuard urlGuard,
                    TokenEncryptionService encryption, WebhookEnqueuer enqueuer, UserAccountRepository users,
-                   Clock clock) {
+                   GameEventRouteService routes, Clock clock) {
         this.webhooks = webhooks;
         this.deliveries = deliveries;
         this.gate = gate;
@@ -84,6 +91,7 @@ public class WebhookService {
         this.encryption = encryption;
         this.enqueuer = enqueuer;
         this.users = users;
+        this.routes = routes;
         this.clock = clock;
     }
 
@@ -146,7 +154,15 @@ public class WebhookService {
 
     public void delete(UserAccount user, UUID id) {
         gate.requireEnabled(user);
-        webhooks.delete(owned(user, id));
+        Webhook webhook = owned(user, id);
+        List<WebhookUsageDto> usages = routes.usagesOf(webhook.getId()).stream()
+                .map(usage -> new WebhookUsageDto(usage.scope().name(), usage.bindingId(), usage.gameName(),
+                        usage.line().name(), usage.ruleLabel())).toList();
+        if (!usages.isEmpty()) {
+            throw new ApiProblem(ErrorCode.WEBHOOK_IN_USE, "The webhook is still used by game event cards",
+                    Map.of("usages", usages));
+        }
+        webhooks.delete(webhook);
     }
 
     public WebhookSecretDto regenerateSecret(UserAccount user, UUID id) {
@@ -236,7 +252,13 @@ public class WebhookService {
                 throw new ApiProblem(ErrorCode.INVALID, "Unknown event: " + event);
             }
         }
-        return String.join(",", events.stream().distinct().toList());
+        List<String> channelEvents = events.stream().distinct().filter(event -> !OutboundEventType.isGameEventWire(event))
+                .toList();
+        if (channelEvents.isEmpty()) {
+            // game events are routed by their cards, so a request listing only those subscribes to nothing
+            throw new ApiProblem(ErrorCode.INVALID, "Pick at least one event");
+        }
+        return String.join(",", channelEvents);
     }
 
     private WebhookDto toDto(Webhook webhook) {
@@ -244,7 +266,8 @@ public class WebhookService {
                 : deliveries.findFirstByWebhookOrderByCreatedAtDesc(webhook).orElse(null);
         List<String> events = Webhook.ALL_EVENTS.equals(webhook.getEvents())
                 ? List.of(Webhook.ALL_EVENTS)
-                : Arrays.stream(webhook.getEvents().split(",")).map(String::trim).toList();
+                : Arrays.stream(webhook.getEvents().split(",")).map(String::trim)
+                .filter(event -> !event.isEmpty() && !OutboundEventType.isGameEventWire(event)).toList();
         return new WebhookDto(webhook.getId(), webhook.getName(), webhook.getUrlHost(), webhook.getFormat().name(),
                 events, webhook.getDiscordContent(), webhook.isEnabled(), webhook.getDisabledReason(),
                 webhook.getConsecutiveFailures(), last == null ? null : last.getCreatedAt(),
@@ -277,6 +300,9 @@ public class WebhookService {
             case STATS_CHANGED -> new OutboundData.StatChanged(SAMPLE_GAME, "faceit", SAMPLE_STAT);
             case STATS_THRESHOLD_CROSSED -> new OutboundData.ThresholdCrossed(SAMPLE_GAME, "faceit", SAMPLE_STAT,
                     new BigDecimal("2000"), "up");
+            case MATCH_ENDED -> new OutboundData.MatchEnded(new OutboundData.GameRef("21779", "League of Legends", null,
+                    null), "riot", "EUW1_TEST", "win", Instant.now(), 1800, "Victoire en 30 min",
+                    Map.of("champion", "Ahri", "kda", "8/2/11", "lpDelta", 21));
         };
     }
 }

@@ -8,7 +8,7 @@ public final class TwitchatEvents {
 
     public static final List<String> ALL = List.of("CATEGORY_CHANGED_BY_CATAPULT", "CATEGORY_CHANGED_MANUALLY",
             "STREAM_STARTED", "BOT_ENABLED", "BOT_DISABLED", "NO_GAME_DETECTED", "NOTIFICATION",
-            "RAIDED_BY_MEMBER", "ACHIEVEMENT_UNLOCKED", "STAT_CHANGED", "STAT_THRESHOLD_CROSSED");
+            "RAIDED_BY_MEMBER", "ACHIEVEMENT_UNLOCKED", "STAT_CHANGED", "STAT_THRESHOLD_CROSSED", "MATCH_ENDED");
 
     /** The Catapult actions a button can trigger on each event (when they apply at that moment). */
     public static final Map<String, List<TwitchatActionType>> ACTIONS = Map.ofEntries(
@@ -24,7 +24,8 @@ public final class TwitchatEvents {
             Map.entry("RAIDED_BY_MEMBER", List.of()),
             Map.entry("ACHIEVEMENT_UNLOCKED", List.of()),
             Map.entry("STAT_CHANGED", List.of()),
-            Map.entry("STAT_THRESHOLD_CROSSED", List.of()));
+            Map.entry("STAT_THRESHOLD_CROSSED", List.of()),
+            Map.entry("MATCH_ENDED", List.of()));
 
     /** The {{variables}} each event fills, besides baseUrl and channel. */
     public static final Map<String, List<String>> VARIABLES = Map.ofEntries(
@@ -40,7 +41,9 @@ public final class TwitchatEvents {
                     "achievementDescription", "rarity", "points")),
             Map.entry("STAT_CHANGED", List.of("gameName", "provider", "statName", "oldValue", "newValue")),
             Map.entry("STAT_THRESHOLD_CROSSED",
-                    List.of("gameName", "provider", "statName", "oldValue", "newValue", "threshold")));
+                    List.of("gameName", "provider", "statName", "oldValue", "newValue", "threshold")),
+            Map.entry("MATCH_ENDED", List.of("gameName", "provider", "result", "summary", "champion", "kda",
+                    "lpDelta", "map", "score", "eloDelta", "pp", "accuracy", "rank", "opponent", "ratingDelta")));
 
     private TwitchatEvents() {
     }

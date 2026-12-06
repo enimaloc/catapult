@@ -13,7 +13,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class MockWebhooksTest {
 
-    private final MockWebhooks webhooks = new MockWebhooks();
+    private final MockGameEvents gameEvents = new MockGameEvents();
+    private final MockWebhooks webhooks = new MockWebhooks(gameEvents);
 
     private static WebhookRequest request(String name) {
         return new WebhookRequest(name, "https://discord.com/api/webhooks/1/a", "DISCORD", List.of("*"), null, true);
@@ -70,13 +71,21 @@ class MockWebhooksTest {
         assertThat(webhooks.update(id, new WebhookRequest("b", null, "DISCORD", List.of("stream.started"), null, false))
                 .body().name()).isEqualTo("b");
         assertThat(webhooks.regenerateSecret(id).body().secret()).startsWith("whsec_");
-        assertThat(webhooks.delete(id)).isEqualTo(204);
-        assertThat(webhooks.delete(id)).isEqualTo(404);
+        assertThat(webhooks.delete(id).status()).isEqualTo(204);
+        assertThat(webhooks.delete(id).status()).isEqualTo(404);
     }
 
     @Test
-    void offersTheGameEvents() {
-        assertThat(MockWebhooks.EVENT_TYPES).contains("achievement.unlocked", "stats.changed", "stats.threshold_crossed");
+    void doesNotOfferTheGameEventsForSubscription() {
+        assertThat(MockWebhooks.EVENT_TYPES).contains("stream.started")
+                .doesNotContain("achievement.unlocked", "stats.changed", "stats.threshold_crossed", "match.ended");
+    }
+
+    @Test
+    void theTestButtonSendsMatchEnded() {
+        var id = webhooks.create(request("a"), false).body().webhook().id();
+
+        assertThat(webhooks.test(id, new WebhookTestRequest("match.ended"))).isEqualTo(202);
     }
 
     @Test
@@ -100,6 +109,29 @@ class MockWebhooksTest {
         assertThat(webhooks.test(id, new WebhookTestRequest("nope"))).isEqualTo(400);
         assertThat(webhooks.test(id, null)).isEqualTo(400);
         assertThat(webhooks.deliveries(java.util.UUID.randomUUID())).isNull();
-        assertThat(webhooks.delete(java.util.UUID.randomUUID())).isEqualTo(404);
+        assertThat(webhooks.delete(java.util.UUID.randomUUID()).status()).isEqualTo(404);
+    }
+
+    @Test
+    void aDeletionIsRefusedOnlyWhileACardOrADefaultIsRoutedToIt() {
+        var id = webhooks.create(request("a"), false).body().webhook().id();
+        var other = webhooks.create(request("b"), false).body().webhook().id();
+        java.util.UUID binding = java.util.UUID.randomUUID();
+        var destinations = new MockGameEvents.Destinations(webhooks.state(false, true).webhooks(), false,
+                event -> false);
+        gameEvents.setRoute(binding, "League of Legends", new fr.enimaloc.catapult.common.dto.gameevents
+                .EventRouteRequest(null, "MATCH_ENDED", null, "WEBHOOK", id, true), destinations);
+
+        var refused = webhooks.delete(id);
+        assertThat(refused.status()).isEqualTo(409);
+        assertThat(refused.usages()).singleElement().satisfies(usage -> {
+            assertThat(usage.gameName()).isEqualTo("League of Legends");
+            assertThat(usage.line()).isEqualTo("MATCH_ENDED");
+        });
+        assertThat(webhooks.delete(other).status()).isEqualTo(204);
+
+        gameEvents.resetRoute(binding, new fr.enimaloc.catapult.common.dto.gameevents.EventLineResetRequest(null,
+                "MATCH_ENDED"), destinations);
+        assertThat(webhooks.delete(id).status()).isEqualTo(204);
     }
 }

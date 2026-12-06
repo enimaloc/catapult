@@ -117,7 +117,7 @@ class OutboundEventPublisherTest {
         assertThat(Arrays.stream(OutboundEventType.values()).map(OutboundEventType::wireName)).containsExactly(
                 "category.changed_by_catapult", "category.changed_manually", "stream.started", "bot.enabled",
                 "bot.disabled", "game.none_detected", "raid.received_from_member", "achievement.unlocked",
-                "stats.changed", "stats.threshold_crossed");
+                "stats.changed", "stats.threshold_crossed", "match.ended");
         assertThat(OutboundEventType.fromWire("stream.started")).contains(OutboundEventType.STREAM_STARTED);
         assertThat(OutboundEventType.fromWire("nope")).isEmpty();
     }
@@ -133,7 +133,7 @@ class OutboundEventPublisherTest {
         OutboundData.AchievementInfo info = new OutboundData.AchievementInfo("ACH_WIN", "Victoire", "Gagner une partie",
                 "https://icon", new BigDecimal("12.5"), 10, NOW);
 
-        publisher.achievementUnlocked(user, "33214", "Fortnite", "steam", info);
+        publisher.achievementUnlocked(user, "33214", "Fortnite", "steam", info, Targets.NONE);
 
         OutboundEvent event = published();
         assertThat(event.type()).isEqualTo(OutboundEventType.ACHIEVEMENT_UNLOCKED);
@@ -143,18 +143,19 @@ class OutboundEventPublisherTest {
 
     @Test
     void statChanged_carriesBothValues() {
-        publisher.statChanged(user, "32399", "Counter-Strike", "faceit", ELO);
+        publisher.statChanged(user, "32399", "Counter-Strike", "faceit", ELO, Targets.NONE);
 
         OutboundEvent event = published();
         assertThat(event.type()).isEqualTo(OutboundEventType.STATS_CHANGED);
+        assertThat(event.targets()).isEqualTo(Targets.NONE);
         assertThat(event.data()).isEqualTo(new OutboundData.StatChanged(
                 new OutboundData.GameRef("32399", "Counter-Strike", null, null), "faceit", ELO));
     }
 
     @Test
     void thresholdCrossed_carriesTheDirection() {
-        publisher.thresholdCrossed(user, "32399", "Counter-Strike", "faceit", ELO, new BigDecimal("2000"), true);
-        publisher.thresholdCrossed(user, "32399", "Counter-Strike", "faceit", ELO, new BigDecimal("2000"), false);
+        publisher.thresholdCrossed(user, "32399", "Counter-Strike", "faceit", ELO, new BigDecimal("2000"), true, Targets.NONE);
+        publisher.thresholdCrossed(user, "32399", "Counter-Strike", "faceit", ELO, new BigDecimal("2000"), false, Targets.NONE);
 
         ArgumentCaptor<OutboundEvent> events = ArgumentCaptor.forClass(OutboundEvent.class);
         verify(this.events, org.mockito.Mockito.times(2)).publishEvent(events.capture());
@@ -165,5 +166,22 @@ class OutboundEventPublisherTest {
         assertThat(down.direction()).isEqualTo("down");
         assertThat(up.threshold()).isEqualByComparingTo("2000");
         assertThat(up.stat()).isEqualTo(ELO);
+    }
+
+    @Test
+    void matchEnded_carriesTheMatchAndItsTargets() {
+        Targets targets = new Targets(java.util.Set.of(), true);
+        OutboundData.MatchInfo match = new OutboundData.MatchInfo("EUW1_1", "win", NOW, 1800, "Victoire",
+                java.util.Map.of("champion", "Ahri"));
+
+        publisher.matchEnded(user, "21779", "League of Legends", "riot", match, targets);
+
+        OutboundEvent event = published();
+        assertThat(event.type()).isEqualTo(OutboundEventType.MATCH_ENDED);
+        assertThat(event.type().gameEvent()).isTrue();
+        assertThat(event.targets()).isEqualTo(targets);
+        assertThat(event.data()).isEqualTo(new OutboundData.MatchEnded(
+                new OutboundData.GameRef("21779", "League of Legends", null, null), "riot", "EUW1_1", "win", NOW, 1800,
+                "Victoire", java.util.Map.of("champion", "Ahri")));
     }
 }

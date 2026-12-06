@@ -1,5 +1,8 @@
 package fr.enimaloc.catapult.controller;
 
+import fr.enimaloc.catapult.common.dto.gameevents.EventLineResetRequest;
+import fr.enimaloc.catapult.common.dto.gameevents.EventRouteRequest;
+import fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto;
 import fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleDto;
 import fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleRequest;
 import fr.enimaloc.catapult.common.dto.gameevents.GameEventRulesStateDto;
@@ -73,5 +76,39 @@ class ChannelGameEventsControllerTest {
 
         assertThat(answer.getStatusCode().value()).isEqualTo(403);
         assertThat(answer.getBody()).isNull();
+    }
+
+    @Test
+    void relaysACardsRoutes() {
+        EventRoutesStateDto state = new EventRoutesStateDto(List.of(), List.of());
+        EventRouteRequest tick = new EventRouteRequest(null, "MATCH_ENDED", null, "TWITCHAT", null, true);
+        EventLineResetRequest reset = new EventLineResetRequest(null, "MATCH_ENDED");
+        when(api.gameEventRoutes("me", binding)).thenReturn(new CustomBindingSave<>(200, state, null));
+        when(api.setGameEventRoute("me", binding, tick)).thenReturn(new CustomBindingSave<>(200, state, null));
+        when(api.resetGameEventRoute("me", binding, reset))
+                .thenReturn(new CustomBindingSave<>(400, null, ErrorCode.INVALID));
+
+        assertThat(controller.routes("me", binding).getBody()).isSameAs(state);
+        assertThat(controller.setRoute("me", binding, tick).getBody()).isSameAs(state);
+        ResponseEntity<?> refused = controller.resetRoute("me", binding, reset);
+        assertThat(refused.getStatusCode().value()).isEqualTo(400);
+        assertThat(((org.springframework.http.ProblemDetail) refused.getBody()).getProperties())
+                .containsEntry(ErrorCode.PROPERTY, "invalid");
+    }
+
+    @Test
+    void relaysTheDefaultRoutes() {
+        EventRoutesStateDto state = new EventRoutesStateDto(List.of(), List.of());
+        EventRouteRequest tick = new EventRouteRequest("ALL_GAMES", "ACHIEVEMENTS", null, "TWITCHAT", null, true);
+        EventLineResetRequest reset = new EventLineResetRequest("INCOMPLETE", "ACHIEVEMENTS");
+        when(api.defaultEventRoutes("me")).thenReturn(new CustomBindingSave<>(200, state, null));
+        when(api.setDefaultEventRoute("me", tick)).thenReturn(new CustomBindingSave<>(200, state, null));
+        when(api.resetDefaultEventRoute("me", reset)).thenReturn(new CustomBindingSave<>(200, state, null));
+
+        assertThat(controller.defaultRoutes("me").getBody()).isSameAs(state);
+        assertThat(controller.setDefaultRoute("me", tick).getBody()).isSameAs(state);
+        assertThat(controller.resetDefaultRoute("me", reset).getBody()).isSameAs(state);
+        when(api.defaultEventRoutes("me")).thenReturn(new CustomBindingSave<>(0, null, null));
+        assertThat(controller.defaultRoutes("me").getStatusCode().value()).isEqualTo(502);
     }
 }

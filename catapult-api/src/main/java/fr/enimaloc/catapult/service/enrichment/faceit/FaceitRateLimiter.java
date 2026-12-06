@@ -80,8 +80,13 @@ public class FaceitRateLimiter {
         return clock.instant().isBefore(pausedUntil);
     }
 
+    /** Takes a slot only if it is free now, never waiting; false otherwise (no slot taken). */
+    public boolean tryAcquireNow() {
+        return reserve(Duration.ZERO) != null;
+    }
+
     private boolean acquire() {
-        Duration wait = reserve();
+        Duration wait = reserve(MAX_WAIT);
         if (wait == null) {
             return false;
         }
@@ -97,8 +102,11 @@ public class FaceitRateLimiter {
         return true;
     }
 
-    /** Reserves the next free slot; how long to wait for it, or null when the call is refused. */
-    private synchronized Duration reserve() {
+    /**
+     * Reserves the next free slot at most {@code maxWait} away; how long to wait for it, or null when the call is
+     * refused.
+     */
+    private synchronized Duration reserve(Duration maxWait) {
         Instant now = clock.instant();
         if (now.isBefore(pausedUntil)) {
             return null;
@@ -112,7 +120,7 @@ public class FaceitRateLimiter {
             slot = calls.peekLast().plus(spacing);
         }
         Duration wait = Duration.between(now, slot);
-        if (wait.compareTo(MAX_WAIT) > 0) {
+        if (wait.compareTo(maxWait) > 0) {
             return null;
         }
         calls.addLast(slot);

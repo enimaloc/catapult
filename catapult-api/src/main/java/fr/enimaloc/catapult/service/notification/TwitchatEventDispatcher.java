@@ -64,7 +64,11 @@ public class TwitchatEventDispatcher {
             Map.entry("provider", "steam"), Map.entry("achievementName", "Succès de test"),
             Map.entry("achievementDescription", "Un succès pour essayer"), Map.entry("rarity", "4,2 %"),
             Map.entry("points", "10"), Map.entry("statName", "Elo"), Map.entry("oldValue", "1990"),
-            Map.entry("newValue", "2010"), Map.entry("threshold", "2000"));
+            Map.entry("newValue", "2010"), Map.entry("threshold", "2000"), Map.entry("result", "win"),
+            Map.entry("summary", "Victoire en 30 min"), Map.entry("champion", "Ahri"), Map.entry("kda", "8/2/11"),
+            Map.entry("lpDelta", "21"), Map.entry("map", "de_mirage"), Map.entry("score", "13-9"),
+            Map.entry("eloDelta", "+25"), Map.entry("pp", "312"), Map.entry("accuracy", "98,2 %"),
+            Map.entry("rank", "Diamant II"), Map.entry("opponent", "Magnus"), Map.entry("ratingDelta", "+8"));
 
     private static final String DRY_RUN_PREFIX = "[dry run] ";
     private static final String DRY_RUN_MARK = DRY_RUN_PREFIX.stripTrailing();
@@ -170,6 +174,11 @@ public class TwitchatEventDispatcher {
     @EventListener
     public void onOutboundEvent(OutboundEvent event) {
         UserAccount user = event.user();
+        // a game event goes only where its card line routes it; a channel event has no targets
+        boolean routed = event.targets() == null ? !event.type().gameEvent() : event.targets().twitchat();
+        if (!routed) {
+            return;
+        }
         switch (event.type()) {
             case CATEGORY_CHANGED_BY_CATAPULT -> {
                 OutboundData.CategoryChange change = (OutboundData.CategoryChange) event.data();
@@ -191,10 +200,11 @@ public class TwitchatEventDispatcher {
                 OutboundData.Raid raid = (OutboundData.Raid) event.data();
                 onRaidedByMember(user, raid.raiderDisplayName(), raid.recap());
             }
-            case ACHIEVEMENT_UNLOCKED, STATS_CHANGED, STATS_THRESHOLD_CROSSED -> {
+            case ACHIEVEMENT_UNLOCKED, STATS_CHANGED, STATS_THRESHOLD_CROSSED, MATCH_ENDED -> {
                 TwitchatNotificationEventType type = switch (event.type()) {
                     case ACHIEVEMENT_UNLOCKED -> TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED;
                     case STATS_CHANGED -> TwitchatNotificationEventType.STAT_CHANGED;
+                    case MATCH_ENDED -> TwitchatNotificationEventType.MATCH_ENDED;
                     default -> TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED;
                 };
                 Map<String, String> variables = GameEventVariables.of(event.data());
@@ -327,7 +337,8 @@ public class TwitchatEventDispatcher {
         return switch (type) {
             case RAIDED_BY_MEMBER -> TEST_RAID;
             case TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED, TwitchatNotificationEventType.STAT_CHANGED,
-                 TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED -> TEST_GAME_EVENT;
+                 TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED, TwitchatNotificationEventType.MATCH_ENDED ->
+                    TEST_GAME_EVENT;
             default -> TEST_GAMES;
         };
     }

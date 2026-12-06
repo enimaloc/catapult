@@ -3039,6 +3039,23 @@ class RealApiServiceTest {
     }
 
     @Test
+    void deleteWebhook_keepsTheUsagesOfAUsedOne() {
+        expect(HttpMethod.DELETE, channel("streamer") + "/webhooks/" + WH_ID).andRespond(withStatus(HttpStatus.CONFLICT)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body("{\"status\":409,\"detail\":\"used\",\"code\":\"webhook_in_use\",\"usages\":["
+                        + "{\"scope\":\"BINDING\",\"bindingId\":null,\"gameName\":\"League of Legends\","
+                        + "\"line\":\"MATCH_ENDED\",\"ruleLabel\":null}]}"));
+
+        var deletion = service.deleteWebhook("streamer", WH_ID);
+
+        assertThat(deletion.status()).isEqualTo(409);
+        assertThat(deletion.usages()).singleElement().satisfies(usage -> {
+            assertThat(usage.gameName()).isEqualTo("League of Legends");
+            assertThat(usage.line()).isEqualTo("MATCH_ENDED");
+        });
+    }
+
+    @Test
     void updateDeleteSecretTestAndDeliveries_goToTheInternalRoutes() {
         String base = channel("streamer") + "/webhooks/" + WH_ID;
         respond(HttpMethod.PUT, base, WH_JSON);
@@ -3051,7 +3068,7 @@ class RealApiServiceTest {
                 + "\"createdAt\":\"2026-11-30T20:00:00Z\"}]");
 
         assertThat(service.updateWebhook("streamer", WH_ID, WH_REQUEST).body().name()).isEqualTo("Discord");
-        assertThat(service.deleteWebhook("streamer", WH_ID)).isEqualTo(204);
+        assertThat(service.deleteWebhook("streamer", WH_ID).status()).isEqualTo(204);
         assertThat(service.regenerateWebhookSecret("streamer", WH_ID).body().secret()).isEqualTo("whsec_y");
         assertThat(service.testWebhook("streamer", WH_ID, new fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest("stream.started"))).isEqualTo(202);
         assertThat(service.webhookDeliveries("streamer", WH_ID)).singleElement()
@@ -3091,5 +3108,47 @@ class RealApiServiceTest {
         assertThat(refused.status()).isEqualTo(409);
         assertThat(refused.code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.LIMIT_REACHED);
         assertThat(service.deleteGameEventRule("streamer", binding, rule)).isEqualTo(204);
+    }
+
+    @Test
+    void gameEventRoutes_goToTheInternalRoutes_andKeepARefusalsCode() {
+        java.util.UUID binding = java.util.UUID.fromString("00000000-0000-0000-0000-00000000b001");
+        java.util.UUID hook = java.util.UUID.fromString("00000000-0000-0000-0000-00000000a001");
+        String card = channel("streamer") + "/bindings/" + binding + "/event-routes";
+        String defaults = channel("streamer") + "/event-routes/defaults";
+        String state = "{\"destinations\":[{\"kind\":\"WEBHOOK\",\"webhookId\":\"" + hook + "\",\"name\":"
+                + "\"Discord\",\"enabled\":true}],\"lines\":[{\"scope\":\"BINDING\",\"kind\":\"MATCH_ENDED\","
+                + "\"ruleId\":null,\"label\":null,\"available\":true,\"customized\":true,\"followsDefault\":[],"
+                + "\"routes\":[{\"kind\":\"WEBHOOK\",\"webhookId\":\"" + hook + "\"}],"
+                + "\"twitchatActionEnabled\":false}]}";
+        respond(HttpMethod.GET, card, state);
+        expect(HttpMethod.PUT, card)
+                .andExpect(content().json("{\"kind\":\"MATCH_ENDED\",\"destination\":\"WEBHOOK\",\"webhookId\":\""
+                        + hook + "\",\"on\":true}"))
+                .andRespond(withSuccess(state, MediaType.APPLICATION_JSON));
+        expect(HttpMethod.POST, card + "/reset").andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body("{\"status\":400,\"detail\":\"no\",\"code\":\"invalid\"}"));
+        respond(HttpMethod.GET, defaults, "{\"destinations\":[],\"lines\":[]}");
+        expect(HttpMethod.PUT, defaults).andExpect(content().json("{\"scope\":\"ALL_GAMES\"}"))
+                .andRespond(withSuccess("{\"destinations\":[],\"lines\":[]}", MediaType.APPLICATION_JSON));
+        expect(HttpMethod.POST, defaults + "/reset").andExpect(content().json("{\"scope\":\"INCOMPLETE\"}"))
+                .andRespond(withSuccess("{\"destinations\":[],\"lines\":[]}", MediaType.APPLICATION_JSON));
+
+        var read = service.gameEventRoutes("streamer", binding).body();
+        assertThat(read.lines().getFirst().routes().getFirst().webhookId()).isEqualTo(hook);
+        assertThat(read.destinations().getFirst().name()).isEqualTo("Discord");
+        var tick = new fr.enimaloc.catapult.common.dto.gameevents.EventRouteRequest(null, "MATCH_ENDED", null,
+                "WEBHOOK", hook, true);
+        assertThat(service.setGameEventRoute("streamer", binding, tick).status()).isEqualTo(200);
+        var refused = service.resetGameEventRoute("streamer", binding,
+                new fr.enimaloc.catapult.common.dto.gameevents.EventLineResetRequest(null, "RULE"));
+        assertThat(refused.status()).isEqualTo(400);
+        assertThat(refused.code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.INVALID);
+        assertThat(service.defaultEventRoutes("streamer").body().lines()).isEmpty();
+        assertThat(service.setDefaultEventRoute("streamer", new fr.enimaloc.catapult.common.dto.gameevents
+                .EventRouteRequest("ALL_GAMES", "ACHIEVEMENTS", null, "TWITCHAT", null, true)).status()).isEqualTo(200);
+        assertThat(service.resetDefaultEventRoute("streamer", new fr.enimaloc.catapult.common.dto.gameevents
+                .EventLineResetRequest("INCOMPLETE", "ACHIEVEMENTS")).status()).isEqualTo(200);
     }
 }

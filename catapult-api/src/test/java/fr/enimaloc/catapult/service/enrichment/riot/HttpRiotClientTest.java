@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.enrichment.riot;
 
+import fr.enimaloc.catapult.service.enrichment.RefusedLocally;
 import fr.enimaloc.catapult.domain.riot.RiotApiKeyEntry;
 import fr.enimaloc.catapult.getter.riot.RiotApiKeyRotator;
 import fr.enimaloc.catapult.repository.riot.RiotApiKeyRepository;
@@ -70,6 +71,7 @@ class HttpRiotClientTest {
         rotator = new RiotApiKeyRotator(repository, new SimpleMeterRegistry());
         limiter = mock(RiotRateLimiter.class);
         when(limiter.acquire(anyString())).thenAnswer(inv -> buckets.add(inv.getArgument(0)));
+        when(limiter.tryAcquire(anyString())).thenAnswer(inv -> buckets.add(inv.getArgument(0)));
         client = new HttpRiotClient(builder.build(), rotator, limiter);
     }
 
@@ -424,5 +426,74 @@ class HttpRiotClientTest {
         assertThat(HttpRiotClient.retryAfter("0")).isEqualTo(Duration.ofSeconds(60));
         assertThat(HttpRiotClient.retryAfter("5")).isEqualTo(Duration.ofSeconds(5));
         assertThat(HttpRiotClient.retryAfter("100000")).isEqualTo(Duration.ofMinutes(10));
+    }
+
+    @Test
+    void lolMatchIds_areAskedOfTheCluster() throws IOException {
+        json(EUROPE + "/lol/match/v5/matches/by-puuid/" + PUUID + "/ids?count=5", "lol-match-ids.json");
+
+        assertThat(client.lolMatchIds(Cluster.EUROPE, PUUID, 5, KEY_ID))
+                .containsExactly("EUW1_7212345678", "EUW1_7212301234", "EUW1_7212255555");
+        assertThat(buckets).hasSize(1).allMatch(b -> b.endsWith("@https://europe.api.riotgames.com"));
+        server.verify();
+    }
+
+    @Test
+    void parsesAMatchV5ParticipantForThePuuid() throws IOException {
+        json(EUROPE + "/lol/match/v5/matches/EUW1_7212345678", "lol-match.json");
+
+        RiotModels.LolMatch match = client.lolMatch(Cluster.EUROPE, "EUW1_7212345678", PUUID, KEY_ID).orElseThrow();
+
+        assertThat(match).isEqualTo(new RiotModels.LolMatch("EUW1_7212345678", 420,
+                Instant.ofEpochMilli(1764957631000L), Instant.ofEpochMilli(1764959465000L), 1834, "Ahri", 8, 2, 11,
+                202, true));
+    }
+
+    @Test
+    void aMatchWithoutTheMemberOrUnknown_isEmpty() throws IOException {
+        json(EUROPE + "/lol/match/v5/matches/EUW1_7212345678", "lol-match.json");
+        server.expect(requestTo(EUROPE + "/lol/match/v5/matches/EUW1_1")).andRespond(withStatus(HttpStatus.NOT_FOUND)
+                .contentType(MediaType.APPLICATION_JSON).body(fixture("lol-active-game-404.json")));
+
+        assertThat(client.lolMatch(Cluster.EUROPE, "EUW1_7212345678", "someone-else", KEY_ID)).isEmpty();
+        assertThat(client.lolMatch(Cluster.EUROPE, "EUW1_1", PUUID, KEY_ID)).isEmpty();
+    }
+
+    @Test
+    void tftMatch_givesThePlacement() throws IOException {
+        json(EUROPE + "/tft/match/v1/matches/by-puuid/" + PUUID + "/ids?count=5", "lol-match-ids.json");
+        json(EUROPE + "/tft/match/v1/matches/EUW1_7212399999", "tft-match.json");
+
+        assertThat(client.tftMatchIds(Cluster.EUROPE, PUUID, 5, KEY_ID)).hasSize(3);
+        RiotModels.TftMatch match = client.tftMatch(Cluster.EUROPE, "EUW1_7212399999", PUUID, KEY_ID).orElseThrow();
+
+        assertThat(match).isEqualTo(new RiotModels.TftMatch("EUW1_7212399999", 1100,
+                Instant.ofEpochMilli(1764957000000L), 2051, 3));
+    }
+
+    @Test
+    void theMatchRoutes_neverWaitForTheLimiter() {
+        when(limiter.tryAcquire(anyString())).thenReturn(false);
+
+        assertThatThrownBy(() -> client.lolMatchIds(Cluster.EUROPE, PUUID, 5, KEY_ID))
+                .isInstanceOf(RiotUnavailableException.class).isInstanceOf(RefusedLocally.class);
+        verify(limiter, never()).acquire(anyString());
+    }
+
+    @Test
+    void theLeagueReadNow_neverWaitsForTheLimiter() throws IOException {
+        json(EUW + "/lol/league/v4/entries/by-puuid/" + PUUID, "lol-league.json");
+        json(EUW + "/tft/league/v1/by-puuid/" + PUUID, "tft-league.json");
+
+        assertThat(client.lolLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID)).isNotEmpty();
+        assertThat(client.tftLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID))
+                .containsExactly(new LeagueEntry("RANKED_TFT", "PLATINUM", "IV", 3, 22, 71));
+        verify(limiter, times(2)).tryAcquire(anyString());
+        verify(limiter, never()).acquire(anyString());
+
+        when(limiter.tryAcquire(anyString())).thenReturn(false);
+        assertThatThrownBy(() -> client.lolLeagueNow(RiotPlatform.EUW1, PUUID, KEY_ID))
+                .isInstanceOf(RiotUnavailableException.class).isInstanceOf(RefusedLocally.class);
+        verify(limiter, never()).acquire(anyString());
     }
 }

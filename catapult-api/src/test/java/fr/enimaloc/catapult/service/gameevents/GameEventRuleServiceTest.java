@@ -50,6 +50,7 @@ class GameEventRuleServiceTest {
     private final UserAccountRepository users = mock(UserAccountRepository.class);
     private final SteamStatsService steam = mock(SteamStatsService.class);
     private final GameEventSources sources = mock(GameEventSources.class);
+    private final GameEventRouteService routeService = mock(GameEventRouteService.class);
     private GameEventRuleService service;
     private UserAccount user;
     private GameBinding binding;
@@ -57,7 +58,7 @@ class GameEventRuleServiceTest {
     @BeforeEach
     void setUp() {
         service = new GameEventRuleService(rules, bindings, users, steam, sources, new GameEventsProperties(),
-                Clock.fixed(Instant.parse("2026-12-03T20:00:00Z"), ZoneOffset.UTC));
+                routeService, Clock.fixed(Instant.parse("2026-12-03T20:00:00Z"), ZoneOffset.UTC));
         user = new UserAccount();
         user.setId(UUID.randomUUID());
         binding = binding(GameBinding.SourceType.STEAM, "730");
@@ -117,6 +118,7 @@ class GameEventRuleServiceTest {
         order.verify(users).lockById(user.getId());
         order.verify(rules).countByBinding(binding);
         order.verify(rules).save(any());
+        verify(routeService).createRuleLine(any(GameEventRule.class));
     }
 
     @Test
@@ -262,15 +264,18 @@ class GameEventRuleServiceTest {
                 .thenReturn(Optional.of(variant));
         when(bindings.findByUserAndSourceIdAndSourceType(user, "WoW", GameBinding.SourceType.BATTLENET))
                 .thenReturn(Optional.of(parent));
-        when(rules.findByBindingIn(anyCollection())).thenReturn(List.of(
-                rule(variant, "blizzard", "level", null, null), rule(parent, "blizzard", "mythicRating", "2500", "UP"),
+        GameEventRule level = rule(variant, "blizzard", "level", null, null);
+        GameEventRule mythic = rule(parent, "blizzard", "mythicRating", "2500", "UP");
+        when(rules.findByBindingIn(anyCollection())).thenReturn(List.of(level, mythic,
                 rule(parent, "bogus", "x", null, null)));
 
         List<RuleSpec> specs = service.rulesFor(user, new DetectedGame("WoW:Forever", GameBinding.SourceType.BATTLENET,
                 "WoW"));
 
-        assertThat(specs).containsExactlyInAnyOrder(new RuleSpec(ProviderKey.BLIZZARD, "level", null, null),
-                new RuleSpec(ProviderKey.BLIZZARD, "mythicRating", new BigDecimal("2500"), RuleSpec.Direction.UP));
+        assertThat(specs).containsExactlyInAnyOrder(
+                new RuleSpec(level.getId(), ProviderKey.BLIZZARD, "level", null, null),
+                new RuleSpec(mythic.getId(), ProviderKey.BLIZZARD, "mythicRating", new BigDecimal("2500"),
+                        RuleSpec.Direction.UP));
     }
 
     @Test
@@ -293,7 +298,7 @@ class GameEventRuleServiceTest {
     }
 
     @Test
-    void theSameThresholdOnAVariantAndItsParentCountsOnce() {
+    void theSameThresholdOnAVariantAndItsParentKeepsBothRulesNormalized() {
         GameBinding variant = binding(GameBinding.SourceType.BATTLENET, "WoW:Forever");
         GameBinding parent = binding(GameBinding.SourceType.BATTLENET, "WoW");
         when(bindings.findByUserAndSourceIdAndSourceType(user, "WoW:Forever", GameBinding.SourceType.BATTLENET))
@@ -303,7 +308,8 @@ class GameEventRuleServiceTest {
         when(rules.findByBindingIn(anyCollection())).thenReturn(List.of(
                 rule(variant, "blizzard", "level", "80", "UP"), rule(parent, "blizzard", "level", "80.0000", "UP")));
 
+        // each rule has its own line: the diff merges them into one event sent to both
         assertThat(service.rulesFor(user, new DetectedGame("WoW:Forever", GameBinding.SourceType.BATTLENET, "WoW")))
-                .hasSize(1);
+                .extracting(RuleSpec::threshold).containsExactly(new BigDecimal("80"), new BigDecimal("80"));
     }
 }

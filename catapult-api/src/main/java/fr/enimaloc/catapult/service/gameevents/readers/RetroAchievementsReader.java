@@ -35,6 +35,11 @@ public class RetroAchievementsReader implements StatsReader {
         return ProviderKey.RETROACHIEVEMENTS;
     }
 
+    @Override
+    public boolean producesAchievements() {
+        return true;
+    }
+
     /** An emulated game is never detected by a store or a console: the member sets it by hand. */
     @Override
     public boolean covers(DetectedGame game, String igdbId) {
@@ -56,7 +61,7 @@ public class RetroAchievementsReader implements StatsReader {
     }
 
     @Override
-    public ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats) {
+    public ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats, boolean matches) {
         return ReaderSupport.guarded(provider(), () -> {
             Optional<PlatformStats> game = ra.freshGame(user, Integer.parseInt(target.targetId()),
                     ReaderSupport.share(share, PollerShare.Pool.RETROACHIEVEMENTS));

@@ -9,6 +9,8 @@ import fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest;
 import fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto;
 import fr.enimaloc.catapult.common.error.ErrorCode;
 import fr.enimaloc.catapult.service.CustomBindingSave;
+import fr.enimaloc.catapult.service.WebhookDeletion;
+import fr.enimaloc.catapult.common.dto.webhook.WebhookUsageDto;
 
 import java.net.URI;
 import java.security.SecureRandom;
@@ -21,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /**
  * The mock member's webhooks: catapult-api's rules that the page shows (free limit, https only, the secret given
@@ -29,14 +32,22 @@ import java.util.UUID;
 class MockWebhooks {
 
     static final int FREE_LIMIT = 2;
+    /** What a webhook can subscribe to: channel events only, game events are routed by their rules. */
     static final List<String> EVENT_TYPES = List.of("category.changed_by_catapult", "category.changed_manually",
-            "stream.started", "bot.enabled", "bot.disabled", "game.none_detected", "raid.received_from_member",
-            "achievement.unlocked",
-            "stats.changed", "stats.threshold_crossed");
+            "stream.started", "bot.enabled", "bot.disabled", "game.none_detected", "raid.received_from_member");
+    /** What the Test button can send: every event, game events included. */
+    private static final List<String> TESTABLE_EVENT_TYPES = Stream.concat(EVENT_TYPES.stream(),
+            Stream.of("achievement.unlocked", "stats.changed", "stats.threshold_crossed", "match.ended")).toList();
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final Map<UUID, WebhookDto> webhooks = new LinkedHashMap<>();
     private final Map<UUID, List<WebhookDeliveryDto>> deliveries = new HashMap<>();
+    /** Where the member's game events go: a webhook routed there cannot be deleted. */
+    private final MockGameEvents gameEvents;
+
+    MockWebhooks(MockGameEvents gameEvents) {
+        this.gameEvents = gameEvents;
+    }
 
     synchronized WebhooksStateDto state(boolean premium, boolean premiumUi) {
         return new WebhooksStateDto(List.copyOf(webhooks.values()), premiumUi && !premium ? FREE_LIMIT : null,
@@ -78,9 +89,18 @@ class MockWebhooks {
         return new CustomBindingSave<>(200, dto, null);
     }
 
-    synchronized int delete(UUID id) {
+    /** Refused (409, with where) while a card or a default sends game events to it, as catapult-api does. */
+    synchronized WebhookDeletion delete(UUID id) {
+        if (!webhooks.containsKey(id)) {
+            return new WebhookDeletion(404);
+        }
+        List<WebhookUsageDto> usages = gameEvents.usagesOf(id);
+        if (!usages.isEmpty()) {
+            return new WebhookDeletion(409, usages);
+        }
         deliveries.remove(id);
-        return webhooks.remove(id) == null ? 404 : 204;
+        webhooks.remove(id);
+        return new WebhookDeletion(204);
     }
 
     synchronized CustomBindingSave<WebhookSecretDto> regenerateSecret(UUID id) {
@@ -93,7 +113,7 @@ class MockWebhooks {
         if (webhook == null) {
             return 404;
         }
-        if (request == null || !EVENT_TYPES.contains(request.event())) {
+        if (request == null || !TESTABLE_EVENT_TYPES.contains(request.event())) {
             return 400;
         }
         Instant now = Instant.now();

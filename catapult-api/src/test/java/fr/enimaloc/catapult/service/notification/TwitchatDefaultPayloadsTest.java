@@ -66,4 +66,11 @@ class TwitchatDefaultPayloadsTest {
         assertThat(TwitchatEventDefaults.SEEDED).doesNotContain(TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED,
                 TwitchatNotificationEventType.STAT_CHANGED, TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED);
     }
+
+    @Test
+    void matchEnded_hasADefaultMessageAndIsNotSeededForNewMembers() {
+        assertThat(TwitchatDefaultPayloads.DEFAULTS.get(TwitchatNotificationEventType.MATCH_ENDED).message())
+                .isEqualTo("{{summary}} sur {{gameName}}");
+        assertThat(TwitchatEventDefaults.SEEDED).doesNotContain(TwitchatNotificationEventType.MATCH_ENDED);
+    }
 }

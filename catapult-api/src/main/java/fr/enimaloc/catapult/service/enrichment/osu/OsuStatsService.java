@@ -7,6 +7,7 @@ import fr.enimaloc.catapult.service.enrichment.EnrichmentCache;
 import fr.enimaloc.catapult.service.enrichment.EnrichmentProperties;
 import fr.enimaloc.catapult.service.enrichment.EnrichmentSource;
 import fr.enimaloc.catapult.service.enrichment.FetchBudget;
+import fr.enimaloc.catapult.service.enrichment.UpstreamBudgetExceededException;
 import fr.enimaloc.catapult.service.enrichment.osu.OsuData.Me;
 import fr.enimaloc.catapult.service.enrichment.osu.OsuStats.Profile;
 import fr.enimaloc.catapult.service.enrichment.publisher.PublisherGames;
@@ -152,6 +153,47 @@ public class OsuStatsService {
                 // the scores off or failed: null, never an empty list that reads "no recent play"
                 detail && recent != null ? scores : null);
         return Optional.of(of(game, m.username() != null ? m.username() : account.getUsername(), profile));
+    }
+
+    /**
+     * The member's latest plays on their ruleset (the one of their link, else osu!'s default for them), passed and
+     * failed, newest first, read straight from osu! without the shared cache (neither read nor written) and never
+     * waiting for the osu! limiter; paced as every other read of a member ({@link OsuPlayerPacer}, under its own
+     * key). Empty when there is nothing to read (no application, the source off, no usable link).
+     *
+     * @throws UpstreamBudgetExceededException when {@code budget} refuses the call
+     * @throws OsuUnavailableException and the other osu! failures, the reading is then to be skipped
+     */
+    public Optional<List<OsuData.Score>> recentPlays(UserAccount user, FetchBudget budget) {
+        if (!credentials.available() || !properties.source(EnrichmentSource.OSU_PROFILE).enabled()
+                || !properties.source(EnrichmentSource.OSU_RECENT).enabled()) {
+            return Optional.empty();
+        }
+        Optional<OsuAccount> row = accounts.findById(user.getId()).filter(OsuAccount::usable);
+        if (row.isEmpty()) {
+            return Optional.empty();
+        }
+        UUID userId = user.getId();
+        long osuId = row.get().getOsuUserId();
+        String playmode = row.get().getPlaymode();
+        String ruleset = playmode != null && OsuData.RULESETS.contains(playmode) ? playmode : null;
+        AtomicBoolean refused = new AtomicBoolean();
+        List<OsuData.Score> plays;
+        try {
+            String key = "plays|u:" + userId + ":osu:" + osuId + ":" + (ruleset == null ? "default" : ruleset);
+            plays = pacer.pace(key, () -> {
+                if (!budget.tryAcquire()) {
+                    throw new UpstreamBudgetExceededException(budget.retryAfter());
+                }
+                return asMember(userId, refused, token -> client.recentPlays(osuId, ruleset, RECENT, token));
+            });
+        } catch (OsuUnavailableException e) {
+            if (refused.get()) {
+                return Optional.empty();
+            }
+            throw e;
+        }
+        return Optional.of(plays);
     }
 
     private static OsuStats.Score score(OsuData.Score s) {

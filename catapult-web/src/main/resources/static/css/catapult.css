@@ -3139,15 +3139,32 @@ mdui-text-field[data-title-highlight].title-highlighted::part(input) {
 .admin-em-facts dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 720px) { .admin-em-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 
-/* Webhooks card (channel-tab/webhooks.html, channel-webhooks.js) */
+/* A game card's "Events" panel and the settings' "Default events" card (channel-game-events.js) */
 .binding-events-panel { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .binding-events-open { align-self: flex-start; }
 .binding-events-body { display: flex; flex-direction: column; gap: 8px; }
 .game-events-hint { margin: 0; color: rgb(var(--mdui-color-on-surface-variant)); font-size: 0.875rem; }
-.game-event-rules { display: flex; flex-direction: column; gap: 4px; }
-.game-event-rule { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.game-event-rule-provider { font-size: 0.75rem; color: rgb(var(--mdui-color-on-surface-variant)); }
-.game-event-rule-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* Where each line goes (a card's panel, the settings' "Default events" card): lines by destinations. */
+.game-event-routes { overflow-x: auto; max-width: 100%; }
+.game-event-grid { border-collapse: collapse; font-size: 0.875rem; }
+.game-event-grid th, .game-event-grid td { padding: 4px 8px; text-align: left; vertical-align: middle; }
+.game-event-grid thead th { font-weight: 500; white-space: nowrap; }
+.game-event-grid tbody tr + tr { border-top: 1px solid rgb(var(--mdui-color-outline-variant)); }
+.game-event-grid.busy { opacity: 0.6; }
+.game-event-destination.disabled { color: rgb(var(--mdui-color-on-surface-variant)); }
+.game-event-destination-disabled { display: block; font-size: 0.75rem; font-weight: 400; font-style: italic; }
+.game-event-box { text-align: center; white-space: nowrap; }
+.game-event-box input { width: 18px; height: 18px; accent-color: rgb(var(--mdui-color-primary)); }
+.game-event-twitchat-warning { margin-left: 2px; color: rgb(var(--mdui-color-error)); vertical-align: middle; }
+.game-event-twitchat-warning mdui-icon { font-size: 18px; }
+.game-event-follows, .game-event-unavailable { color: rgb(var(--mdui-color-on-surface-variant)); }
+.game-event-unavailable { font-style: italic; }
+.game-event-line-actions { white-space: nowrap; text-align: right; }
+.game-event-block th { padding-top: 12px; font-weight: 600; }
+.game-event-no-destination { color: rgb(var(--mdui-color-primary)); }
+.game-event-rule-provider { display: block; font-size: 0.75rem; color: rgb(var(--mdui-color-on-surface-variant)); }
+.game-event-rule-label { overflow-wrap: anywhere; }
+.game-events-defaults-card .game-event-routes { margin-top: 4px; }
 .game-event-empty { margin: 0; font-style: italic; }
 .game-event-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .game-event-form select, .game-event-form input {
@@ -3157,6 +3174,8 @@ mdui-text-field[data-title-highlight].title-highlighted::part(input) {
 }
 .game-event-form input[name="threshold"] { width: 12em; }
 .game-event-form :disabled { opacity: 0.5; }
+
+/* Webhooks card (channel-tab/webhooks.html, channel-webhooks.js) */
 .webhooks-section { margin-top: 16px; }
 .webhooks-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .webhooks-card .title-row { display: flex; align-items: center; gap: 8px; }

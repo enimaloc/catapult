@@ -59,6 +59,47 @@ class SimulatedPublisherStatsTest {
     }
 
     @Test
+    void faceitLastMatchFollowsTheSimulatedMatches() {
+        SimulatedFaceitClient faceit = new SimulatedFaceitClient(clock);
+        var first = faceit.lastMatch(SimulatedFaceitClient.PLAYER_ID, "cs2").orElseThrow();
+        assertThat(first.finishedAt()).isBefore(Instant.parse("2026-12-04T12:00:00Z"));
+
+        clock.advance(Duration.ofMinutes(30));
+
+        var third = faceit.lastMatchNow(SimulatedFaceitClient.PLAYER_ID, "cs2").orElseThrow();
+        assertThat(third.matchId()).isNotEqualTo(first.matchId());
+        assertThat(third.won()).isFalse();
+        assertThat(third.finishedAt()).isEqualTo(Instant.parse("2026-12-04T12:30:00Z"));
+        assertThat(faceit.lastMatch(SimulatedFaceitClient.PLAYER_ID, "cs2")).contains(third);
+        assertThat(faceit.playerNow(SimulatedFaceitClient.PLAYER_ID).cs2().elo()).isEqualTo(1880);
+
+        clock.advance(Duration.ofMinutes(10));
+        var fourth = faceit.lastMatchNow(SimulatedFaceitClient.PLAYER_ID, "cs2").orElseThrow();
+        assertThat(fourth.matchId()).isNotEqualTo(third.matchId());
+        assertThat(fourth.won()).isTrue();
+    }
+
+    @Test
+    void osuPlaysComeEveryTenMinutes_everyThirdFailed() {
+        SimulatedOsuClient osu = new SimulatedOsuClient(clock);
+        var before = osu.recentPlays(SimulatedOsuClient.USER_ID, "osu", 5, "t");
+
+        clock.advance(Duration.ofMinutes(30));
+
+        var plays = osu.recentPlays(SimulatedOsuClient.USER_ID, "osu", 5, "t");
+        assertThat(plays).hasSize(5);
+        assertThat(plays.getFirst().passed()).isFalse();
+        assertThat(plays.getFirst().endedAt()).isEqualTo(Instant.parse("2026-12-04T12:30:00Z"));
+        assertThat(plays.get(1).passed()).isTrue();
+        assertThat(plays).extracting(s -> s.id()).doesNotHaveDuplicates();
+        assertThat(plays.subList(3, 5)).isEqualTo(before.subList(0, 2));
+        assertThat(osu.recentPlays(SimulatedOsuClient.USER_ID, "osu", 5, "t")).isEqualTo(plays);
+        // the passed plays only
+        assertThat(osu.recentScores(SimulatedOsuClient.USER_ID, "osu", 5, "t")).allMatch(s -> s.passed())
+                .first().extracting(s -> s.endedAt()).isEqualTo(Instant.parse("2026-12-04T12:20:00Z"));
+    }
+
+    @Test
     void riotRanksCrossDivisions() {
         SimulatedRiotClient riot = new SimulatedRiotClient(clock);
         RiotPlatform platform = RiotPlatform.values()[0];
@@ -70,6 +111,34 @@ class SimulatedPublisherStatsTest {
         var solo = riot.lolLeague(platform, "p", "k").getFirst();
         assertThat(solo).extracting(e -> e.tier(), e -> e.rank(), e -> e.leaguePoints(), e -> e.wins())
                 .containsExactly("GOLD", "I", 9, 65);
+    }
+
+    @Test
+    void riotMatchesComeEveryTenMinutesWithStableIdsAndMatchTheLp() {
+        SimulatedRiotClient riot = new SimulatedRiotClient(clock);
+        RiotPlatform.Cluster europe = RiotPlatform.Cluster.EUROPE;
+        assertThat(riot.lolMatchIds(europe, "p", 5, "k")).isEmpty();
+
+        clock.advance(Duration.ofMinutes(30));
+
+        var ids = riot.lolMatchIds(europe, "p", 5, "k");
+        assertThat(ids).hasSize(3);
+        assertThat(riot.lolMatchIds(europe, "p", 5, "k")).isEqualTo(ids);
+        var latest = riot.lolMatch(europe, ids.getFirst(), "p", "k").orElseThrow();
+        assertThat(latest.win()).isFalse();
+        assertThat(latest.gameEnd()).isEqualTo(Instant.parse("2026-12-04T12:30:00Z"));
+        assertThat(latest.queueId()).isEqualTo(420);
+        assertThat(riot.lolMatch(europe, ids.get(1), "p", "k").orElseThrow().win()).isTrue();
+        assertThat(riot.lolMatch(europe, "SIML_99", "p", "k")).isEmpty();
+        // two won (+22 each), one lost (-18): Gold II 57 LP + 26
+        assertThat(riot.lolLeague(RiotPlatform.EUW1, "p", "k").getFirst().leaguePoints()).isEqualTo(83);
+
+        clock.advance(Duration.ofMinutes(60));
+        assertThat(riot.lolMatchIds(europe, "p", 5, "k")).hasSize(5).doesNotContain(ids.get(2));
+        var tftIds = riot.tftMatchIds(europe, "p", 5, "k");
+        assertThat(tftIds).hasSize(5);
+        assertThat(riot.tftMatch(europe, tftIds.getFirst(), "p", "k").orElseThrow().placement()).isGreaterThan(4);
+        assertThat(riot.tftMatch(europe, tftIds.get(1), "p", "k").orElseThrow().placement()).isLessThanOrEqualTo(4);
     }
 
     @Test

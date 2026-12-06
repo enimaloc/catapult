@@ -1,6 +1,7 @@
 package fr.enimaloc.catapult.domain.webhook;
 
 import fr.enimaloc.catapult.domain.account.UserAccount;
+import fr.enimaloc.catapult.event.outbound.OutboundEventType;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -71,8 +72,14 @@ public class Webhook {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    /** Whether it receives the event named {@code eventName} (its public name). */
+    /**
+     * Whether its global subscription covers the channel event named {@code eventName} (its public name). A game
+     * event is never covered, not even by {@link #ALL_EVENTS}: it reaches a webhook only through a rule.
+     */
     public boolean subscribesTo(String eventName) {
+        if (OutboundEventType.isGameEventWire(eventName)) {
+            return false;
+        }
         if (ALL_EVENTS.equals(events)) {
             return true;
         }

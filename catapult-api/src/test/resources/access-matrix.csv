@@ -189,6 +189,12 @@ GET,/api/internal/users/{userId}/webhooks/{webhookId}/deliveries,,,401,401,403,4
 GET,/api/internal/users/{userId}/bindings/{bindingId}/event-rules,,,401,401,403,403,GATED,403,401
 POST,/api/internal/users/{userId}/bindings/{bindingId}/event-rules,,"{""provider"":""faceit"",""statKey"":""elo""}",401,401,403,403,GATED,403,401
 DELETE,/api/internal/users/{userId}/bindings/{bindingId}/event-rules/{ruleId},,,401,401,403,403,GATED,403,401
+GET,/api/internal/users/{userId}/bindings/{bindingId}/event-routes,,,401,401,403,403,GATED,403,401
+PUT,/api/internal/users/{userId}/bindings/{bindingId}/event-routes,,"{""kind"":""MATCH_ENDED"",""destination"":""TWITCHAT"",""on"":true}",401,401,403,403,GATED,403,401
+POST,/api/internal/users/{userId}/bindings/{bindingId}/event-routes/reset,,"{""kind"":""MATCH_ENDED""}",401,401,403,403,GATED,403,401
+GET,/api/internal/users/{userId}/event-routes/defaults,,,401,401,403,403,GATED,403,401
+PUT,/api/internal/users/{userId}/event-routes/defaults,,"{""scope"":""ALL_GAMES"",""kind"":""MATCH_ENDED"",""destination"":""TWITCHAT"",""on"":true}",401,401,403,403,GATED,403,401
+POST,/api/internal/users/{userId}/event-routes/defaults/reset,,"{""scope"":""ALL_GAMES"",""kind"":""MATCH_ENDED""}",401,401,403,403,GATED,403,401
 GET,/api/internal/users/{userId}/dtdd-mapping,,,401,401,403,PASS,PASS,403,401
 POST,/api/internal/users/{userId}/game/recheck,,,401,401,403,403,PASS,403,401
 GET,/api/internal/users/{userId}/games,,,401,401,403,PASS,PASS,403,401

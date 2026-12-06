@@ -9,6 +9,7 @@ import fr.enimaloc.catapult.service.enrichment.EnrichmentCache;
 import fr.enimaloc.catapult.service.enrichment.EnrichmentProperties;
 import fr.enimaloc.catapult.service.enrichment.EnrichmentSource;
 import fr.enimaloc.catapult.service.enrichment.FetchBudget;
+import fr.enimaloc.catapult.service.enrichment.UpstreamBudgetExceededException;
 import fr.enimaloc.catapult.service.enrichment.faceit.FaceitModels.GameProfile;
 import fr.enimaloc.catapult.service.enrichment.faceit.FaceitModels.LastMatch;
 import fr.enimaloc.catapult.service.enrichment.faceit.FaceitModels.Lifetime;
@@ -133,6 +134,56 @@ public class FaceitStatsService {
                 lifetime == null ? null : lifetime.longestWinStreak(), last,
                 detail && lifetime != null ? lifetime.recentResults() : null);
         return Optional.of(new FaceitStats(Status.OK, game, found.nickname(), cs2, null));
+    }
+
+    /**
+     * The member's last match on {@code game} read straight from FACEIT, without the shared cache (neither read nor
+     * written) and never waiting for the FACEIT limiter; empty when there is nothing to read (the source or the last
+     * match off, no key in the pool, no nickname declared) or when the member played none.
+     *
+     * @throws UpstreamBudgetExceededException when {@code budget} refuses the call
+     * @throws FaceitUnavailableException and the other FACEIT failures, the reading is then to be skipped
+     */
+    public Optional<LastMatch> lastMatch(UserAccount user, FaceitGame game, FetchBudget budget) {
+        if (!properties.source(EnrichmentSource.FACEIT_LAST_MATCH).enabled()) {
+            return Optional.empty();
+        }
+        Optional<String> playerId = playerId(user);
+        if (playerId.isEmpty()) {
+            return Optional.empty();
+        }
+        charge(budget);
+        return client.lastMatchNow(playerId.get(), game.faceitId());
+    }
+
+    /**
+     * The member's Counter-Strike 2 Elo read straight from FACEIT, as {@link #lastMatch} reads; empty when there is
+     * nothing to read or the player has no CS2 profile.
+     *
+     * @throws UpstreamBudgetExceededException when {@code budget} refuses the call
+     */
+    public Optional<Integer> freshElo(UserAccount user, FetchBudget budget) {
+        Optional<String> playerId = playerId(user);
+        if (playerId.isEmpty()) {
+            return Optional.empty();
+        }
+        charge(budget);
+        GameProfile profile = client.playerNow(playerId.get()).cs2();
+        return Optional.ofNullable(profile == null ? null : profile.elo());
+    }
+
+    /** The FACEIT player id of the member, when FACEIT can be read for them at all. */
+    private Optional<String> playerId(UserAccount user) {
+        if (!available() || !properties.source(EnrichmentSource.FACEIT_PLAYER).enabled()) {
+            return Optional.empty();
+        }
+        return accounts.findById(user.getId()).map(FaceitAccount::getPlayerId);
+    }
+
+    private static void charge(FetchBudget budget) {
+        if (!budget.tryAcquire()) {
+            throw new UpstreamBudgetExceededException(budget.retryAfter());
+        }
     }
 
     /**

@@ -23,4 +23,13 @@ class TwitchatEventsTest {
                 "statName", "oldValue", "newValue", "threshold");
         assertThat(TwitchatEvents.ACTIONS.get("STAT_CHANGED")).isEmpty();
     }
+
+    @Test
+    void matchEndedOffersTheMatchVariables() {
+        assertThat(TwitchatEvents.ALL).contains("MATCH_ENDED");
+        assertThat(TwitchatEvents.VARIABLES.get("MATCH_ENDED")).containsExactly("gameName", "provider", "result",
+                "summary", "champion", "kda", "lpDelta", "map", "score", "eloDelta", "pp", "accuracy", "rank",
+                "opponent", "ratingDelta");
+        assertThat(TwitchatEvents.ACTIONS.get("MATCH_ENDED")).isEmpty();
+    }
 }

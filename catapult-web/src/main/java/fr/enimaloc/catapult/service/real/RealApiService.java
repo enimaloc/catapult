@@ -158,6 +158,7 @@ import fr.enimaloc.catapult.common.dto.binding.CustomBindingSaveResult;
 import fr.enimaloc.catapult.common.dto.binding.CustomBindingsStateDto;
 import fr.enimaloc.catapult.service.ActivationOutcome;
 import fr.enimaloc.catapult.service.CustomBindingSave;
+import fr.enimaloc.catapult.service.WebhookDeletion;
 import tools.jackson.databind.JsonNode;
 import fr.enimaloc.catapult.service.ApiService;
 import fr.enimaloc.catapult.common.error.ErrorCode;
@@ -2190,6 +2191,48 @@ public class RealApiService implements ApiService {
     }
 
     @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> gameEventRoutes(String username, UUID bindingId) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.GET,
+                "/api/internal/users/{userId}/bindings/{bindingId}/event-routes", null, JsonNode.class, userId, bindingId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto.class);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> setGameEventRoute(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.EventRouteRequest request) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.PUT,
+                "/api/internal/users/{userId}/bindings/{bindingId}/event-routes", request, JsonNode.class, userId, bindingId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto.class);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> resetGameEventRoute(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.EventLineResetRequest request) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.POST,
+                "/api/internal/users/{userId}/bindings/{bindingId}/event-routes/reset", request, JsonNode.class, userId, bindingId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto.class);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> defaultEventRoutes(String username) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.GET,
+                "/api/internal/users/{userId}/event-routes/defaults", null, JsonNode.class, userId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto.class);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> setDefaultEventRoute(String username, fr.enimaloc.catapult.common.dto.gameevents.EventRouteRequest request) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.PUT,
+                "/api/internal/users/{userId}/event-routes/defaults", request, JsonNode.class, userId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto.class);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> resetDefaultEventRoute(String username, fr.enimaloc.catapult.common.dto.gameevents.EventLineResetRequest request) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.POST,
+                "/api/internal/users/{userId}/event-routes/defaults/reset", request, JsonNode.class, userId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto.class);
+    }
+
+    @Override
     public fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto webhooks(String username) {
         return readChannel(username, id -> client.getResult("/api/internal/users/{userId}/webhooks",
                 fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto.class, id));
@@ -2210,9 +2253,13 @@ public class RealApiService implements ApiService {
     }
 
     @Override
-    public int deleteWebhook(String username, UUID id) {
-        return onChannel(username, userId -> client.delete("/api/internal/users/{userId}/webhooks/{webhookId}",
-                userId, id), status -> status);
+    public WebhookDeletion deleteWebhook(String username, UUID id) {
+        ApiClient.Result<Void> result = onChannel(username, userId -> client.call(HttpMethod.DELETE,
+                "/api/internal/users/{userId}/webhooks/{webhookId}", null, Void.class, userId, id),
+                status -> new ApiClient.Result<>(status, null));
+        fr.enimaloc.catapult.common.dto.webhook.WebhookUsageDto[] usages = result.error() == null ? null
+                : result.error().property("usages", fr.enimaloc.catapult.common.dto.webhook.WebhookUsageDto[].class);
+        return new WebhookDeletion(result.status(), usages == null ? null : List.of(usages));
     }
 
     @Override

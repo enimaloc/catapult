@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.enrichment.chess;
 
+import fr.enimaloc.catapult.service.enrichment.RefusedLocally;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -83,6 +84,41 @@ class ChessRateLimiterTest {
 
         releaseFirst.countDown();
         first.get(2, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void tryCall_neverWaits_aBusySlotIsRefusedAtOnce() throws Exception {
+        ChessRateLimiter limiter = new ChessRateLimiter(Duration.ofSeconds(5), Clock.systemUTC());
+        CountDownLatch inFirst = new CountDownLatch(1);
+        CountDownLatch releaseFirst = new CountDownLatch(1);
+        CompletableFuture<String> first = CompletableFuture.supplyAsync(() -> limiter.call(ChessSite.LICHESS, () -> {
+            inFirst.countDown();
+            await(releaseFirst);
+            return "first";
+        }));
+        assertThat(inFirst.await(2, TimeUnit.SECONDS)).isTrue();
+
+        long started = System.nanoTime();
+        assertThatThrownBy(() -> limiter.tryCall(ChessSite.LICHESS, () -> "second"))
+                .isInstanceOf(ChessUnavailableException.class).isInstanceOf(RefusedLocally.class);
+        // refused at once although the waiting route would have waited up to 5 s
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(1));
+
+        releaseFirst.countDown();
+        first.get(2, TimeUnit.SECONDS);
+        assertThat(limiter.tryCall(ChessSite.LICHESS, () -> "free")).isEqualTo("free");
+    }
+
+    @Test
+    void tryCall_isRefusedWhileTheSiteIsPaused() {
+        MutableClock clock = new MutableClock();
+        ChessRateLimiter limiter = new ChessRateLimiter(Duration.ofMillis(50), clock);
+        limiter.pause(ChessSite.CHESSCOM, Duration.ofSeconds(60));
+
+        assertThatThrownBy(() -> limiter.tryCall(ChessSite.CHESSCOM, () -> "x"))
+                .isInstanceOf(ChessUnavailableException.class);
+        clock.now = clock.now.plusSeconds(61);
+        assertThat(limiter.tryCall(ChessSite.CHESSCOM, () -> "x")).isEqualTo("x");
     }
 
     @Test

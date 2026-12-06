@@ -99,7 +99,7 @@ class TwitchatEventFormsTest {
         IntegrationNode.Collapse collapse = (IntegrationNode.Collapse) section;
         assertThat(collapse.items()).extracting(IntegrationNode.Collapse.Item::value).containsExactly(
                 "CATEGORY_CHANGED_BY_CATAPULT", "CATEGORY_CHANGED_MANUALLY", "STREAM_STARTED", "BOT_ENABLED", "BOT_DISABLED", "NO_GAME_DETECTED", "NOTIFICATION",
-                "RAIDED_BY_MEMBER", "ACHIEVEMENT_UNLOCKED", "STAT_CHANGED", "STAT_THRESHOLD_CROSSED");
+                "RAIDED_BY_MEMBER", "ACHIEVEMENT_UNLOCKED", "STAT_CHANGED", "STAT_THRESHOLD_CROSSED", "MATCH_ENDED");
         assertThat(collapse.items().get(2).text().args()).containsExactly(1);
         assertThat(collapse.items().get(5).text().args()).containsExactly(0);
     }

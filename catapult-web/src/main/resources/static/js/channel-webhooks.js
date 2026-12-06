@@ -28,6 +28,23 @@ window.CatapultWebhooks = (function () {
         };
     }
 
+    /**
+     * Where a refused deletion says the webhook is still used: the games' names (the scope's block for a default),
+     * each with its kind of event or its rule's label, joined "a, b and c", in the card's labels.
+     */
+    function usageMessage(usages, labels) {
+        const places = usages.map(usage => {
+            const where = usage.scope === "ALL_GAMES" ? labels.labelScopeAllGames
+                : usage.scope === "INCOMPLETE" ? labels.labelScopeIncomplete : usage.gameName;
+            const kind = usage.line === "RULE" ? usage.ruleLabel
+                : labels["labelLine" + usage.line.split("_").map(w => w.charAt(0) + w.slice(1).toLowerCase()).join("")];
+            return `${where} (${kind})`;
+        });
+        const list = places.length < 2 ? places.join("")
+            : places.slice(0, -1).join(", ") + " " + labels.labelAnd + " " + places[places.length - 1];
+        return labels.labelInUse.replace("{0}", list);
+    }
+
     /** A delivery's outcome: its status's label, with the HTTP code or else the error. */
     function deliveryLabel(delivery, labels) {
         const key = "status" + delivery.status.charAt(0) + delivery.status.slice(1).toLowerCase();
@@ -132,7 +149,9 @@ window.CatapultWebhooks = (function () {
                 if (answer.ok) return answer;
                 const problem = await answer.json().catch(() => null);
                 const code = problem?.code;
-                CatapultChannel.showError(code === "limit_reached" ? labels.labelLimitReached
+                CatapultChannel.showError(code === "webhook_in_use" && Array.isArray(problem.usages)
+                    ? usageMessage(problem.usages, labels)
+                    : code === "limit_reached" ? labels.labelLimitReached
                     : code === "webhook_url_invalid" ? labels.labelUrlInvalid
                         : answer.status === 429 ? labels.labelTooMany
                         : answer.status === 400 ? labels.labelInvalid : labels.labelUnavailable);
@@ -237,5 +256,5 @@ window.CatapultWebhooks = (function () {
     document.addEventListener("catapult:render", bind);
     document.addEventListener("catapult:lazy", bind);
 
-    return { attach, buildRequest, deliveryLabel };
+    return { attach, buildRequest, deliveryLabel, usageMessage };
 })();

@@ -283,4 +283,22 @@ class HttpOsuClientTest {
                 .isInstanceOf(IllegalArgumentException.class);
         server.verify();
     }
+
+    @Test
+    void recentPlays_includeTheFailedOnes_andNeverWaitForTheLimiter() throws IOException {
+        when(limiter.tryAcquireNow()).thenReturn(true);
+        server.expect(requestTo(
+                        "https://osu.ppy.sh/api/v2/users/7562902/scores/recent?include_fails=1&limit=5&mode=osu"))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer member-token"))
+                .andRespond(withSuccess(fixture("scores-recent.json"), MediaType.APPLICATION_JSON));
+
+        assertThat(client.recentPlays(7_562_902L, "osu", 5, "member-token")).hasSize(2);
+        assertThat(acquired).hasValue(0);
+
+        when(limiter.tryAcquireNow()).thenReturn(false);
+        assertThatThrownBy(() -> client.recentPlays(7_562_902L, "osu", 5, "member-token"))
+                .isInstanceOf(OsuUnavailableException.class);
+        assertThat(acquired).hasValue(0);
+        server.verify();
+    }
 }

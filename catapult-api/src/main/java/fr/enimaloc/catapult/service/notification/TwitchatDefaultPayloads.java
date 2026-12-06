@@ -58,7 +58,9 @@ public final class TwitchatDefaultPayloads {
                     new LinkedHashMap<>())),
             Map.entry(TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED, new TwitchatDefaultPayload(
                     "{{statName}} a passé {{threshold}} ({{newValue}})", "message", "info", "Catapult",
-                    new LinkedHashMap<>()))
+                    new LinkedHashMap<>())),
+            Map.entry(TwitchatNotificationEventType.MATCH_ENDED, new TwitchatDefaultPayload(
+                    "{{summary}} sur {{gameName}}", "message", "info", "Catapult", new LinkedHashMap<>()))
     );
 
     // Preserves declaration order for the `actions` map of each event type, so prefill/UI

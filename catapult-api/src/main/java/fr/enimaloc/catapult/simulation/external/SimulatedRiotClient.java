@@ -5,8 +5,10 @@ import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.Champion;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.Champions;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.LeagueEntry;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.LiveGame;
+import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.LolMatch;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.LolSummoner;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.RiotAccountRef;
+import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.TftMatch;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotNotFoundException;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotPlatform;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotPlatform.Cluster;
@@ -17,6 +19,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -27,7 +30,8 @@ import java.util.Optional;
  * which Riot does not know; each summoner is level 312, Gold II in solo queue, playing Aatrox now, and Platinum IV in
  * Teamfight Tactics. Data Dragon answers patch 16.23.1 with three champions.
  * Its solo queue and Teamfight Tactics ranks then move with a simulated match every 10 minutes (see
- * {@link SimulatedMatches}).
+ * {@link SimulatedMatches}), which the match routes list ({@code SIML_<n>} in solo queue, {@code SIMT_<n>} in ranked
+ * Teamfight Tactics): won or lost as the ranks moved, a top 4 for a won Teamfight Tactics match.
  */
 @Primary
 @Component
@@ -36,6 +40,12 @@ public class SimulatedRiotClient implements RiotClient {
 
     static final String VERSION = "16.23.1";
 
+
+    private static final String LOL_PREFIX = "SIML_";
+    private static final String TFT_PREFIX = "SIMT_";
+    private static final List<String> CHAMPIONS = List.of("Aatrox", "Ahri", "MonkeyKing");
+    /** A simulated match lasts 9 minutes, ending on its 10-minute mark. */
+    private static final int DURATION_SECONDS = 540;
 
     private final SimulatedMatches matches;
 
@@ -74,6 +84,16 @@ public class SimulatedRiotClient implements RiotClient {
     }
 
     @Override
+    public List<LeagueEntry> lolLeagueNow(RiotPlatform platform, String puuid, String keyId) {
+        return lolLeague(platform, puuid, keyId);
+    }
+
+    @Override
+    public List<LeagueEntry> tftLeagueNow(RiotPlatform platform, String puuid, String keyId) {
+        return tftLeague(platform, puuid, keyId);
+    }
+
+    @Override
     public List<LeagueEntry> tftLeague(RiotPlatform platform, String puuid, String keyId) {
         return List.of(ranked("RANKED_TFT", "PLATINUM", "IV", 3, 22, 71, 30, 25));
     }
@@ -92,6 +112,56 @@ public class SimulatedRiotClient implements RiotClient {
         int ladder = Math.max(0, Math.min(TIERS.size() * 400 - 1, matches.rating(start, gain, loss)));
         return new LeagueEntry(queue, TIERS.get(ladder / 400), DIVISIONS.get(ladder % 400 / 100), ladder % 100,
                 wins + matches.won(), losses + matches.lost());
+    }
+
+    @Override
+    public List<String> lolMatchIds(Cluster cluster, String puuid, int count, String keyId) {
+        return ids(LOL_PREFIX, count);
+    }
+
+    @Override
+    public Optional<LolMatch> lolMatch(Cluster cluster, String matchId, String puuid, String keyId) {
+        return number(LOL_PREFIX, matchId).map(n -> {
+            boolean won = !matches.lostMatch(n);
+            Instant end = matches.endOf(n);
+            return new LolMatch(matchId, 420, end.minusSeconds(DURATION_SECONDS), end, DURATION_SECONDS,
+                    CHAMPIONS.get(n % CHAMPIONS.size()), won ? 8 : 2, won ? 2 : 7, won ? 11 : 3,
+                    won ? 202 : 150, won);
+        });
+    }
+
+    @Override
+    public List<String> tftMatchIds(Cluster cluster, String puuid, int count, String keyId) {
+        return ids(TFT_PREFIX, count);
+    }
+
+    @Override
+    public Optional<TftMatch> tftMatch(Cluster cluster, String matchId, String puuid, String keyId) {
+        return number(TFT_PREFIX, matchId).map(n -> new TftMatch(matchId, 1100,
+                matches.endOf(n).minusSeconds(DURATION_SECONDS), DURATION_SECONDS,
+                matches.lostMatch(n) ? 5 + n % 4 : 1 + n % 4));
+    }
+
+    /** The ids of the latest {@code count} matches played, most recent first. */
+    private List<String> ids(String prefix, int count) {
+        List<String> ids = new ArrayList<>();
+        for (int n = matches.played(); n >= 1 && ids.size() < count; n--) {
+            ids.add(prefix + n);
+        }
+        return ids;
+    }
+
+    /** The number of a match played so far, from its id. */
+    private Optional<Integer> number(String prefix, String matchId) {
+        if (matchId == null || !matchId.startsWith(prefix)) {
+            return Optional.empty();
+        }
+        try {
+            int n = Integer.parseInt(matchId.substring(prefix.length()));
+            return n >= 1 && n <= matches.played() ? Optional.of(n) : Optional.empty();
+        } catch (NumberFormatException e) {
+            return Optional.empty();
+        }
     }
 
     @Override

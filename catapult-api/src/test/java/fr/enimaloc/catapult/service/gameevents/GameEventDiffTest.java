@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.gameevents;
 
+import fr.enimaloc.catapult.domain.gameevents.EventLineKind;
 import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Achievement;
 import fr.enimaloc.catapult.service.gameevents.GameEventDiff.DiffResult;
 import org.junit.jupiter.api.Test;
@@ -10,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -32,11 +34,25 @@ class GameEventDiffTest {
     }
 
     private static DiffResult diff(Snapshot before, Snapshot after, Set<String> notable, List<RuleSpec> rules) {
-        return GameEventDiff.diff(P, before, after, notable, rules, 10);
+        return GameEventDiff.diff(P, before, after, notable, rules, 10, 5, SESSION_START);
+    }
+
+    private static final Instant SESSION_START = Instant.parse("2026-12-03T20:00:00Z");
+
+    private static Match match(String id, String endedAt) {
+        return new Match(id, null, Instant.parse(endedAt), "win", 1800, "summary " + id, Map.of());
+    }
+
+    private static Snapshot matches(Match... matches) {
+        return new Snapshot(Map.of(), Map.of(), List.of(matches));
+    }
+
+    private static List<String> matchIds(DiffResult result) {
+        return result.events().stream().map(e -> ((GameEvent.MatchEnded) e).match().id()).toList();
     }
 
     private static RuleSpec threshold(String key, String value, RuleSpec.Direction direction) {
-        return new RuleSpec(P, key, new BigDecimal(value), direction);
+        return new RuleSpec(UUID.randomUUID(), P, key, new BigDecimal(value), direction);
     }
 
     @Test
@@ -107,7 +123,7 @@ class GameEventDiffTest {
     void ruleWithoutThresholdEmitsStatChange() {
         List<GameEvent> events = diff(snapshot(List.of(), stat("total_kills", "1")),
                 snapshot(List.of(), stat("total_kills", "2")), Set.of(),
-                List.of(new RuleSpec(P, "total_kills", null, null))).events();
+                List.of(new RuleSpec(UUID.randomUUID(), P, "total_kills", null, null))).events();
 
         assertThat(events).singleElement().isInstanceOf(GameEvent.StatChanged.class);
     }
@@ -116,7 +132,7 @@ class GameEventDiffTest {
     void notableAndRuleNoDuplicate() {
         List<GameEvent> events = diff(snapshot(List.of(), stat("gamerscore", "1")),
                 snapshot(List.of(), stat("gamerscore", "2")), Set.of("gamerscore"),
-                List.of(new RuleSpec(P, "gamerscore", null, null))).events();
+                List.of(new RuleSpec(UUID.randomUUID(), P, "gamerscore", null, null))).events();
 
         assertThat(events).hasSize(1);
     }
@@ -180,6 +196,137 @@ class GameEventDiffTest {
     @Test
     void rulesOfAnotherProviderAreIgnored() {
         assertThat(diff(snapshot(List.of(), stat("elo", "1")), snapshot(List.of(), stat("elo", "2")), Set.of(),
-                List.of(new RuleSpec(ProviderKey.FACEIT, "elo", null, null))).events()).isEmpty();
+                List.of(new RuleSpec(UUID.randomUUID(), ProviderKey.FACEIT, "elo", null, null))).events()).isEmpty();
+    }
+
+    @Test
+    void anAchievementComesFromTheAchievementsLine() {
+        List<GameEvent> events = diff(snapshot(List.of(), Map.of()), snapshot(List.of(unlocked("1", null)), Map.of()),
+                Set.of(), List.of()).events();
+
+        assertThat(events).singleElement().extracting(GameEvent::origins)
+                .isEqualTo(Set.of(Origin.ACHIEVEMENTS));
+    }
+
+    @Test
+    void aNotableStatComesFromTheNotableStatsLine() {
+        List<GameEvent> events = diff(snapshot(List.of(), stat("elo", "1")), snapshot(List.of(), stat("elo", "2")),
+                Set.of("elo"), List.of()).events();
+
+        assertThat(events).singleElement().extracting(GameEvent::origins)
+                .isEqualTo(Set.of(Origin.NOTABLE_STATS));
+    }
+
+    @Test
+    void notableStatAlsoFollowedByARuleIsOneEventWithTwoOrigins() {
+        UUID ruleId = UUID.randomUUID();
+        List<GameEvent> events = diff(snapshot(List.of(), stat("gamerscore", "1")),
+                snapshot(List.of(), stat("gamerscore", "2")), Set.of("gamerscore"),
+                List.of(new RuleSpec(ruleId, P, "gamerscore", null, null))).events();
+
+        assertThat(events).singleElement().isInstanceOfSatisfying(GameEvent.StatChanged.class, changed ->
+                assertThat(changed.origins()).containsExactlyInAnyOrder(Origin.NOTABLE_STATS,
+                        new Origin(EventLineKind.RULE, ruleId)));
+    }
+
+    @Test
+    void aThresholdComesFromItsRule() {
+        UUID ruleId = UUID.randomUUID();
+        List<GameEvent> events = diff(snapshot(List.of(), stat("elo", "990")), snapshot(List.of(), stat("elo", "1010")),
+                Set.of(), List.of(new RuleSpec(ruleId, P, "elo", new BigDecimal("1000"), RuleSpec.Direction.UP)))
+                .events();
+
+        assertThat(events).singleElement().extracting(GameEvent::origins)
+                .isEqualTo(Set.of(new Origin(EventLineKind.RULE, ruleId)));
+    }
+
+    @Test
+    void theSameThresholdOnAVariantAndItsParentIsOneEventWithBothRules() {
+        UUID variant = UUID.randomUUID();
+        UUID parent = UUID.randomUUID();
+        List<GameEvent> events = diff(snapshot(List.of(), stat("elo", "990")), snapshot(List.of(), stat("elo", "1010")),
+                Set.of(), List.of(new RuleSpec(variant, P, "elo", new BigDecimal("1000"), RuleSpec.Direction.UP),
+                        new RuleSpec(parent, P, "elo", new BigDecimal("1000.0000"), RuleSpec.Direction.UP)))
+                .events();
+
+        assertThat(events).singleElement().extracting(GameEvent::origins).isEqualTo(Set.of(
+                new Origin(EventLineKind.RULE, variant), new Origin(EventLineKind.RULE, parent)));
+    }
+
+    @Test
+    void newMatchAfterSessionStartIsOneEvent() {
+        Match fresh = match("m2", "2026-12-03T20:30:00Z");
+        DiffResult result = diff(matches(match("m1", "2026-12-03T20:10:00Z")),
+                matches(fresh, match("m1", "2026-12-03T20:10:00Z")), Set.of(), List.of());
+
+        assertThat(result.events()).containsExactly(new GameEvent.MatchEnded(P, fresh, Set.of(Origin.MATCH_ENDED)));
+        assertThat(result.events().getFirst().origins()).containsExactly(Origin.MATCH_ENDED);
+    }
+
+    @Test
+    void matchesAreEmittedOldestFirst() {
+        DiffResult result = diff(matches(), matches(match("c", "2026-12-03T20:50:00Z"),
+                match("a", "2026-12-03T20:10:00Z"), match("b", "2026-12-03T20:30:00Z")), Set.of(), List.of());
+
+        assertThat(matchIds(result)).containsExactly("a", "b", "c");
+    }
+
+    @Test
+    void matchEndedBeforeTheSessionStartIsIgnored() {
+        DiffResult result = diff(matches(), matches(match("late", "2026-12-03T20:05:00Z"),
+                match("old", "2026-12-03T19:55:00Z")), Set.of(), List.of());
+
+        assertThat(matchIds(result)).containsExactly("late");
+    }
+
+    @Test
+    void moreThanFiveNewMatchesIsABurst() {
+        Match[] six = new Match[6];
+        for (int i = 0; i < six.length; i++) {
+            six[i] = match("m" + i, "2026-12-03T20:0" + i + ":30Z");
+        }
+        DiffResult burst = diff(matches(), matches(six), Set.of(), List.of());
+        DiffResult five = diff(matches(), matches(java.util.Arrays.copyOf(six, 5)), Set.of(), List.of());
+
+        assertThat(burst.events()).isEmpty();
+        assertThat(burst.matchBurst()).isTrue();
+        assertThat(burst.burst()).isFalse();
+        assertThat(matchIds(five)).hasSize(5);
+        assertThat(five.matchBurst()).isFalse();
+    }
+
+    @Test
+    void aMatchBurstKeepsTheOtherEvents() {
+        Match[] six = new Match[6];
+        for (int i = 0; i < six.length; i++) {
+            six[i] = match("m" + i, "2026-12-03T20:0" + i + ":30Z");
+        }
+        DiffResult result = diff(new Snapshot(Map.of(), stat("gamerscore", "1"), List.of()),
+                new Snapshot(Map.of(), stat("gamerscore", "2"), List.of(six)), Set.of("gamerscore"), List.of());
+
+        assertThat(result.matchBurst()).isTrue();
+        assertThat(result.events()).singleElement().isInstanceOf(GameEvent.StatChanged.class);
+    }
+
+    @Test
+    void firstReadingEmitsNoMatch() {
+        DiffResult result = diff(null, matches(match("m1", "2026-12-03T20:30:00Z")), Set.of(), List.of());
+
+        assertThat(result.events()).isEmpty();
+        assertThat(result.matchBurst()).isFalse();
+    }
+
+    @Test
+    void aSnapshotKeepsTheTenMostRecentMatchesFirst() {
+        List<Match> twelve = new java.util.ArrayList<>();
+        for (int i = 10; i < 22; i++) {
+            twelve.add(match("m" + i, "2026-12-03T20:" + i + ":00Z"));
+        }
+
+        Snapshot snapshot = new Snapshot(Map.of(), Map.of(), twelve);
+
+        assertThat(snapshot.matches()).extracting(Match::id)
+                .containsExactly("m21", "m20", "m19", "m18", "m17", "m16", "m15", "m14", "m13", "m12");
+        assertThat(new Snapshot(Map.of(), Map.of()).matches()).isEmpty();
     }
 }

@@ -41,24 +41,26 @@ public class GameEventRuleService {
     private final SteamStatsService steam;
     private final GameEventSources sources;
     private final GameEventsProperties properties;
+    private final GameEventRouteService routeService;
     private final Clock clock;
 
     @Autowired
     public GameEventRuleService(GameEventRuleRepository rules, GameBindingRepository bindings,
                                 UserAccountRepository users, SteamStatsService steam, GameEventSources sources,
-                                GameEventsProperties properties) {
-        this(rules, bindings, users, steam, sources, properties, Clock.systemUTC());
+                                GameEventsProperties properties, GameEventRouteService routeService) {
+        this(rules, bindings, users, steam, sources, properties, routeService, Clock.systemUTC());
     }
 
     GameEventRuleService(GameEventRuleRepository rules, GameBindingRepository bindings, UserAccountRepository users,
                          SteamStatsService steam, GameEventSources sources, GameEventsProperties properties,
-                         Clock clock) {
+                         GameEventRouteService routeService, Clock clock) {
         this.rules = rules;
         this.bindings = bindings;
         this.users = users;
         this.steam = steam;
         this.sources = sources;
         this.properties = properties;
+        this.routeService = routeService;
         this.clock = clock;
     }
 
@@ -106,7 +108,9 @@ public class GameEventRuleService {
         rule.setThreshold(request.threshold());
         rule.setDirection(direction == null ? null : direction.name());
         rule.setCreatedAt(clock.instant());
-        return dto(rules.save(rule), options);
+        GameEventRule saved = rules.save(rule);
+        routeService.createRuleLine(saved);
+        return dto(saved, options);
     }
 
     @Transactional
@@ -116,7 +120,10 @@ public class GameEventRuleService {
                 .orElseThrow(() -> new ApiProblem(ErrorCode.NOT_FOUND, "Unknown rule")));
     }
 
-    /** The rules that apply to {@code game}: its card's and, for a Battle.net variant, its parent card's. */
+    /**
+     * The rules that apply to {@code game}, each with its id: its card's and, for a Battle.net variant, its parent
+     * card's.
+     */
     @Transactional(readOnly = true)
     public List<RuleSpec> rulesFor(UserAccount user, DetectedGame game) {
         List<GameBinding> cards = new ArrayList<>();
@@ -137,19 +144,22 @@ public class GameEventRuleService {
                 log.debug("Game events: rule {} names an unknown provider", rule.getId());
                 continue;
             }
-            specs.add(new RuleSpec(provider.get(), rule.getStatKey(), rule.getThreshold(),
+            specs.add(new RuleSpec(rule.getId(), provider.get(), rule.getStatKey(), rule.getThreshold(),
                     rule.getDirection() == null ? null : RuleSpec.Direction.valueOf(rule.getDirection())));
         }
-        return specs.stream().map(GameEventRuleService::normalized).distinct().toList();
+        return specs.stream().map(GameEventRuleService::normalized).toList();
     }
 
-    /** A threshold without trailing zeros, so that the same rule on two cards counts once. */
+    /**
+     * A threshold without trailing zeros. The same rule on two cards stays twice (each has its own line): the diff
+     * sends it once, to both.
+     */
     private static RuleSpec normalized(RuleSpec spec) {
         if (spec.threshold() == null) {
             return spec;
         }
         java.math.BigDecimal threshold = spec.threshold().stripTrailingZeros();
-        return new RuleSpec(spec.provider(), spec.statKey(),
+        return new RuleSpec(spec.id(), spec.provider(), spec.statKey(),
                 threshold.scale() < 0 ? threshold.setScale(0) : threshold, spec.direction());
     }
 

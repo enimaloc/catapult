@@ -12,7 +12,6 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
-import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -20,8 +19,8 @@ import java.util.Optional;
 /**
  * FACEIT in the mock profile: the nickname {@code Catapult} (any case) is a level 8 Counter-Strike 2 player at
  * 1 850 Elo whose last match was a 13 / 9 win on Mirage; any other nickname is unknown. The calls still need a key in
- * the pool (the source is off without one), but none leaves the process. Its Elo then moves with a simulated
- * match every 10 minutes (see {@link SimulatedMatches}).
+ * the pool (the source is off without one), but none leaves the process. Its Elo and last match then move with a
+ * simulated match every 10 minutes (see {@link SimulatedMatches}): won 13 / 9 on Mirage, or lost 11 / 13 on Inferno.
  */
 @Primary
 @Component
@@ -58,6 +57,11 @@ public class SimulatedFaceitClient implements FaceitClient {
         return player();
     }
 
+    @Override
+    public Player playerNow(String playerId) {
+        return player(playerId);
+    }
+
     private Player player() {
         return new Player(PLAYER_ID, NICKNAME, "https://example.invalid/faceit/catapult.png", "fr",
                 "https://www.faceit.com/{lang}/players/" + NICKNAME, new GameProfile(level(elo()), elo(), "EU"));
@@ -88,7 +92,21 @@ public class SimulatedFaceitClient implements FaceitClient {
     @Override
     public Optional<LastMatch> lastMatch(String playerId, String game) {
         player(playerId);
-        return Optional.of(new LastMatch("1-00000000-0000-4000-8000-000000000001", "de_mirage", "13 / 9", true, 21,
-                15, 1.4, Instant.now().minusSeconds(1800)));
+        int n = matches.played();
+        // the match before the server started, then the simulated ones: a stable id each
+        String id = String.format(Locale.ROOT, "1-00000000-0000-4000-8000-%012d", n + 1);
+        if (n == 0) {
+            return Optional.of(new LastMatch(id, "de_mirage", "13 / 9", true, 21, 15, 1.4,
+                    matches.endOf(0).minusSeconds(1800)));
+        }
+        boolean lost = matches.lostMatch(n);
+        return Optional.of(lost
+                ? new LastMatch(id, "de_inferno", "11 / 13", false, 14, 19, 0.74, matches.endOf(n))
+                : new LastMatch(id, "de_mirage", "13 / 9", true, 21, 15, 1.4, matches.endOf(n)));
+    }
+
+    @Override
+    public Optional<LastMatch> lastMatchNow(String playerId, String game) {
+        return lastMatch(playerId, game);
     }
 }

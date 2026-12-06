@@ -5,6 +5,7 @@ import fr.enimaloc.catapult.service.stream.SessionRecap;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Locale;
+import java.util.Map;
 
 /** What an {@link OutboundEvent} carries, by shape. */
 public sealed interface OutboundData {
@@ -32,6 +33,19 @@ public sealed interface OutboundData {
     /** A stat crossed a member's {@code threshold}, going {@code up} or {@code down}. */
     record ThresholdCrossed(GameRef game, String provider, StatDelta stat, BigDecimal threshold, String direction)
             implements OutboundData {
+    }
+
+    /** A match of the game played ended on {@code provider}; {@code detail} holds what its provider tells of it. */
+    record MatchEnded(GameRef game, String provider, String matchId, String result, Instant endedAt,
+                      Integer durationSeconds, String summary, Map<String, Object> detail) implements OutboundData {
+    }
+
+    /**
+     * A finished match: {@code result} is {@code win}, {@code loss}, {@code draw} or null when unknown; the
+     * duration is null when unknown; {@code detail} carries flat provider fields (champion, kda, lpDelta...).
+     */
+    record MatchInfo(String matchId, String result, Instant endedAt, Integer durationSeconds, String summary,
+                     Map<String, Object> detail) {
     }
 
     /** An unlocked achievement; rarity (percent of players), points and unlock time are null when unknown. */

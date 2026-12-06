@@ -27,7 +27,12 @@ function page() {
                    data-label-status-cancelled="cancelled" data-label-status-sending="sending"
                    data-label-url-kept="kept {0}" data-label-all-events="Tout" data-label-test="Tester"
                    data-label-edit="Modifier" data-label-delete="Supprimer" data-label-history="Historique"
-                   data-label-no-delivery="none" data-label-too-many="slow">
+                   data-label-no-delivery="none" data-label-too-many="slow"
+                   data-label-in-use="Utilisé par {0}. Retirez-le de ces cartes d'abord." data-label-and="et"
+                   data-label-scope-all-games="Événements par défaut — Tous les jeux"
+                   data-label-scope-incomplete="Événements par défaut — Jeu incomplet"
+                   data-label-line-match-ended="Fin de partie" data-label-line-achievements="Succès débloqués"
+                   data-label-line-notable-stats="Stats marquantes">
             <span id="webhooks-count" class="hidden"></span>
             <div id="webhooks-list"></div>
             <mdui-button id="webhook-add"></mdui-button>
@@ -184,6 +189,33 @@ describe("channel-webhooks", () => {
         remove.click();
         await flush();
         expect(postJson).toHaveBeenCalledWith("/channel/me/webhooks/w1/delete", {});
+    });
+
+    it("tells where a webhook is used when deleting it is refused", async () => {
+        page();
+        await flush();
+        postJson.mockResolvedValueOnce(response(409, { code: "webhook_in_use", usages: [
+            { scope: "BINDING", bindingId: "b1", gameName: "League of Legends", line: "MATCH_ENDED" },
+            { scope: "ALL_GAMES", line: "ACHIEVEMENTS" }] }));
+        const remove = document.querySelector(".webhook-delete");
+
+        remove.click();
+        remove.click();
+        await flush();
+
+        expect(showError).toHaveBeenCalledWith("Utilisé par League of Legends (Fin de partie) et "
+            + "Événements par défaut — Tous les jeux (Succès débloqués). Retirez-le de ces cartes d'abord.");
+    });
+
+    it("names a rule by its label and an incomplete game by its block", () => {
+        page();
+        const labels = document.getElementById("channel-webhooks").dataset;
+        expect(CatapultWebhooks.usageMessage([
+            { scope: "BINDING", gameName: "Dota 2", line: "RULE", ruleLabel: "Kills > 10" },
+            { scope: "INCOMPLETE", line: "NOTABLE_STATS" },
+            { scope: "ALL_GAMES", line: "MATCH_ENDED" }], labels))
+            .toBe("Utilisé par Dota 2 (Kills > 10), Événements par défaut — Jeu incomplet (Stats marquantes) et "
+                + "Événements par défaut — Tous les jeux (Fin de partie). Retirez-le de ces cartes d'abord.");
     });
 
     it("names the test events as the form does", async () => {

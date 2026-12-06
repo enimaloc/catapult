@@ -117,8 +117,8 @@ public class MockData {
     @Getter
     private boolean hasSteam;
     private final MockCustomBindings customBindings = new MockCustomBindings();
-    private final MockWebhooks webhooks = new MockWebhooks();
     private final MockGameEvents gameEvents = new MockGameEvents();
+    private final MockWebhooks webhooks = new MockWebhooks(gameEvents);
     @Getter
     private boolean hasSteamPersonalToken;
     @Getter
@@ -389,11 +389,12 @@ public class MockData {
         return customBindings;
     }
 
-    /** The member's webhooks. */
+    /** The member's game card event rules and where their events go. */
     MockGameEvents gameEvents() {
         return gameEvents;
     }
 
+    /** The member's webhooks. */
     MockWebhooks webhooks() {
         return webhooks;
     }

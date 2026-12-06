@@ -8,8 +8,10 @@ import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.Champion;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.Champions;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.LeagueEntry;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.LiveGame;
+import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.LolMatch;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.LolSummoner;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.RiotAccountRef;
+import fr.enimaloc.catapult.service.enrichment.riot.RiotModels.TftMatch;
 import fr.enimaloc.catapult.service.enrichment.riot.RiotPlatform.Cluster;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -44,7 +46,9 @@ import java.util.regex.Pattern;
  * account routes (403) is kept off them, and the call is tried once more with another key. The calls by PUUID use the
  * key that resolved it (Riot encrypts its ids per key project): that key gone from the pool, or Riot's 400
  * "Exception decrypting", is a {@link RiotStaleIdException}; a 403 keeps the key off that game's routes only. A 429
- * pauses only the key's bucket on that host (the limiter's). Every request asks the {@link RiotRateLimiter} first.
+ * pauses only the key's bucket on that host (the limiter's). Every request asks the {@link RiotRateLimiter} first;
+ * the match routes and the league reads "now", read by the game events poller only, never wait for it (a delayed
+ * slot is refused).
  */
 @Component
 public class HttpRiotClient implements RiotClient {
@@ -62,6 +66,7 @@ public class HttpRiotClient implements RiotClient {
     static final Duration REJECTED_FOR = Duration.ofHours(1);
     private static final Pattern VERSION = Pattern.compile("\\d{1,4}(\\.\\d{1,4}){1,3}");
     private static final Pattern LOCALE = Pattern.compile("[a-z]{2}_[A-Z]{2}");
+    private static final Pattern MATCH_ID = Pattern.compile("[A-Z0-9]{2,8}_\\d{1,20}");
 
     private record Answer(int status, String retryAfter, String limitType, String appLimit, byte[] body,
                           boolean tooBig) {
@@ -111,7 +116,7 @@ public class HttpRiotClient implements RiotClient {
             tried = key;
             String template = host.host() + "/riot/account/v1/accounts/by-riot-id/{name}/{tag}";
             String bucket = bucket(key, template);
-            Answer answer = send(bucket, template, key, MAX_BYTES, gameName, tagLine);
+            Answer answer = send(bucket, template, key, MAX_BYTES, true, gameName, tagLine);
             limiter.learn(bucket, answer.appLimit());
             if (answer.status() == 401) {
                 keys.onKeyRejected(key, cluster, REJECTED_FOR);
@@ -175,9 +180,132 @@ public class HttpRiotClient implements RiotClient {
     }
 
     @Override
+    public List<LeagueEntry> lolLeagueNow(RiotPlatform platform, String puuid, String keyId) {
+        return entries(personal(platform.cluster(), Family.LOL, keyId,
+                platform.host() + "/lol/league/v4/entries/by-puuid/{puuid}", false, puuid));
+    }
+
+    @Override
+    public List<LeagueEntry> tftLeagueNow(RiotPlatform platform, String puuid, String keyId) {
+        return entries(personal(platform.cluster(), Family.TFT, keyId,
+                platform.host() + "/tft/league/v1/by-puuid/{puuid}", false, puuid));
+    }
+
+    @Override
     public List<LeagueEntry> tftLeague(RiotPlatform platform, String puuid, String keyId) {
         return entries(personal(platform, Family.TFT, keyId,
                 platform.host() + "/tft/league/v1/by-puuid/{puuid}", puuid));
+    }
+
+    @Override
+    public List<String> lolMatchIds(Cluster cluster, String puuid, int count, String keyId) {
+        return matchIds(personal(cluster, Family.LOL, keyId,
+                cluster.host() + "/lol/match/v5/matches/by-puuid/{puuid}/ids?count={count}", false, puuid, count));
+    }
+
+    @Override
+    public Optional<LolMatch> lolMatch(Cluster cluster, String matchId, String puuid, String keyId) {
+        Optional<JsonNode> found = match(cluster, Family.LOL, keyId,
+                cluster.host() + "/lol/match/v5/matches/{matchId}", matchId);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        JsonNode info = found.get().path("info");
+        Optional<JsonNode> member = participant(info, puuid);
+        if (member.isEmpty()) {
+            return Optional.empty();
+        }
+        JsonNode p = member.get();
+        if (!p.path("win").isBoolean()) {
+            throw garbled();
+        }
+        Instant start = epochMillis(info.path("gameStartTimestamp"));
+        Instant end = epochMillis(info.path("gameEndTimestamp"));
+        Integer duration = null;
+        if (info.path("gameDuration").isNumber()) {
+            long raw = info.get("gameDuration").asLong();
+            // Before patch 11.20, without gameEndTimestamp, Riot gave the duration in milliseconds
+            duration = (int) (end == null ? raw / 1000 : raw);
+        }
+        String id = text(found.get().path("metadata").path("matchId"));
+        return Optional.of(new LolMatch(id == null ? matchId : id, integer(info.path("queueId")), start, end, duration,
+                text(p.path("championName")), p.path("kills").asInt(0), p.path("deaths").asInt(0),
+                p.path("assists").asInt(0),
+                p.path("totalMinionsKilled").asInt(0) + p.path("neutralMinionsKilled").asInt(0),
+                p.get("win").asBoolean()));
+    }
+
+    @Override
+    public List<String> tftMatchIds(Cluster cluster, String puuid, int count, String keyId) {
+        return matchIds(personal(cluster, Family.TFT, keyId,
+                cluster.host() + "/tft/match/v1/matches/by-puuid/{puuid}/ids?count={count}", false, puuid, count));
+    }
+
+    @Override
+    public Optional<TftMatch> tftMatch(Cluster cluster, String matchId, String puuid, String keyId) {
+        Optional<JsonNode> found = match(cluster, Family.TFT, keyId,
+                cluster.host() + "/tft/match/v1/matches/{matchId}", matchId);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        JsonNode info = found.get().path("info");
+        Optional<JsonNode> member = participant(info, puuid);
+        if (member.isEmpty()) {
+            return Optional.empty();
+        }
+        Integer duration = info.path("game_length").isNumber() ? (int) info.get("game_length").asDouble() : null;
+        Instant start = epochMillis(info.path("gameCreation"));
+        Instant ended = epochMillis(info.path("game_datetime"));
+        if (start == null && ended != null && duration != null) {
+            start = ended.minusSeconds(duration);
+        }
+        String id = text(found.get().path("metadata").path("match_id"));
+        return Optional.of(new TftMatch(id == null ? matchId : id, integer(info.path("queue_id")), start, duration,
+                integer(member.get().path("placement"))));
+    }
+
+    private static List<String> matchIds(JsonNode json) {
+        if (!json.isArray()) {
+            throw garbled();
+        }
+        List<String> ids = new ArrayList<>();
+        for (JsonNode id : json) {
+            String value = text(id);
+            if (value == null || !MATCH_ID.matcher(value).matches()) {
+                throw garbled();
+            }
+            ids.add(value);
+        }
+        return ids;
+    }
+
+    /** A match by its id, never waiting for the limiter; empty when Riot does not know it. */
+    private Optional<JsonNode> match(Cluster cluster, Family family, String keyId, String template, String matchId) {
+        if (matchId == null || !MATCH_ID.matcher(matchId).matches()) {
+            throw new IllegalArgumentException("not a Riot match id");
+        }
+        try {
+            JsonNode json = object(personal(cluster, family, keyId, template, false, matchId));
+            if (!json.path("info").isObject() || !json.path("info").path("participants").isArray()) {
+                throw garbled();
+            }
+            return Optional.of(json);
+        } catch (RiotNotFoundException e) {
+            return Optional.empty();
+        }
+    }
+
+    private static Optional<JsonNode> participant(JsonNode info, String puuid) {
+        for (JsonNode participant : info.get("participants")) {
+            if (puuid.equals(text(participant.path("puuid")))) {
+                return Optional.of(participant);
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static Instant epochMillis(JsonNode node) {
+        return node.isNumber() && node.asLong() > 0 ? Instant.ofEpochMilli(node.asLong()) : null;
     }
 
     private List<LeagueEntry> entries(JsonNode json) {
@@ -247,7 +375,12 @@ public class HttpRiotClient implements RiotClient {
      * kept off the game's routes, an outage or a forbidden route; nothing is sent then.
      */
     private JsonNode personal(RiotPlatform platform, Family family, String keyId, String template, Object... vars) {
-        Cluster cluster = platform.cluster();
+        return personal(platform.cluster(), family, keyId, template, true, vars);
+    }
+
+    /** As above, on the routes of {@code cluster}; {@code wait} false never waits for the limiter. */
+    private JsonNode personal(Cluster cluster, Family family, String keyId, String template, boolean wait,
+                              Object... vars) {
         String key = keys.keyFor(keyId, cluster)
                 .orElseThrow(() -> new RiotStaleIdException("the key that resolved this PUUID left the pool"));
         if (keys.blocked(key, cluster)) {
@@ -257,7 +390,7 @@ public class HttpRiotClient implements RiotClient {
             throw new RiotForbiddenException("the Riot API key may not use these routes");
         }
         String bucket = bucket(key, template);
-        Answer answer = send(bucket, template, key, MAX_BYTES, vars);
+        Answer answer = send(bucket, template, key, MAX_BYTES, wait, vars);
         limiter.learn(bucket, answer.appLimit());
         if (answer.status() == 401) {
             keys.onKeyRejected(key, cluster, REJECTED_FOR);
@@ -275,7 +408,7 @@ public class HttpRiotClient implements RiotClient {
     }
 
     private JsonNode ddragon(String url, int maxBytes) {
-        return interpret("ddragon", send("ddragon", url, null, maxBytes));
+        return interpret("ddragon", send("ddragon", url, null, maxBytes, true));
     }
 
     /** The host of a template: its scheme and authority (the bucket's region), before any variable. */
@@ -284,10 +417,13 @@ public class HttpRiotClient implements RiotClient {
         return slash < 0 ? template : template.substring(0, slash);
     }
 
-    /** Charges the limiter, then sends; the key is only ever put in the {@code X-Riot-Token} header. */
-    private Answer send(String bucket, String template, String key, int maxBytes, Object... vars) {
-        if (!limiter.acquire(bucket)) {
-            throw new RiotUnavailableException("the Riot rate limit does not allow a request now");
+    /**
+     * Charges the limiter (waiting a little when {@code wait}, never otherwise), then sends; the key is only ever put
+     * in the {@code X-Riot-Token} header.
+     */
+    private Answer send(String bucket, String template, String key, int maxBytes, boolean wait, Object... vars) {
+        if (!(wait ? limiter.acquire(bucket) : limiter.tryAcquire(bucket))) {
+            throw new RiotUnavailableException.NotSent("the Riot rate limit does not allow a request now");
         }
         if (key != null) {
             keys.onCall(key);

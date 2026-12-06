@@ -5,6 +5,7 @@ import fr.enimaloc.catapult.common.dto.webhook.WebhookRequest;
 import fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest;
 import fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto;
 import fr.enimaloc.catapult.common.error.ErrorCode;
+import fr.enimaloc.catapult.service.WebhookDeletion;
 import fr.enimaloc.catapult.service.ApiService;
 import fr.enimaloc.catapult.service.CustomBindingSave;
 import lombok.RequiredArgsConstructor;
@@ -49,8 +50,16 @@ public class ChannelWebhooksController {
     }
 
     @PostMapping("/channel/{username}/webhooks/{id}/delete")
-    public ResponseEntity<Void> delete(@PathVariable String username, @PathVariable UUID id) {
-        return ApiStatus.answer(apiService.deleteWebhook(username, id));
+    public ResponseEntity<?> delete(@PathVariable String username, @PathVariable UUID id) {
+        WebhookDeletion deletion = apiService.deleteWebhook(username, id);
+        if (deletion.status() == 409 && !deletion.usages().isEmpty()) {
+            // a webhook still routed to cards: the page shows where
+            ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+            problem.setProperty(ErrorCode.PROPERTY, ErrorCode.WEBHOOK_IN_USE.code());
+            problem.setProperty("usages", deletion.usages());
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+        }
+        return ApiStatus.answer(deletion.status());
     }
 
     @PostMapping("/channel/{username}/webhooks/{id}/secret")

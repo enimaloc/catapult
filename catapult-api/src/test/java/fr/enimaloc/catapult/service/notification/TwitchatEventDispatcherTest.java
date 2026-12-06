@@ -574,6 +574,8 @@ class TwitchatEventDispatcherTest {
     }
 
     private static final OutboundData.GameRef CS = new OutboundData.GameRef("32399", "Counter-Strike", null, null);
+    private static final fr.enimaloc.catapult.event.outbound.Targets TWITCHAT =
+            new fr.enimaloc.catapult.event.outbound.Targets(java.util.Set.of(), true);
     private static final OutboundData.StatDelta ELO = new OutboundData.StatDelta("elo", "Elo", "1990", "2010",
             new java.math.BigDecimal("1990"), new java.math.BigDecimal("2010"));
 
@@ -585,7 +587,7 @@ class TwitchatEventDispatcherTest {
 
         dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.ACHIEVEMENT_UNLOCKED, Instant.now(),
                 new OutboundData.AchievementUnlocked(CS, "steam", new OutboundData.AchievementInfo("A", "Ace",
-                        "Tuer 5 ennemis", null, new java.math.BigDecimal("4.25"), 10, null))));
+                        "Tuer 5 ennemis", null, new java.math.BigDecimal("4.25"), 10, null)), TWITCHAT));
 
         assertThat(published().payloads().getFirst().data().get("message"))
                 .isEqualTo("Ace|Tuer 5 ennemis|Counter-Strike|steam|4,3 %|10");
@@ -597,7 +599,7 @@ class TwitchatEventDispatcherTest {
                 row("SEND_MESSAGE", "{\"message\":\"{{statName}} {{oldValue}}>{{newValue}} {{gameName}}\"}")));
 
         dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.STATS_CHANGED, Instant.now(),
-                new OutboundData.StatChanged(CS, "faceit", ELO)));
+                new OutboundData.StatChanged(CS, "faceit", ELO), TWITCHAT));
 
         assertThat(published().payloads().getFirst().data().get("message")).isEqualTo("Elo 1990>2010 Counter-Strike");
     }
@@ -608,8 +610,54 @@ class TwitchatEventDispatcherTest {
                 List.of(row("SEND_MESSAGE", "{\"message\":\"{{statName}} {{threshold}} {{newValue}}\"}")));
 
         dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.STATS_THRESHOLD_CROSSED, Instant.now(),
-                new OutboundData.ThresholdCrossed(CS, "faceit", ELO, new java.math.BigDecimal("2000"), "up")));
+                new OutboundData.ThresholdCrossed(CS, "faceit", ELO, new java.math.BigDecimal("2000"), "up"), TWITCHAT));
 
         assertThat(published().payloads().getFirst().data().get("message")).isEqualTo("Elo 2000 2010");
+    }
+
+    @Test
+    void twitchatMatchEndedExposesFlatDetailVariables() {
+        when(eventActionService.enabledActions(user, TwitchatNotificationEventType.MATCH_ENDED)).thenReturn(List.of(
+                row("SEND_MESSAGE", "{\"message\":\"{{champion}} {{kda}} {{lpDelta}} {{result}} {{gameName}}\"}")));
+
+        dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.MATCH_ENDED, Instant.now(),
+                new OutboundData.MatchEnded(CS, "riot", "EUW1_1", "win", Instant.now(), 1800, "Victoire",
+                        java.util.Map.of("champion", "Ahri", "kda", "8/2/11", "lpDelta", 21)), TWITCHAT));
+
+        assertThat(published().payloads().getFirst().data().get("message"))
+                .isEqualTo("Ahri 8/2/11 21 win Counter-Strike");
+    }
+
+    @Test
+    void twitchatSkipsAGameEventWithoutTargets() {
+        // lenient: the action is there to be sent, which a game event without targets must not do
+        lenient().when(eventActionService.enabledActions(user, TwitchatNotificationEventType.STAT_CHANGED)).thenReturn(List.of(
+                row("SEND_MESSAGE", "{\"message\":\"{{statName}} {{newValue}}\"}")));
+
+        dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.STATS_CHANGED, Instant.now(),
+                new OutboundData.StatChanged(CS, "faceit", ELO)));
+
+        verifyNoInteractions(channelEventPublisher);
+    }
+
+    @Test
+    void twitchatSkipsATargetedEventWithoutTwitchat() {
+        dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.STATS_CHANGED, Instant.now(),
+                new OutboundData.StatChanged(CS, "faceit", ELO),
+                new fr.enimaloc.catapult.event.outbound.Targets(java.util.Set.of(UUID.randomUUID()), false)));
+
+        verifyNoInteractions(channelEventPublisher, eventActionService);
+    }
+
+    @Test
+    void twitchatSendsATargetedEventWithTwitchatWhenAnActionIsEnabled() {
+        when(eventActionService.enabledActions(user, TwitchatNotificationEventType.STAT_CHANGED)).thenReturn(List.of(
+                row("SEND_MESSAGE", "{\"message\":\"{{statName}} {{newValue}}\"}")));
+
+        dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.STATS_CHANGED, Instant.now(),
+                new OutboundData.StatChanged(CS, "faceit", ELO),
+                new fr.enimaloc.catapult.event.outbound.Targets(java.util.Set.of(), true)));
+
+        assertThat(published().payloads().getFirst().data().get("message")).isEqualTo("Elo 2010");
     }
 }

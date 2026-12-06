@@ -85,6 +85,17 @@ class ChannelWebhooksRenderingTest {
     }
 
     @Test
+    void theCardCarriesTheTextsOfARefusedDeletion() throws Exception {
+        String panel = integrations(true, new WebhooksStateDto(List.of(), 2, true, List.of("stream.started")));
+
+        assertThat(panel).contains("data-label-in-use=\"Used by {0}. Remove it from those cards first.\"",
+                "data-label-and=\"and\"", "data-label-scope-all-games=\"Default events — All games\"",
+                "data-label-scope-incomplete=\"Default events — Incomplete game\"",
+                "data-label-line-match-ended=\"Match ended\"", "data-label-line-achievements=",
+                "data-label-line-notable-stats=");
+    }
+
+    @Test
     void withoutTheLimitShown_theCountIsHidden() throws Exception {
         String panel = integrations(true, new WebhooksStateDto(List.of(), null, false, List.of("stream.started")));
 

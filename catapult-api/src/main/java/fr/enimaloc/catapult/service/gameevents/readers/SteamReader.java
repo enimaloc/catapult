@@ -40,6 +40,11 @@ public class SteamReader implements StatsReader {
     }
 
     @Override
+    public boolean producesAchievements() {
+        return true;
+    }
+
+    @Override
     public boolean covers(DetectedGame game, String igdbId) {
         return game.getSourceType() == GameBinding.SourceType.STEAM;
     }
@@ -57,7 +62,7 @@ public class SteamReader implements StatsReader {
     }
 
     @Override
-    public ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats) {
+    public ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats, boolean matches) {
         return ReaderSupport.guarded(provider(), () -> {
             Optional<SteamFresh> fresh = steam.fresh(user, target.targetId(), Locale.FRANCE, ruleStats,
                     ReaderSupport.share(share, PollerShare.Pool.STEAM_POOL));

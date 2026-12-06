@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.enrichment.faceit;
 
+import fr.enimaloc.catapult.service.enrichment.RefusedLocally;
 import fr.enimaloc.catapult.domain.faceit.FaceitApiKeyEntry;
 import fr.enimaloc.catapult.getter.faceit.FaceitApiKeyRotator;
 import fr.enimaloc.catapult.repository.faceit.FaceitApiKeyRepository;
@@ -362,5 +363,23 @@ class HttpFaceitClientTest {
 
         assertThatThrownBy(() -> client.lifetime(ID, "cs2")).isInstanceOf(FaceitUnavailableException.class);
         assertThatThrownBy(() -> client.lastMatch(ID, "cs2")).isInstanceOf(FaceitUnavailableException.class);
+    }
+
+    @Test
+    void theNowRoutes_neverWaitForTheLimiter() throws IOException {
+        when(limiter.tryAcquireNow()).thenReturn(true);
+        json(API + "/players/" + ID, "player.json");
+        json(API + "/players/" + ID + "/games/cs2/stats?offset=0&limit=1", "last-match.json");
+
+        assertThat(client.playerNow(ID).cs2()).isNotNull();
+        assertThat(client.lastMatchNow(ID, "cs2")).isPresent();
+        assertThat(acquired).hasValue(0);
+        verify(limiter, never()).budget();
+
+        when(limiter.tryAcquireNow()).thenReturn(false);
+        assertThatThrownBy(() -> client.lastMatchNow(ID, "cs2")).isInstanceOf(FaceitUnavailableException.class)
+                .isInstanceOf(RefusedLocally.class);
+        assertThat(acquired).hasValue(0);
+        server.verify();
     }
 }

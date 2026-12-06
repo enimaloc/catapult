@@ -50,7 +50,9 @@ public enum ErrorCode {
 
     MINECRAFT_DEVICE_CODE_REFUSED(502),
     MINECRAFT_DEVICE_CODE_EXPIRED(400),
-    MINECRAFT_ACCOUNT_IN_USE(409);
+    MINECRAFT_ACCOUNT_IN_USE(409),
+    /** A webhook a game event card still sends to cannot be deleted; the problem lists where. */
+    WEBHOOK_IN_USE(409);
 
     /** Name of the problem extension carrying the code. */
     public static final String PROPERTY = "code";

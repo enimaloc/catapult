@@ -38,6 +38,11 @@ public class XboxReader implements StatsReader {
     }
 
     @Override
+    public boolean producesAchievements() {
+        return true;
+    }
+
+    @Override
     public boolean covers(DetectedGame game, String igdbId) {
         return game.getSourceType() == GameBinding.SourceType.XBOX;
     }
@@ -55,7 +60,7 @@ public class XboxReader implements StatsReader {
     }
 
     @Override
-    public ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats) {
+    public ReadResult read(UserAccount user, Resolved target, Set<String> ruleStats, boolean matches) {
         return ReaderSupport.guarded(provider(), () -> {
             Optional<List<Achievement>> all = xbox.freshAchievements(user, target.targetId(), Locale.FRANCE);
             if (all.isEmpty()) {

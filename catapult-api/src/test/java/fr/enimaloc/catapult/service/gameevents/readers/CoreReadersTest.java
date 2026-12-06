@@ -120,7 +120,7 @@ class CoreReadersTest {
                 new SteamFresh(List.of(achievement("A", true, null)), Map.of("total_kills", new BigDecimal("42")),
                         Map.of("total_kills", "Kills"))));
 
-        Snapshot snapshot = ok(reader.read(user, new Resolved(ProviderKey.STEAM, "730"), Set.of("total_kills")));
+        Snapshot snapshot = ok(reader.read(user, new Resolved(ProviderKey.STEAM, "730"), Set.of("total_kills"), false));
 
         assertThat(snapshot.unlocked()).containsOnlyKeys("A");
         assertThat(snapshot.stats().get("total_kills").name()).isEqualTo("Kills");
@@ -143,7 +143,7 @@ class CoreReadersTest {
             return Optional.empty();
         });
 
-        assertThat(reader.read(user, new Resolved(ProviderKey.STEAM, "730"), Set.of()))
+        assertThat(reader.read(user, new Resolved(ProviderKey.STEAM, "730"), Set.of(), false))
                 .isInstanceOf(ReadResult.Skipped.class);
     }
 
@@ -151,7 +151,7 @@ class CoreReadersTest {
     void steamOutageOrPrivateSkips() {
         SteamReader reader = new SteamReader(steam, igdb, share);
         when(steam.fresh(any(), anyString(), any(), any(), any())).thenThrow(new SteamStatsUnavailableException("x"));
-        assertThat(reader.read(user, new Resolved(ProviderKey.STEAM, "730"), Set.of()))
+        assertThat(reader.read(user, new Resolved(ProviderKey.STEAM, "730"), Set.of(), false))
                 .isInstanceOf(ReadResult.Skipped.class);
     }
 
@@ -163,7 +163,7 @@ class CoreReadersTest {
         when(xbox.freshAchievements(eq(user), eq("123"), any())).thenReturn(Optional.of(List.of(
                 achievement("1", true, 10), achievement("2", true, 25), achievement("3", false, 50))));
 
-        Snapshot snapshot = ok(reader.read(user, new Resolved(ProviderKey.XBOX, "123"), Set.of()));
+        Snapshot snapshot = ok(reader.read(user, new Resolved(ProviderKey.XBOX, "123"), Set.of(), false));
 
         assertThat(snapshot.unlocked()).containsOnlyKeys("1", "2");
         assertThat(snapshot.stats().get("gamerscore").number()).isEqualByComparingTo("35");
@@ -190,7 +190,7 @@ class CoreReadersTest {
         when(ra.freshGame(eq(user), eq(228), any())).thenReturn(Optional.of(new PlatformStats(Status.OK, "228", null,
                 null, null, null, List.of(achievement("1", true, 5), achievement("2", false, 10)), extra)));
 
-        Snapshot snapshot = ok(reader.read(user, new Resolved(ProviderKey.RETROACHIEVEMENTS, "228"), Set.of()));
+        Snapshot snapshot = ok(reader.read(user, new Resolved(ProviderKey.RETROACHIEVEMENTS, "228"), Set.of(), false));
 
         assertThat(snapshot.unlocked()).containsOnlyKeys("1");
         assertThat(snapshot.stats().get("points").number()).isEqualByComparingTo("15");
@@ -209,7 +209,7 @@ class CoreReadersTest {
             return Optional.empty();
         });
 
-        assertThat(reader.read(user, new Resolved(ProviderKey.RETROACHIEVEMENTS, "228"), Set.of()))
+        assertThat(reader.read(user, new Resolved(ProviderKey.RETROACHIEVEMENTS, "228"), Set.of(), false))
                 .isInstanceOf(ReadResult.Skipped.class);
     }
 }
