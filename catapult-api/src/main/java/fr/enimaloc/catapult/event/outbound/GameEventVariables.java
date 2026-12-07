@@ -4,12 +4,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** The {{variables}} of an achievement or stat event, the same names for Twitchat and Discord webhooks. */
+/** The {{variables}} of a game event (achievement, stat, match, live), the same names for Twitchat and Discord webhooks. */
 public final class GameEventVariables {
 
     /** The detail fields of a match a message can use, flat (a provider fills the ones it knows, the rest is empty). */
     public static final List<String> MATCH_DETAIL_VARIABLES = List.of("champion", "kda", "lpDelta", "map", "score",
-            "eloDelta", "pp", "accuracy", "rank", "opponent", "ratingDelta");
+            "eloDelta", "pp", "accuracy", "rank", "opponent", "ratingDelta", "kills", "deaths", "assists", "mvps",
+            "mode", "hero");
 
     private GameEventVariables() {
     }
@@ -41,6 +42,15 @@ public final class GameEventVariables {
                     Object value = ended.detail() == null ? null : ended.detail().get(key);
                     variables.put(key, value == null ? "" : value.toString());
                 }
+            }
+            case OutboundData.LiveGameEvent live -> {
+                // the detail first: a detail key never replaces the fixed variables
+                if (live.detail() != null) {
+                    live.detail().forEach((key, value) -> variables.put(key, value == null ? "" : value.toString()));
+                }
+                variables.put("gameName", name(live.game()));
+                variables.put("provider", text(live.provider()));
+                variables.put("summary", text(live.summary()));
             }
             default -> {
                 // not a game event

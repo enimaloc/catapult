@@ -1738,7 +1738,7 @@ class MockApiServiceTest {
                 .extracting(destination -> destination.kind()).containsExactly("TWITCHAT", "WEBHOOK");
         assertThat(service.setGameEventRoute(username, binding, tick).body().lines().getFirst().routes())
                 .hasSize(1);
-        assertThat(service.defaultEventRoutes(username).body().lines()).hasSize(6);
+        assertThat(service.defaultEventRoutes(username).body().lines()).hasSize(50);
         var usage = service.deleteWebhook(username, hook).usages().getFirst();
         assertThat(usage.bindingId()).isEqualTo(binding);
         assertThat(service.resetGameEventRoute(username, binding, new fr.enimaloc.catapult.common.dto.gameevents

@@ -52,7 +52,9 @@ public enum ErrorCode {
     MINECRAFT_DEVICE_CODE_EXPIRED(400),
     MINECRAFT_ACCOUNT_IN_USE(409),
     /** A webhook a game event card still sends to cannot be deleted; the problem lists where. */
-    WEBHOOK_IN_USE(409);
+    WEBHOOK_IN_USE(409),
+    /** No game state received for that game in the last 10 minutes (or since catapult-api started). */
+    NO_STATE(404);
 
     /** Name of the problem extension carrying the code. */
     public static final String PROPERTY = "code";

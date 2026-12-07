@@ -854,6 +854,12 @@ public interface ApiService {
     CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> setDefaultEventRoute(String username, fr.enimaloc.catapult.common.dto.gameevents.EventRouteRequest request);
     /** Puts a default line back (INCOMPLETE follows ALL_GAMES again, ALL_GAMES sends nowhere). */
     CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> resetDefaultEventRoute(String username, fr.enimaloc.catapult.common.dto.gameevents.EventLineResetRequest request);
+    /** The owner's Game State Integration setup: token and last reception per game; 403 when the experiment is closed. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GsiSetupDto> gsiSetup(String username);
+    /** Gives the owner a new Game State Integration token (the old file stops working); catapult-api's status. */
+    int regenerateGsiToken(String username);
+    /** The configuration file of a game ("cs2", "dota2"), made with the owner's token; catapult-api's status. */
+    CustomBindingSave<String> gsiConfigFile(String username, String game);
     /** The owner's webhooks; null when catapult-api fails or refuses (experiment closed to the channel). */
     fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto webhooks(String username);
     /** Creates one; catapult-api's status (201, or 400/403/409) with the webhook and its secret, shown once. */

@@ -21,12 +21,15 @@ import fr.enimaloc.catapult.getter.DetectedGame;
 import fr.enimaloc.catapult.repository.binding.GameBindingRepository;
 import fr.enimaloc.catapult.repository.gameevents.GameEventRuleRepository;
 import fr.enimaloc.catapult.repository.webhook.WebhookRepository;
+import fr.enimaloc.catapult.service.gsi.GsiGame;
 import fr.enimaloc.catapult.service.notification.TwitchatEventActionService;
 import fr.enimaloc.catapult.service.notification.TwitchatWidgetSettingsService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +49,10 @@ public class GameEventRoutesPanel {
 
     private static final List<EventLineKind> FIXED = List.of(EventLineKind.MATCH_ENDED, EventLineKind.ACHIEVEMENTS,
             EventLineKind.NOTABLE_STATS);
+    /** Every live line, the union of those of the games; the defaults list them all. */
+    private static final List<EventLineKind> LIVE = Arrays.stream(EventLineKind.values())
+            .filter(EventLineKind::live).toList();
+    private static final String LIVE_GROUP = "live";
     private static final List<EventScope> DEFAULTS = List.of(EventScope.ALL_GAMES, EventScope.INCOMPLETE);
 
     private final GameEventRouteService routes;
@@ -81,13 +88,16 @@ public class GameEventRoutesPanel {
         return cardState(user, binding);
     }
 
-    /** The defaults: the fixed lines of ALL_GAMES, then those of INCOMPLETE; no rule. */
+    /** The defaults: the fixed then the live lines of ALL_GAMES, then those of INCOMPLETE; no rule. */
     public EventRoutesStateDto defaults(UserAccount user) {
         List<Webhook> owned = webhooks.findByUserOrderByCreatedAt(user);
         TwitchatActions actions = new TwitchatActions(user);
         List<EventLineDto> lines = new ArrayList<>();
         for (EventScope scope : DEFAULTS) {
             for (EventLineKind kind : FIXED) {
+                lines.add(fixedLine(user, scope, null, kind, true, owned, actions));
+            }
+            for (EventLineKind kind : LIVE) {
                 lines.add(fixedLine(user, scope, null, kind, true, owned, actions));
             }
         }
@@ -109,20 +119,26 @@ public class GameEventRoutesPanel {
     private EventRoutesStateDto cardState(UserAccount user, GameBinding binding) {
         List<Webhook> owned = webhooks.findByUserOrderByCreatedAt(user);
         TwitchatActions actions = new TwitchatActions(user);
-        Set<EventLineKind> available = sources.lines(sources.coverage(new DetectedGame(binding.getSourceId(),
-                binding.getSourceType(), binding.getSourceName())));
+        Set<EventLineKind> available = EnumSet.noneOf(EventLineKind.class);
+        available.addAll(sources.lines(sources.coverage(new DetectedGame(binding.getSourceId(),
+                binding.getSourceType(), binding.getSourceName()))));
+        // the live lines come from the game itself, whatever the admin chose for its sources
+        Optional<GsiGame> live = GsiGame.of(binding.getSourceType(), binding.getSourceId());
+        live.ifPresent(game -> available.add(EventLineKind.MATCH_ENDED));
         List<EventLineDto> lines = new ArrayList<>();
         for (EventLineKind kind : FIXED) {
             lines.add(fixedLine(user, EventScope.BINDING, binding, kind, available.contains(kind), owned, actions));
         }
+        live.ifPresent(game -> game.lines().forEach(kind ->
+                lines.add(fixedLine(user, EventScope.BINDING, binding, kind, true, owned, actions))));
         for (GameEventRule rule : rules.findByBindingOrderByCreatedAt(binding)) {
             TwitchatNotificationEventType type = rule.getThreshold() == null
                     ? TwitchatNotificationEventType.STAT_CHANGED : TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED;
             lines.add(new EventLineDto(EventScope.BINDING.name(), EventLineKind.RULE.name(), rule.getId(),
                     GameEventRouteService.ruleLabel(rule), true, true, List.of(),
-                    refs(routes.resolveRule(rule.getId()), owned), actions.enabled(type)));
+                    refs(routes.resolveRule(rule.getId()), owned), actions.enabled(type), null));
         }
-        return new EventRoutesStateDto(destinations(user, owned), lines);
+        return new EventRoutesStateDto(destinations(user, owned), lines, live.map(GsiGame::slug).orElse(null));
     }
 
     private EventLineDto fixedLine(UserAccount user, EventScope scope, GameBinding binding, EventLineKind kind,
@@ -130,7 +146,7 @@ public class GameEventRoutesPanel {
         Optional<Targets> own = routes.own(user, scope, binding, kind);
         return new EventLineDto(scope.name(), kind.name(), null, null, available, own.isPresent(),
                 refs(routes.inherited(user, scope, binding, kind), owned), refs(own.orElse(Targets.NONE), owned),
-                actions.enabled(twitchatType(kind)));
+                actions.enabled(twitchatType(kind)), kind.live() ? LIVE_GROUP : null);
     }
 
     /** Twitchat first (enabled while the widget is on), then the member's webhooks in their order. */
@@ -160,6 +176,13 @@ public class GameEventRoutesPanel {
             case ACHIEVEMENTS -> TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED;
             case NOTABLE_STATS -> TwitchatNotificationEventType.STAT_CHANGED;
             case RULE -> throw new IllegalArgumentException("A rule's type depends on its threshold");
+            default -> {
+                if (!kind.live()) {
+                    throw new IllegalArgumentException("No Twitchat type for " + kind);
+                }
+                // a live line is named after its type
+                yield TwitchatNotificationEventType.valueOf(kind.name());
+            }
         };
     }
 

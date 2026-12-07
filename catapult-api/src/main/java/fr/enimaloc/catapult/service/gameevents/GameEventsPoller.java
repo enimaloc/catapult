@@ -19,6 +19,7 @@ import fr.enimaloc.catapult.service.gameevents.GameEventDiff.DiffResult;
 import fr.enimaloc.catapult.service.gameevents.StatsReader.ReadResult;
 import fr.enimaloc.catapult.service.gameevents.StatsReader.Resolved;
 import fr.enimaloc.catapult.service.gameevents.readers.PublisherReaders;
+import fr.enimaloc.catapult.service.gsi.RecentMatchEnds;
 import fr.enimaloc.catapult.service.premium.PremiumService;
 import fr.enimaloc.catapult.site.SiteRole;
 import lombok.extern.slf4j.Slf4j;
@@ -82,6 +83,7 @@ public class GameEventsPoller {
     private final List<StatsReader> readers;
     private final Executor executor;
     private final Clock clock;
+    private final RecentMatchEnds recentEnds;
 
     /** How long a member who does not qualify (not live, bot off...) waits before being checked again. */
     static final Duration RECHECK = Duration.ofMinutes(1);
@@ -107,11 +109,11 @@ public class GameEventsPoller {
                             GameEventRouteService routes, GameEventSources sources, GameEventRuleService rules,
                             OutboundEventPublisher publisher, ActivityLogService activityLog,
                             GameEventsProperties properties, List<StatsReader> platformReaders,
-                            PublisherReaders publisherReaders) {
+                            PublisherReaders publisherReaders, RecentMatchEnds recentEnds) {
         this(gameState, streams, users, premium, siteRole, gate, bindings, emergency, routes, sources, rules,
                 publisher, activityLog, properties,
                 concat(platformReaders, publisherReaders.all()), Executors.newVirtualThreadPerTaskExecutor(),
-                Clock.systemUTC());
+                Clock.systemUTC(), recentEnds);
     }
 
     GameEventsPoller(GameStateService gameState, StreamStateService streams, UserAccountRepository users,
@@ -120,6 +122,18 @@ public class GameEventsPoller {
                      GameEventRuleService rules,
                      OutboundEventPublisher publisher, ActivityLogService activityLog,
                      GameEventsProperties properties, List<StatsReader> readers, Executor executor, Clock clock) {
+        this(gameState, streams, users, premium, siteRole, gate, bindings, emergency, routes, sources, rules,
+                publisher, activityLog, properties, readers, executor, clock, new RecentMatchEnds());
+    }
+
+    GameEventsPoller(GameStateService gameState, StreamStateService streams, UserAccountRepository users,
+                     PremiumService premium, SiteRole siteRole, GameEventsGate gate, GameBindingRepository bindings,
+                     EmergencyStopService emergency, GameEventRouteService routes, GameEventSources sources,
+                     GameEventRuleService rules,
+                     OutboundEventPublisher publisher, ActivityLogService activityLog,
+                     GameEventsProperties properties, List<StatsReader> readers, Executor executor, Clock clock,
+                     RecentMatchEnds recentEnds) {
+        this.recentEnds = recentEnds;
         this.gameState = gameState;
         this.streams = streams;
         this.users = users;
@@ -556,6 +570,13 @@ public class GameEventsPoller {
 
     private void publish(UserAccount user, String twitchId, String gameName, GameEvent event, Targets targets) {
         String provider = event.provider().wire();
+        if (event instanceof GameEvent.MatchEnded ended && ended.provider() == ProviderKey.FACEIT
+                && !recentEnds.claim(RecentMatchEnds.Source.FACEIT, user.getId(),
+                        ended.match().detail().get("score"), clock.instant())) {
+            log.debug("Game events: FACEIT match end {} of {} not published, GSI announced it already",
+                    ended.match().id(), user.getId());
+            return;
+        }
         switch (event) {
             case GameEvent.AchievementUnlocked unlocked -> {
                 Achievement a = unlocked.achievement();
@@ -574,6 +595,9 @@ public class GameEventsPoller {
                 publisher.matchEnded(user, twitchId, gameName, provider, new OutboundData.MatchInfo(m.id(),
                         m.result(), m.endedAt(), m.durationSeconds(), m.summary(), m.detail()), targets);
             }
+            // never read by a poll: the game pushes it, published the same way
+            case GameEvent.LiveEvent live ->
+                    publisher.liveEvent(user, twitchId, gameName, live.type(), live.summary(), live.detail(), targets);
         }
     }
 

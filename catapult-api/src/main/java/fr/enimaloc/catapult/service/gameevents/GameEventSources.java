@@ -57,8 +57,10 @@ public class GameEventSources {
                         .filter(GameMapping::isEventProvidersOverridden);
         Set<ProviderKey> providers = EnumSet.noneOf(ProviderKey.class);
         if (chosen.isPresent()) {
-            chosen.get().getEventProviders().forEach(wire -> ProviderKey.fromWire(wire).ifPresentOrElse(providers::add,
-                    () -> log.debug("Game events: mapping of {} names an unknown source {}", game.getSourceId(), wire)));
+            // the live source (GSI) is never one of a game's sources: a mapping naming it is read without it
+            chosen.get().getEventProviders().forEach(wire -> ProviderKey.fromWire(wire).filter(ProviderKey::polled)
+                    .ifPresentOrElse(providers::add, () -> log.debug(
+                            "Game events: mapping of {} names an unknown source {}", game.getSourceId(), wire)));
             return new Coverage(igdbId, providers);
         }
         for (StatsReader reader : readers) {

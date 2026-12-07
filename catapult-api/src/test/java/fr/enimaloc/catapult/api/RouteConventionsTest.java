@@ -68,7 +68,9 @@ class RouteConventionsTest {
             "GET /api/twitchat/widget/{uuid}/access",
             "GET /api/twitchat/widget/{uuid}",
             "POST /api/twitchat/widget/{uuid}/notifications/flush",
-            "POST /api/twitchat/actions/{token}");
+            "POST /api/twitchat/actions/{token}",
+            // Where CS2 and Dota 2 post their state: the game cannot be changed, so the route is frozen
+            "POST /api/gsi");
 
     /** The public API, versioned: by the personal API token under /api/me, open under /api/games. */
     private static final Set<String> PUBLIC = Set.of(
@@ -93,6 +95,8 @@ class RouteConventionsTest {
             "GET /api/me/stats/osu/{game}",
             "GET /api/me/stats/hypixel",
             "GET /api/me/stats/supercell/{game}",
+            "GET /api/me/{game:cs2|dota2}",
+            "GET /api/me/{game:cs2|dota2}/stream",
             "GET /api/games/igdb/{igdbId}",
             "GET /api/games/steam/{appId}",
             "GET /api/games/xbox/{productId}",

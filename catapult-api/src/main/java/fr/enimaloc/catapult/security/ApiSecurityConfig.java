@@ -157,6 +157,8 @@ public class ApiSecurityConfig {
                         .requestMatchers(ApiPaths.INTERNAL + "/auth/exchange").permitAll()
                         // The OBS widget has no session: its token, in the path, names its owner (as /api/twitchat/widget/**)
                         .requestMatchers(HttpMethod.POST, ApiPaths.INTERNAL + "/twitchat-widgets/*/debug/client-exchanges").permitAll()
+                        // A game client has no session: the member's GSI token, in the body, names them
+                        .requestMatchers(HttpMethod.POST, "/api/gsi").permitAll()
                         .requestMatchers("/api/connect/steam/callback").permitAll()
                         .requestMatchers(ApiPaths.ADMIN + "/**").access(Authz.admin())
                         .anyRequest().access(Authz.memberOrLoopback())

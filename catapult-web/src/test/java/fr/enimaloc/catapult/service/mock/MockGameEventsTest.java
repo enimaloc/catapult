@@ -95,7 +95,7 @@ class MockGameEventsTest {
 
         EventRoutesStateDto defaults = events.defaults(DESTINATIONS).body();
 
-        assertThat(defaults.lines()).hasSize(6).noneMatch(line -> line.kind().equals("RULE"));
+        assertThat(defaults.lines()).hasSize(50).noneMatch(line -> line.kind().equals("RULE"));
         assertThat(line(defaults, "INCOMPLETE", "ACHIEVEMENTS").followsDefault())
                 .containsExactly(new DestinationRef("TWITCHAT", null));
         assertThat(events.setDefault(tick("BINDING", "ACHIEVEMENTS", null, "TWITCHAT", null, true), DESTINATIONS)
@@ -147,5 +147,40 @@ class MockGameEventsTest {
         events.setRoute(binding, "LoL", tick(null, "MATCH_ENDED", null, "WEBHOOK", HOOK, false), DESTINATIONS);
         events.resetDefault(new EventLineResetRequest("INCOMPLETE", "ACHIEVEMENTS"), DESTINATIONS);
         assertThat(events.usagesOf(HOOK)).isEmpty();
+    }
+
+    @Test
+    void theDefaultsAndTheGamesWithLiveEventsListTheirLiveLines() {
+        EventRoutesStateDto defaults = events.defaults(DESTINATIONS).body();
+        assertThat(defaults.lines().stream().filter(line -> "live".equals(line.group())))
+                .hasSize(44);
+        assertThat(line(defaults, "ALL_GAMES", "KILL_SCORED").group()).isEqualTo("live");
+        assertThat(line(defaults, "ALL_GAMES", "MATCH_ENDED").group()).isNull();
+
+        EventRoutesStateDto cs2 = events.routes(binding, "Counter-Strike 2", DESTINATIONS).body();
+        assertThat(cs2.lines().stream().filter(line -> "live".equals(line.group()))).hasSize(14);
+        EventRoutesStateDto other = events.routes(UUID.randomUUID(), "LoL", DESTINATIONS).body();
+        assertThat(other.lines()).noneMatch(line -> "live".equals(line.group()));
+
+        EventRoutesStateDto ticked = events.setRoute(binding, "Counter-Strike 2",
+                tick(null, "KILL_SCORED", null, "TWITCHAT", null, true), DESTINATIONS).body();
+        assertThat(line(ticked, "BINDING", "KILL_SCORED").customized()).isTrue();
+    }
+
+    @Test
+    void gsiSetupAnswersLikeTheApi_andADownloadCreatesTheToken() {
+        assertThat(events.routes(binding, "Dota 2", DESTINATIONS).body().gsiGame()).isEqualTo("dota2");
+        assertThat(events.routes(binding, "Counter-Strike 2", DESTINATIONS).body().gsiGame()).isEqualTo("cs2");
+        assertThat(events.routes(binding, "LoL", DESTINATIONS).body().gsiGame()).isNull();
+
+        assertThat(events.gsiSetup().tokenExists()).isFalse();
+        assertThat(events.gsiSetup().games().get("cs2").lastReceivedAt()).isNull();
+        assertThat(events.gsiConfigFile("cs2")).contains("\"token\" \"cat_mock\"");
+        assertThat(events.gsiConfigFile("quake")).isNull();
+        assertThat(events.gsiSetup().tokenExists()).isTrue();
+        assertThat(events.gsiSetup().games().get("cs2").lastReceivedAt()).isNotNull();
+
+        events.regenerateGsiToken();
+        assertThat(events.gsiConfigFile("cs2")).doesNotContain("\"token\" \"cat_mock\"");
     }
 }

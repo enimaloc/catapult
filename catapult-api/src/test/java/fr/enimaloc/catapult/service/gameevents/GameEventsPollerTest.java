@@ -18,6 +18,7 @@ import fr.enimaloc.catapult.service.emergency.EmergencyStopService;
 import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Achievement;
 import fr.enimaloc.catapult.service.gameevents.StatsReader.ReadResult;
 import fr.enimaloc.catapult.service.gameevents.StatsReader.Resolved;
+import fr.enimaloc.catapult.service.gsi.RecentMatchEnds;
 import fr.enimaloc.catapult.repository.binding.GameMappingRepository;
 import fr.enimaloc.catapult.service.igdb.IgdbService;
 import fr.enimaloc.catapult.service.premium.PremiumService;
@@ -616,6 +617,69 @@ class GameEventsPollerTest {
         verify(publisher).matchEnded(eq(user), eq("32399"), eq("Counter-Strike"), eq("steam"),
                 eq(new OutboundData.MatchInfo("m2", "win", Instant.parse("2026-12-03T20:01:00Z"), 1800,
                         "summary m2", Map.of("champion", "Ahri", "lpDelta", 18))), eq(matchTargets));
+    }
+
+    private void faceitEnd(Map<String, Object> detail, RecentMatchEnds recent) {
+        when(steam.provider()).thenReturn(ProviderKey.FACEIT);
+        when(steam.resolve(eq(user), any(), any())).thenReturn(Optional.of(new Resolved(ProviderKey.FACEIT, "cs2")));
+        when(steam.producesMatches()).thenReturn(true);
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), eq(EventLineKind.MATCH_ENDED)))
+                .thenReturn(new Targets(Set.of(SLACK), false));
+        poller = new GameEventsPoller(gameState, streams, users, premium, siteRole, gate, bindings, emergency, routes,
+                new GameEventSources(List.of(steam), igdb, mappings), rules, publisher, activityLog,
+                new GameEventsProperties(), List.of(steam), Runnable::run, clock, recent);
+        readings.add(matchReading());
+        readings.add(matchReading(match("f1", "2026-12-03T20:01:00Z", detail)));
+        poller.tick();
+        tick(Duration.ofSeconds(120));
+    }
+
+    @Test
+    void faceitEndAfterGsiEndIsNotPublished() {
+        RecentMatchEnds recent = new RecentMatchEnds();
+        recent.claim(RecentMatchEnds.Source.GSI, user.getId(), 13, 9, clock.instant());
+
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(GameEventsPoller.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> logs =
+                new ch.qos.logback.core.read.ListAppender<>();
+        ch.qos.logback.classic.Level level = logger.getLevel();
+        logs.start();
+        logger.addAppender(logs);
+        logger.setLevel(ch.qos.logback.classic.Level.DEBUG);
+        try {
+            faceitEnd(Map.of("score", "13-9"), recent);
+        } finally {
+            logger.detachAppender(logs);
+            logger.setLevel(level);
+        }
+
+        verify(publisher, never()).matchEnded(any(), any(), any(), any(), any(), any());
+        // dropped, but not silently
+        assertThat(logs.list).anySatisfy(event -> {
+            assertThat(event.getLevel()).isEqualTo(ch.qos.logback.classic.Level.DEBUG);
+            assertThat(event.getFormattedMessage()).contains("FACEIT match end").contains(user.getId().toString());
+        });
+    }
+
+    @Test
+    void faceitEndWithAnotherScoreIsPublished() {
+        RecentMatchEnds recent = new RecentMatchEnds();
+        recent.claim(RecentMatchEnds.Source.GSI, user.getId(), 13, 9, clock.instant());
+
+        faceitEnd(Map.of("score", "13-11"), recent);
+
+        verify(publisher).matchEnded(eq(user), any(), any(), eq("faceit"), any(), any());
+    }
+
+    @Test
+    void faceitEndWithoutAScoreIsPublishedAsBefore() {
+        RecentMatchEnds recent = new RecentMatchEnds();
+        recent.claim(RecentMatchEnds.Source.GSI, user.getId(), 13, 9, clock.instant());
+
+        faceitEnd(Map.of(), recent);
+
+        verify(publisher).matchEnded(eq(user), any(), any(), eq("faceit"), any(), any());
     }
 
     @Test

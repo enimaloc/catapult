@@ -389,6 +389,13 @@ $('play-form').addEventListener('submit', (event) => {
 $('stop').addEventListener('click', () =>
   act('Stopped playing', () => call('POST', '/accounts/' + state.selected + '/stop-playing')));
 
+document.querySelectorAll('#gsi-match [data-game]').forEach((button) =>
+  button.addEventListener('click', () => act('Match started', () =>
+    call('POST', '/accounts/' + state.selected + '/gsi-match', {game: button.dataset.game}))));
+
+$('gsi-stop').addEventListener('click', () =>
+  act('Match stopped', () => call('POST', '/accounts/' + state.selected + '/gsi-match/stop')));
+
 $('category-form').addEventListener('submit', (event) => {
   event.preventDefault();
   act('Category changed on Twitch', () => call('POST', '/accounts/' + state.selected + '/manual-category', {

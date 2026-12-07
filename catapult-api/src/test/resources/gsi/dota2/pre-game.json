@@ -1,0 +1,178 @@
+{
+  "provider": {
+    "name": "Dota 2",
+    "appid": 570,
+    "version": 47,
+    "timestamp": 1765100000
+  },
+  "map": {
+    "name": "start",
+    "matchid": "8012345678",
+    "game_time": 60,
+    "clock_time": -30,
+    "daytime": true,
+    "nightstalker_night": false,
+    "radiant_score": 12,
+    "dire_score": 9,
+    "game_state": "DOTA_GAMERULES_STATE_PRE_GAME",
+    "paused": false,
+    "win_team": "none",
+    "customgamename": "",
+    "ward_purchase_cooldown": 0
+  },
+  "player": {
+    "steamid": "76561198000000001",
+    "accountid": "39734273",
+    "name": "Membre",
+    "activity": "playing",
+    "kills": 0,
+    "deaths": 0,
+    "assists": 0,
+    "last_hits": 98,
+    "denies": 7,
+    "kill_streak": 0,
+    "commands_issued": 4210,
+    "kill_list": {},
+    "team_name": "radiant",
+    "player_slot": 2,
+    "team_slot": 2,
+    "gold": 1520,
+    "gold_reliable": 320,
+    "gold_unreliable": 1200,
+    "gpm": 512,
+    "xpm": 601
+  },
+  "hero": {
+    "xpos": -1500,
+    "ypos": 800,
+    "id": 2,
+    "name": "npc_dota_hero_axe",
+    "level": 1,
+    "xp": 9200,
+    "alive": true,
+    "respawn_seconds": 0,
+    "buyback_cost": 980,
+    "buyback_cooldown": 0,
+    "health": 1450,
+    "max_health": 1800,
+    "mana": 420,
+    "max_mana": 600
+  },
+  "items": {
+    "slot0": {
+      "name": "item_blink",
+      "purchaser": 2,
+      "can_cast": true,
+      "cooldown": 0,
+      "passive": false
+    },
+    "slot1": {
+      "name": "item_phase_boots",
+      "purchaser": 2,
+      "can_cast": true,
+      "cooldown": 0,
+      "passive": false
+    },
+    "slot2": {
+      "name": "item_vanguard",
+      "purchaser": 2,
+      "passive": true
+    },
+    "slot3": {
+      "name": "item_tango",
+      "purchaser": 2,
+      "can_cast": true,
+      "charges": 2
+    },
+    "slot4": {
+      "name": "empty"
+    },
+    "slot5": {
+      "name": "empty"
+    },
+    "slot6": {
+      "name": "empty"
+    },
+    "slot7": {
+      "name": "empty"
+    },
+    "slot8": {
+      "name": "empty"
+    },
+    "stash0": {
+      "name": "item_ogre_axe",
+      "purchaser": 2
+    },
+    "stash1": {
+      "name": "empty"
+    },
+    "stash2": {
+      "name": "empty"
+    },
+    "stash3": {
+      "name": "empty"
+    },
+    "stash4": {
+      "name": "empty"
+    },
+    "stash5": {
+      "name": "empty"
+    },
+    "teleport0": {
+      "name": "item_tpscroll",
+      "purchaser": 2,
+      "charges": 1
+    },
+    "neutral0": {
+      "name": "item_arcane_ring"
+    }
+  },
+  "events": [
+    {
+      "game_time": 610,
+      "event_type": "bounty_rune_pickup",
+      "player_id": 7,
+      "team": "dire",
+      "bounty_value": 90,
+      "team_gold": 450
+    }
+  ],
+  "buildings": {
+    "radiant": {
+      "dota_goodguys_tower1_top": {
+        "health": 1200,
+        "max_health": 1800
+      },
+      "dota_goodguys_tower1_mid": {
+        "health": 1800,
+        "max_health": 1800
+      },
+      "dota_goodguys_tower2_mid": {
+        "health": 2500,
+        "max_health": 2500
+      },
+      "good_rax_melee_bot": {
+        "health": 2200,
+        "max_health": 2200
+      },
+      "dota_goodguys_fort": {
+        "health": 4500,
+        "max_health": 4500
+      }
+    },
+    "dire": {
+      "dota_badguys_tower1_bot": {
+        "health": 900,
+        "max_health": 1800
+      },
+      "dota_badguys_fort": {
+        "health": 4500,
+        "max_health": 4500
+      }
+    }
+  },
+  "roshan": {
+    "alive": true,
+    "state": "alive"
+  }
+}

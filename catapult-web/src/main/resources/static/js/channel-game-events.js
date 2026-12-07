@@ -6,6 +6,10 @@
  * the default until customized; "Back to default" puts it back (POST .../event-routes/reset). The panel also adds and
  * deletes rules. In the Settings tab, the "Default events" card ([data-game-events-defaults]) draws the same grid for
  * the All games and Incomplete game blocks (/channel/{name}/event-routes/defaults).
+ * A card whose game reports live (the routes' gsiGame: cs2, dota2) also shows the "Live events (GSI)" block: the
+ * steps to set the game up, the file to download (GET /channel/{name}/gsi/{game}.cfg), when the game last reported
+ * (GET /channel/{name}/gsi, read again every few seconds while the block is shown) and "Regenerate the token" (POST
+ * /channel/{name}/gsi/token, after a confirmation: the old file stops working).
  * Texts come from the #game-events-labels and [data-game-event-route-labels] elements' data-label-* attributes;
  * refusals come back as a problem whose code is translated from them.
  */
@@ -61,9 +65,10 @@ window.CatapultGameEvents = (function () {
 
     // ---- Destinations grid -------------------------------------------------------------------------------------
 
-    const LINE_LABELS = {
-        MATCH_ENDED: "labelMatchEnded", ACHIEVEMENTS: "labelAchievements", NOTABLE_STATS: "labelNotableStats",
-    };
+    /** The label key of a line kind: MATCH_ENDED is labelMatchEnded, KILL_SCORED labelKillScored. */
+    function lineLabelKey(kind) {
+        return "label" + kind.toLowerCase().replace(/(^|_)([a-z0-9])/g, (all, sep, c) => c.toUpperCase());
+    }
 
     /** Whether a destination (a column, or a ticked one) is the given one: by kind, then by webhook, never by place. */
     function sameDestination(a, b) {
@@ -174,6 +179,7 @@ window.CatapultGameEvents = (function () {
         }
 
         let block = null;
+        let liveShown = false;
         for (const line of lines) {
             if (blocks && line.scope !== block) {
                 block = line.scope;
@@ -183,11 +189,22 @@ window.CatapultGameEvents = (function () {
                 heading.append(title);
                 body.append(heading);
             }
+            // The live lines (Game State Integration) of a block come together, under their own sub-heading.
+            if (line.group === "live" && !liveShown) {
+                liveShown = true;
+                const heading = el("tr", "game-event-group");
+                const title = el("th", null, text.labelGroupLive ?? "");
+                title.colSpan = shown.length + 2;
+                heading.append(title);
+                body.append(heading);
+            } else if (line.group !== "live" && liveShown) {
+                liveShown = false;
+            }
             const row = el("tr", "game-event-line");
             row.dataset.kind = line.kind;
             if (line.ruleId) row.dataset.ruleId = line.ruleId;
             const name = line.kind === "RULE" ? actions.ruleCell(line) : el("td", "game-event-line-label",
-                text[LINE_LABELS[line.kind]] ?? line.kind);
+                text[lineLabelKey(line.kind)] ?? line.kind);
             row.append(name);
             // A rule's cell holds its provider and its label: named apart, not run together.
             const parts = [...name.querySelectorAll("span")].map(span => span.textContent);
@@ -287,6 +304,95 @@ window.CatapultGameEvents = (function () {
         return state;
     }
 
+    // ---- The live events (GSI) block of a card ----------------------------------------------------------------
+
+    /** Where the file goes, in the game's install folder. */
+    const GSI_FOLDERS = { cs2: "game/csgo/cfg/", dota2: "game/dota/cfg/gamestate_integration/" };
+    const GSI_REFRESH_MS = 5000;
+
+    /** "12 s", "3 min", "2 h": how long ago, as the block says it. */
+    function gsiAge(at, now) {
+        const seconds = Math.max(0, Math.floor((now - Date.parse(at)) / 1000));
+        if (seconds < 60) return `${seconds} s`;
+        if (seconds < 3600) return `${Math.floor(seconds / 60)} min`;
+        return `${Math.floor(seconds / 3600)} h`;
+    }
+
+    /** "Received 12 s ago", or "Nothing received yet" for a game that never reported (or not lately). */
+    function gsiStatusText(at, text, now = Date.now()) {
+        if (!at) return text.labelGsiNothing ?? "";
+        return (text.labelGsiAgo ?? "{0}").replace("{0}", gsiAge(at, now));
+    }
+
+    /** A step's text with its folder in a code element: the label holds {0} where the folder goes. */
+    function gsiStep(pattern, folder) {
+        const item = el("li");
+        const [before, after] = (pattern ?? "{0}").split("{0}");
+        item.append(before ?? "");
+        const code = el("code", null, folder);
+        item.append(code, after ?? "");
+        return item;
+    }
+
+    function gsiBlock(game, text) {
+        const base = `${CatapultChannel.baseUrl()}/gsi`;
+        const block = el("div", "game-event-gsi");
+        block.dataset.game = game;
+        block.append(el("h4", "game-event-gsi-title", text.labelGsiTitle));
+
+        const steps = el("ol", "game-event-gsi-steps");
+        steps.append(el("li", null, text.labelGsiStepDownload));
+        steps.append(gsiStep(text.labelGsiStepFolder, GSI_FOLDERS[game] ?? ""));
+        steps.append(el("li", null, text.labelGsiStepRestart));
+        block.append(steps);
+        if (game === "dota2" && text.labelGsiDotaHint) block.append(el("p", "game-events-hint", text.labelGsiDotaHint));
+
+        const status = el("p", "game-event-gsi-status");
+        block.append(status);
+        async function refresh() {
+            const setup = await getJson(base);
+            status.textContent = setup ? gsiStatusText(setup.games?.[game]?.lastReceivedAt, text)
+                : (text.labelUnavailable ?? "");
+        }
+
+        const actions = el("div", "game-event-gsi-actions");
+        const download = el("a", "game-event-gsi-download", text.labelGsiDownload);
+        download.href = `${base}/${game}.cfg`;
+        download.setAttribute("download", "gamestate_integration_catapult.cfg");
+        const regenerate = el("mdui-button", "game-event-gsi-regenerate", text.labelGsiRegenerate);
+        regenerate.setAttribute("variant", "text");
+        actions.append(download, regenerate);
+        block.append(actions);
+
+        // The token is only changed after a confirmation, said in the block itself.
+        const confirm = el("div", "game-event-gsi-confirm hidden");
+        confirm.append(el("p", null, text.labelGsiRegenerateConfirm));
+        const ok = el("mdui-button", "game-event-gsi-confirm-ok", text.labelGsiConfirm);
+        const cancel = el("mdui-button", "game-event-gsi-confirm-cancel", text.labelGsiCancel);
+        cancel.setAttribute("variant", "text");
+        confirm.append(ok, cancel);
+        block.append(confirm);
+        regenerate.addEventListener("click", () => confirm.classList.remove("hidden"));
+        cancel.addEventListener("click", () => confirm.classList.add("hidden"));
+        ok.addEventListener("click", async () => {
+            confirm.classList.add("hidden");
+            try {
+                const answer = await CatapultCsrf.postJson(`${base}/token`, {});
+                if (!answer.ok) CatapultChannel.showError(text.labelUnavailable);
+            } catch (e) {
+                CatapultChannel.showError(text.labelUnavailable);
+            }
+            refresh();
+        });
+
+        refresh();
+        const timer = setInterval(() => {
+            if (!block.isConnected) return clearInterval(timer);
+            refresh();
+        }, GSI_REFRESH_MS);
+        return block;
+    }
+
     // ---- A card's panel ----------------------------------------------------------------------------------------
 
     function attach(panel) {
@@ -320,6 +426,7 @@ window.CatapultGameEvents = (function () {
         function draw(state, routes, text) {
             body.replaceChildren();
             if (text.labelHint) body.append(el("p", "game-events-hint", text.labelHint));
+            if (routes.gsiGame) body.append(gsiBlock(routes.gsiGame, text));
 
             const grid = el("div", "game-event-routes");
             const actions = {
@@ -429,6 +536,6 @@ window.CatapultGameEvents = (function () {
 
     return {
         ruleLabel, buildRuleRequest, bind,
-        sameDestination, columns, followsText, routeRequest, customizeRequests,
+        sameDestination, columns, followsText, routeRequest, customizeRequests, gsiStatusText,
     };
 })();

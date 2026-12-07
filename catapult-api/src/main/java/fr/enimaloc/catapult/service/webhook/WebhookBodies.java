@@ -50,7 +50,11 @@ public class WebhookBodies {
         ObjectNode channel = body.putObject("channel");
         channel.put("id", event.user().getId().toString());
         channel.put("login", login(event));
-        body.set("data", data(event.data()));
+        ObjectNode data = data(event.data());
+        if (event.data() instanceof OutboundData.LiveGameEvent) {
+            data.put("type", event.type().wireName());
+        }
+        body.set("data", data);
         return body;
     }
 
@@ -110,6 +114,12 @@ public class WebhookBodies {
                 node.put("summary", ended.summary());
                 node.set("detail", json.valueToTree(ended.detail() == null ? Map.of() : ended.detail()));
             }
+            case OutboundData.LiveGameEvent live -> {
+                node.set("game", game(live.game()));
+                node.put("provider", live.provider());
+                node.put("summary", live.summary());
+                node.set("detail", json.valueToTree(live.detail() == null ? Map.of() : live.detail()));
+            }
             case OutboundData.None none -> {
                 // no data
             }
@@ -153,9 +163,14 @@ public class WebhookBodies {
             embed.put("description", description);
         }
         embed.put("color", color(event));
-        if (event.data() instanceof OutboundData.MatchEnded ended && ended.detail() != null) {
+        Map<String, Object> detail = switch (event.data()) {
+            case OutboundData.MatchEnded ended -> ended.detail();
+            case OutboundData.LiveGameEvent live -> live.detail();
+            default -> null;
+        };
+        if (detail != null) {
             ArrayNode fields = embed.putArray("fields");
-            ended.detail().forEach((key, value) -> {
+            detail.forEach((key, value) -> {
                 // Discord rejects the whole embed on an empty value or an oversized name or value
                 if (value != null && !value.toString().isBlank() && fields.size() < DISCORD_FIELDS_MAX) {
                     ObjectNode field = fields.addObject();
@@ -201,6 +216,28 @@ public class WebhookBodies {
             case STATS_THRESHOLD_CROSSED -> "Palier franchi : "
                     + nullToEmpty(((OutboundData.ThresholdCrossed) event.data()).stat().name());
             case MATCH_ENDED -> "Fin de partie";
+            case KILL_SCORED -> "Kill";
+            case PLAYER_DIED -> "Mort";
+            case ASSIST_MADE -> "Assist";
+            case MULTIKILL_SCORED -> "Multi-kill";
+            case KILLSTREAK_REACHED -> "Série de kills";
+            case ROUND_WON -> "Manche gagnée";
+            case ROUND_LOST -> "Manche perdue";
+            case MVP_EARNED -> "MVP";
+            case BOMB_PLANTED -> "Bombe posée";
+            case BOMB_DEFUSED -> "Bombe désamorcée";
+            case BOMB_EXPLODED -> "Bombe explosée";
+            case CLUTCH_WON -> "Clutch";
+            case OPENING_KILL -> "Premier kill de la manche";
+            case TEAMMATE_ACE -> "Ace d'un coéquipier";
+            case MATCH_STARTED -> "Début de partie";
+            case HERO_LEVEL_UP -> "Niveau supérieur";
+            case ITEM_PURCHASED -> "Objet acheté";
+            case ROSHAN_KILLED -> "Roshan";
+            case AEGIS_PICKED_UP -> "Égide récupérée";
+            case TIP_RECEIVED -> "Tip reçu";
+            case BUILDING_LOST -> "Bâtiment perdu";
+            case BUYBACK_USED -> "Buyback";
         };
     }
 
@@ -227,6 +264,8 @@ public class WebhookBodies {
                     + "\nSur " + name(crossed.game());
             case OutboundData.MatchEnded ended -> (ended.summary() == null || ended.summary().isBlank() ? "" : ended.summary() + "\n")
                     + "Sur " + name(ended.game());
+            case OutboundData.LiveGameEvent live -> (live.summary() == null || live.summary().isBlank() ? "" : live.summary() + "\n")
+                    + "Sur " + name(live.game());
             default -> null;
         };
     }
@@ -245,6 +284,11 @@ public class WebhookBodies {
             case STATS_CHANGED -> 0x3498DB;
             case STATS_THRESHOLD_CROSSED -> 0x2ECC71;
             case MATCH_ENDED -> 0x95A5A6;
+            case KILL_SCORED, ROUND_WON, MVP_EARNED, CLUTCH_WON, TEAMMATE_ACE, MULTIKILL_SCORED, KILLSTREAK_REACHED,
+                 OPENING_KILL, AEGIS_PICKED_UP, TIP_RECEIVED, HERO_LEVEL_UP, ITEM_PURCHASED -> 0x2ECC71;
+            case PLAYER_DIED, ROUND_LOST, BUILDING_LOST -> 0xE74C3C;
+            case ASSIST_MADE, BOMB_PLANTED, BOMB_DEFUSED, BOMB_EXPLODED, MATCH_STARTED, ROSHAN_KILLED, BUYBACK_USED ->
+                    0x95A5A6;
         };
     }
 
@@ -285,6 +329,13 @@ public class WebhookBodies {
             case OutboundData.StatChanged changed -> variables.putAll(GameEventVariables.of(changed));
             case OutboundData.ThresholdCrossed crossed -> variables.putAll(GameEventVariables.of(crossed));
             case OutboundData.MatchEnded ended -> variables.putAll(GameEventVariables.of(ended));
+            case OutboundData.LiveGameEvent live -> GameEventVariables.of(live)
+                    // a detail key never replaces the channel
+                    .forEach((key, value) -> {
+                        if (!key.equals("channel")) {
+                            variables.put(key, value);
+                        }
+                    });
             case OutboundData.None none -> {
                 // only the channel
             }

@@ -660,4 +660,25 @@ class TwitchatEventDispatcherTest {
 
         assertThat(published().payloads().getFirst().data().get("message")).isEqualTo("Elo 2010");
     }
+
+    @Test
+    void liveEventDispatchesItsOwnType() {
+        when(eventActionService.enabledActions(user, TwitchatNotificationEventType.ROUND_WON)).thenReturn(List.of(
+                row("SEND_MESSAGE", "{\"message\":\"{{summary}} | {{gameName}} | {{score}}\"}")));
+
+        dispatcher.onOutboundEvent(new OutboundEvent(user, OutboundEventType.ROUND_WON, Instant.now(),
+                new OutboundData.LiveGameEvent(CS, "gsi", "Manche gagnée", Map.of("score", "7-5")), TWITCHAT));
+
+        assertThat(published().payloads().getFirst().data().get("message"))
+                .isEqualTo("Manche gagnée | Counter-Strike | 7-5");
+    }
+
+    @Test
+    void everyLiveTypeHasItsTwitchatType() {
+        for (OutboundEventType type : OutboundEventType.values()) {
+            if (type.live()) {
+                assertThat(TwitchatEventDispatcher.twitchatType(type).name()).isEqualTo(type.name());
+            }
+        }
+    }
 }

@@ -3151,4 +3151,26 @@ class RealApiServiceTest {
         assertThat(service.resetDefaultEventRoute("streamer", new fr.enimaloc.catapult.common.dto.gameevents
                 .EventLineResetRequest("INCOMPLETE", "ACHIEVEMENTS")).status()).isEqualTo(200);
     }
+
+    @Test
+    void gsiSetup_goesToTheInternalRoutes_andKeepsARefusalsCode() {
+        String gsi = channel("streamer") + "/gsi";
+        respond(HttpMethod.GET, gsi, "{\"tokenExists\":true,\"games\":{\"cs2\":{\"lastReceivedAt\":"
+                + "\"2026-12-07T10:00:00Z\"},\"dota2\":{\"lastReceivedAt\":null}}}");
+        expect(HttpMethod.POST, gsi + "/token").andRespond(withStatus(HttpStatus.NO_CONTENT));
+        expect(HttpMethod.GET, gsi + "/cs2.cfg").andRespond(withSuccess("\"auth\" {}", MediaType.TEXT_PLAIN));
+        expect(HttpMethod.GET, gsi + "/dota2.cfg").andRespond(withStatus(HttpStatus.FORBIDDEN)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body("{\"status\":403,\"code\":\"feature_disabled\"}"));
+
+        var setup = service.gsiSetup("streamer").body();
+        assertThat(setup.tokenExists()).isTrue();
+        assertThat(setup.games().get("cs2").lastReceivedAt()).isEqualTo(java.time.Instant.parse("2026-12-07T10:00:00Z"));
+        assertThat(setup.games().get("dota2").lastReceivedAt()).isNull();
+        assertThat(service.regenerateGsiToken("streamer")).isEqualTo(204);
+        assertThat(service.gsiConfigFile("streamer", "cs2").body()).isEqualTo("\"auth\" {}");
+        var refused = service.gsiConfigFile("streamer", "dota2");
+        assertThat(refused.status()).isEqualTo(403);
+        assertThat(refused.code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.FEATURE_DISABLED);
+    }
 }

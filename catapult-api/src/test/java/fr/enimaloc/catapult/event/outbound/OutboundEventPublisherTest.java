@@ -117,7 +117,11 @@ class OutboundEventPublisherTest {
         assertThat(Arrays.stream(OutboundEventType.values()).map(OutboundEventType::wireName)).containsExactly(
                 "category.changed_by_catapult", "category.changed_manually", "stream.started", "bot.enabled",
                 "bot.disabled", "game.none_detected", "raid.received_from_member", "achievement.unlocked",
-                "stats.changed", "stats.threshold_crossed", "match.ended");
+                "stats.changed", "stats.threshold_crossed", "match.ended", "kill.scored", "player.died", "assist.made",
+                "multikill.scored", "killstreak.reached", "round.won", "round.lost", "mvp.earned", "bomb.planted",
+                "bomb.defused", "bomb.exploded", "clutch.won", "opening.kill", "teammate.ace", "match.started",
+                "hero.level_up", "item.purchased", "roshan.killed", "aegis.picked_up", "tip.received", "building.lost",
+                "buyback.used");
         assertThat(OutboundEventType.fromWire("stream.started")).contains(OutboundEventType.STREAM_STARTED);
         assertThat(OutboundEventType.fromWire("nope")).isEmpty();
     }
@@ -183,5 +187,27 @@ class OutboundEventPublisherTest {
         assertThat(event.data()).isEqualTo(new OutboundData.MatchEnded(
                 new OutboundData.GameRef("21779", "League of Legends", null, null), "riot", "EUW1_1", "win", NOW, 1800,
                 "Victoire", java.util.Map.of("champion", "Ahri")));
+    }
+
+    @Test
+    void liveEvent_carriesItsTypeSummaryDetailAndTargets() {
+        Targets targets = new Targets(java.util.Set.of(), true);
+
+        publisher.liveEvent(user, "32399", "Counter-Strike", OutboundEventType.KILL_SCORED, "Kill à l'AK-47",
+                java.util.Map.of("weapon", "AK-47"), targets);
+
+        OutboundEvent event = published();
+        assertThat(event.type()).isEqualTo(OutboundEventType.KILL_SCORED);
+        assertThat(event.targets()).isEqualTo(targets);
+        assertThat(event.data()).isEqualTo(new OutboundData.LiveGameEvent(
+                new OutboundData.GameRef("32399", "Counter-Strike", null, null), "gsi", "Kill à l'AK-47",
+                java.util.Map.of("weapon", "AK-47")));
+    }
+
+    @Test
+    void liveEvent_refusesATypeThatIsNotLive() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> publisher.liveEvent(user, "1", "x",
+                OutboundEventType.MATCH_ENDED, "x", java.util.Map.of(), new Targets(java.util.Set.of(), true)))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

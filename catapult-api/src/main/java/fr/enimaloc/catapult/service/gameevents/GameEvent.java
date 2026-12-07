@@ -1,8 +1,13 @@
 package fr.enimaloc.catapult.service.gameevents;
 
+import fr.enimaloc.catapult.domain.gameevents.EventLineKind;
+import fr.enimaloc.catapult.event.outbound.OutboundEventType;
 import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Achievement;
 
 import java.math.BigDecimal;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 
 /** What changed between two readings of a provider, with the card lines it comes from. */
@@ -48,6 +53,27 @@ public sealed interface GameEvent {
 
         public MatchEnded(ProviderKey provider, Match match) {
             this(provider, match, Set.of(Origin.MATCH_ENDED));
+        }
+    }
+
+    /**
+     * A live event read from the game while it is played: {@code summary} is its French sentence, {@code detail} its
+     * flat fields (camelCase keys, each a {{variable}}). Its line is the one named after its type.
+     */
+    record LiveEvent(ProviderKey provider, OutboundEventType type, String summary, Map<String, Object> detail)
+            implements GameEvent {
+
+        public LiveEvent {
+            if (!type.live()) {
+                throw new IllegalArgumentException("Not a live event type: " + type);
+            }
+            // a detail may hold nulls (a field the game did not send): Map.copyOf would refuse them
+            detail = detail == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(detail));
+        }
+
+        @Override
+        public Set<Origin> origins() {
+            return Set.of(new Origin(EventLineKind.of(type), null));
         }
     }
 }
