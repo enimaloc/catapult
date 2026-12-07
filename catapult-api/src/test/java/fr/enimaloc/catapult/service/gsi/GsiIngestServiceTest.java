@@ -11,6 +11,8 @@ import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.repository.binding.GameBindingRepository;
 import fr.enimaloc.catapult.service.binding.GameStateService;
 import fr.enimaloc.catapult.service.binding.StreamStateService;
+import fr.enimaloc.catapult.service.debug.DebugExchangeRecorder;
+import fr.enimaloc.catapult.service.debug.DebugMemberRegistry;
 import fr.enimaloc.catapult.service.debug.DebugRecording;
 import fr.enimaloc.catapult.service.gameevents.GameEventRouteService;
 import fr.enimaloc.catapult.service.gameevents.GameEventsGate;
@@ -50,6 +52,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -266,11 +269,89 @@ class GsiIngestServiceTest {
         when(gate.rolledOut(user)).thenReturn(false);
         assertThat(service.receive(payload(kills(3, 1), TOKEN))).isEqualTo(Outcome.EXPERIMENT_CLOSED);
         when(gate.rolledOut(user)).thenReturn(true);
+        // the rollout is remembered a while
+        assertThat(service.receive(payload(kills(3, 1), TOKEN))).isEqualTo(Outcome.EXPERIMENT_CLOSED);
+        clock.advance(Duration.ofSeconds(31));
 
         user.setBotEnabled(false);
         assertThat(service.receive(payload(kills(4, 2), TOKEN))).isEqualTo(Outcome.BOT_OFF);
 
         verifyNoInteractions(publisher);
+    }
+
+    @Test
+    void aLiveMemberIsReadOnceInAWhile() {
+        for (int i = 0; i < 4; i++) {
+            assertThat(service.receive(payload(kills(3 + i, 1 + i), TOKEN))).isEqualTo(Outcome.ACCEPTED);
+            clock.advance(Duration.ofSeconds(5));
+        }
+        verify(users, times(1)).findById(user.getId());
+        verify(gate, times(1)).rolledOut(user);
+
+        clock.advance(Duration.ofSeconds(15));
+        service.receive(payload(kills(7, 5), TOKEN));
+        verify(users, times(2)).findById(user.getId());
+        verify(gate, times(2)).rolledOut(user);
+    }
+
+    @Test
+    void anOffLiveMemberNeverHasTheirRolloutRead() {
+        when(streams.isLive(user)).thenReturn(false);
+
+        service.receive(payload(kills(3, 1), TOKEN));
+        service.receive(payload(kills(4, 2), TOKEN));
+
+        verify(gate, never()).rolledOut(any());
+    }
+
+    @Test
+    void unknownTokensAreRateLimitedBeforeTheirLookup() {
+        for (int i = 0; i < 5; i++) {
+            assertThat(service.receive(payload(kills(3, 1), OLD_TOKEN))).isEqualTo(Outcome.UNKNOWN_TOKEN);
+        }
+
+        assertThat(service.receive(payload(kills(3, 1), OLD_TOKEN))).isEqualTo(Outcome.RATE_LIMITED);
+        verify(tokens, times(5)).authenticate(OLD_TOKEN);
+        verifyNoInteractions(debug);
+    }
+
+    @Test
+    void anotherClientsStateIsNotKept() {
+        ObjectNode other = kills(3, 1);
+        ((ObjectNode) other.path("provider")).put("steamid", TEAMMATE);
+
+        assertThat(service.receive(payload(other, TOKEN))).isEqualTo(Outcome.FOREIGN_PLAYER);
+        assertThat(store.latest(user.getId(), GsiGame.CS2)).isEmpty();
+        assertThat(store.lastAccepted(user.getId(), GsiGame.CS2)).isEmpty();
+    }
+
+    @Test
+    void anOlderStateNeverReplacesANewerOne() {
+        Instant first = clock.instant();
+        store.put(user.getId(), new GsiState(GsiGame.CS2, kills(4, 2), first.plusSeconds(1)));
+        store.put(user.getId(), new GsiState(GsiGame.CS2, kills(3, 1), first));
+
+        GsiState kept = store.latest(user.getId(), GsiGame.CS2).orElseThrow();
+        assertThat(kept.receivedAt()).isEqualTo(first.plusSeconds(1));
+        assertThat(kept.raw().path("player").path("match_stats").path("kills").asInt()).isEqualTo(4);
+        assertThat(store.lastAccepted(user.getId(), GsiGame.CS2)).contains(first.plusSeconds(1));
+    }
+
+    @Test
+    void aFailedSendIsRecorded() {
+        doThrow(new IllegalStateException("queue full")).when(publisher).liveEvent(any(), any(), any(), any(), any(),
+                any(), any());
+
+        service.receive(payload(kills(3, 1), TOKEN));
+        assertThat(service.receive(payload(kills(4, 2), TOKEN))).isEqualTo(Outcome.ACCEPTED);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Supplier<String>> operations = ArgumentCaptor.forClass(Supplier.class);
+        verify(debug, atLeastOnce()).inbound(eq(user.getId()), eq("gsi"), eq("POST"), any(), any(), any(),
+                operations.capture());
+        assertThat(operations.getAllValues().stream().map(Supplier::get))
+                .contains("gsi.event.kill.scored.failed")
+                .doesNotContain("gsi.event.kill.scored.sent");
     }
 
     @Test
@@ -319,12 +400,20 @@ class GsiIngestServiceTest {
 
     @Test
     void debugOffRecordsNothing() {
+        DebugMemberRegistry registry = mock(DebugMemberRegistry.class);
+        DebugExchangeRecorder recorder = mock(DebugExchangeRecorder.class);
+        // another member is in debug mode, this one is not
+        when(registry.hasAny()).thenReturn(true);
+        when(registry.modeOf(any())).thenReturn(Optional.empty());
         GsiIngestService quiet = new GsiIngestService(tokens, store, new GsiProperties(), users, siteRole, gate,
-                streams, gameState, bindings, routes, publisher, DebugRecording.OFF, new Cs2Differ(clock),
-                new Dota2Differ(clock), JSON, clock);
+                streams, gameState, bindings, routes, publisher, new DebugRecording(registry, recorder),
+                new Cs2Differ(clock), new Dota2Differ(clock), JSON, clock);
 
         quiet.receive(payload(kills(3, 1), TOKEN));
         assertThat(quiet.receive(payload(kills(4, 2), TOKEN))).isEqualTo(Outcome.ACCEPTED);
+
+        verify(publisher).liveEvent(any(), any(), any(), eq(OutboundEventType.KILL_SCORED), any(), any(), any());
+        verifyNoInteractions(recorder);
     }
 
     @Test

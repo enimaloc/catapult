@@ -36,6 +36,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -45,12 +46,13 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Takes in the payloads CS2 and Dota 2 post to {@code /api/gsi} (Game State Integration) and turns them into live
- * events. In order: the body is read as JSON; its {@code auth} token names the member (any string under
- * {@code auth} is taken, {@code token} first); a member sending more than {@code catapult.gsi.payloads-per-second}
- * has the extra payloads ignored; {@code provider.appid} names the game; the state is then kept for the API, even
- * off live; then the payload must come from the member's own game client (their linked Steam account) and is
- * compared with the previous ones; only then does eligibility decide whether the events go out (instance active,
- * experiment {@code game-events}, live, bot on, this very game detected, its card not ignored).
+ * events. In order: the body is read as JSON; its {@code auth} token (any string under {@code auth} is taken,
+ * {@code token} first) is held to {@code catapult.gsi.payloads-per-second} before it is even looked up, then names
+ * the member; {@code provider.appid} names the game; the payload must come from the member's own game client (their
+ * linked Steam account); the state is then kept for the API, even off live, and compared with the previous ones;
+ * only then does eligibility decide whether the events go out (instance active, live, bot on, experiment
+ * {@code game-events}, this very game detected, its card not ignored). In the usual case no database is read: the
+ * member's account and rollout are kept {@link #MEMBER_TTL}, the token's owner by {@link GsiTokenService}.
  * <p>
  * The payloads of a member are compared one at a time (a lock per member), each with the previous ones of its
  * game: the last whose {@code player} block was the member's own, and the last of their client whatever it showed
@@ -73,6 +75,10 @@ public class GsiIngestService {
     }
 
     static final String SERVICE = "gsi";
+    /** How long a member's account and rollout are trusted: a payload comes every second or so. */
+    static final Duration MEMBER_TTL = Duration.ofSeconds(30);
+    /** The most token rate limits kept at once; the least recently used goes first. */
+    static final int MAX_BUCKETS = 10_000;
 
     private record Key(UUID userId, GsiGame game) {
     }
@@ -83,6 +89,18 @@ public class GsiIngestService {
         JsonNode any;
         Instant matchStartedAt;
         Instant lastAt;
+    }
+
+    /** A member as read from the database, with their rollout once it is needed (both kept a while). */
+    private static final class Member {
+        final UserAccount user;
+        final Instant loadedAt;
+        Boolean rolledOut;
+
+        Member(UserAccount user, Instant loadedAt) {
+            this.user = user;
+            this.loadedAt = loadedAt;
+        }
     }
 
     /** Whether the events of a payload go out, and the member's card of the game when they do. */
@@ -106,7 +124,14 @@ public class GsiIngestService {
     private final int payloadsPerSecond;
     private final Duration ttl;
     private final TimeMeter time;
-    private final Map<UUID, Bucket> buckets = new ConcurrentHashMap<>();
+    /** By token hash, least recently used first. */
+    private final Map<String, Bucket> buckets = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Bucket> eldest) {
+            return size() > MAX_BUCKETS;
+        }
+    };
+    private final Map<UUID, Member> members = new ConcurrentHashMap<>();
     /** One per member who ever sent a payload: never removed, so two threads always share the same one. */
     private final Map<UUID, Object> locks = new ConcurrentHashMap<>();
     private final Map<Key, Track> tracks = new ConcurrentHashMap<>();
@@ -167,7 +192,15 @@ public class GsiIngestService {
         if (!(root instanceof ObjectNode payload)) {
             return Outcome.UNREADABLE;
         }
-        Optional<UUID> member = token(payload).flatMap(tokens::authenticate);
+        Optional<String> token = token(payload);
+        if (token.isEmpty()) {
+            return Outcome.UNKNOWN_TOKEN;
+        }
+        // Limited by token before it is looked up: a forgotten configuration or a stranger is held back too
+        if (!bucket(GsiTokenService.hash(token.get())).tryConsume(1)) {
+            return Outcome.RATE_LIMITED;
+        }
+        Optional<UUID> member = tokens.authenticate(token.get());
         if (member.isEmpty()) {
             return Outcome.UNKNOWN_TOKEN;
         }
@@ -175,39 +208,54 @@ public class GsiIngestService {
         JsonNode state = GsiStateStore.withoutAuth(payload);
         Optional<GsiGame> game = GsiGame.ofAppId(text(payload.path("provider").path("appid")));
         String slug = game.map(GsiGame::slug).orElse("unknown");
-        if (!bucket(userId).tryConsume(1)) {
-            // not kept, so not shown either: the member's debug log gets the refusal alone
-            return recorded(userId, slug, null, Outcome.RATE_LIMITED);
-        }
         if (game.isEmpty()) {
             return recorded(userId, slug, state, Outcome.UNKNOWN_GAME);
         }
-        Instant now = clock.instant();
-        store.put(userId, new GsiState(game.get(), state, now));
-        if (!siteRole.isActive()) {
-            return recorded(userId, slug, state, Outcome.STANDBY);
-        }
-        Optional<UserAccount> account = users.findById(userId);
+        Optional<Member> account = member(userId, clock.instant());
         if (account.isEmpty()) {
             // deleted since its token was cached
             return Outcome.UNKNOWN_TOKEN;
         }
-        UserAccount user = account.get();
+        Member known = account.get();
         GsiDiffer differ = differs.get(game.get());
-        if (!differ.isOwnClient(state, user.getSteamId())) {
+        String steamId = known.user.getSteamId();
+        if (!differ.isOwnClient(state, steamId)) {
+            // another client's game is not the member's: not shown by the API either
             return recorded(userId, slug, state, Outcome.FOREIGN_PLAYER);
         }
         synchronized (locks.computeIfAbsent(userId, id -> new Object())) {
-            List<GameEvent> events = compare(new Key(userId, game.get()), differ, state, user.getSteamId(), now);
-            Eligibility eligibility = eligibility(user, game.get());
+            // Read under the lock: the states of a member are kept in the order they are compared
+            Instant now = clock.instant();
+            store.put(userId, new GsiState(game.get(), state, now));
+            if (!siteRole.isActive()) {
+                return recorded(userId, slug, state, Outcome.STANDBY);
+            }
+            List<GameEvent> events = compare(new Key(userId, game.get()), differ, state, steamId, now);
+            Eligibility eligibility = eligibility(known, game.get());
             recorded(userId, slug, state, eligibility.outcome());
             if (eligibility.outcome() == Outcome.ACCEPTED) {
-                publish(user, slug, eligibility, events);
+                publish(known.user, slug, eligibility, events);
             } else if (eligibility.outcome() == Outcome.NOT_LIVE) {
                 events.forEach(event -> recordEvent(userId, slug, event, "not_live"));
             }
             return eligibility.outcome();
         }
+    }
+
+    /** The member as ingest needs them, read again from the database at most every {@link #MEMBER_TTL}. */
+    private Optional<Member> member(UUID userId, Instant now) {
+        Member known = members.get(userId);
+        if (known != null && now.isBefore(known.loadedAt.plus(MEMBER_TTL))) {
+            return Optional.of(known);
+        }
+        Optional<UserAccount> user = users.findById(userId);
+        if (user.isEmpty()) {
+            members.remove(userId);
+            return Optional.empty();
+        }
+        Member loaded = new Member(user.get(), now);
+        members.put(userId, loaded);
+        return Optional.of(loaded);
     }
 
     /** The events of {@code state} against the member's previous payloads of the game, which it then becomes. */
@@ -236,15 +284,20 @@ public class GsiIngestService {
         return event instanceof GameEvent.LiveEvent live && live.type() == OutboundEventType.MATCH_STARTED;
     }
 
-    private Eligibility eligibility(UserAccount user, GsiGame game) {
-        if (!gate.rolledOut(user)) {
-            return new Eligibility(Outcome.EXPERIMENT_CLOSED, null, null);
-        }
+    /** In memory first (live, bot), then the rollout, read once per {@link #MEMBER_TTL}, then the card. */
+    private Eligibility eligibility(Member member, GsiGame game) {
+        UserAccount user = member.user;
         if (!streams.isLive(user)) {
             return new Eligibility(Outcome.NOT_LIVE, null, null);
         }
         if (!user.isBotEnabled()) {
             return new Eligibility(Outcome.BOT_OFF, null, null);
+        }
+        if (member.rolledOut == null) {
+            member.rolledOut = gate.rolledOut(user);
+        }
+        if (!member.rolledOut) {
+            return new Eligibility(Outcome.EXPERIMENT_CLOSED, null, null);
         }
         DetectedGame detected = gameState.lastKnownGames().get(user.getId());
         if (detected == null || detected.getSourceType() != GameBinding.SourceType.STEAM
@@ -287,6 +340,7 @@ public class GsiIngestService {
                 recordEvent(user.getId(), slug, event, "sent");
             } catch (RuntimeException e) {
                 log.warn("GSI event {} of {} could not be sent: {}", type(event), user.getId(), e.toString());
+                recordEvent(user.getId(), slug, event, "failed");
             }
         }
     }
@@ -347,22 +401,25 @@ public class GsiIngestService {
                 .findFirst() : Optional.empty();
     }
 
-    private Bucket bucket(UUID userId) {
-        return buckets.computeIfAbsent(userId, id -> Bucket.builder()
-                .addLimit(Bandwidth.builder().capacity(payloadsPerSecond)
-                        .refillGreedy(payloadsPerSecond, Duration.ofSeconds(1)).build())
-                .withCustomTimePrecision(time)
-                .build());
+    private Bucket bucket(String tokenHash) {
+        synchronized (buckets) {
+            return buckets.computeIfAbsent(tokenHash, hash -> Bucket.builder()
+                    .addLimit(Bandwidth.builder().capacity(payloadsPerSecond)
+                            .refillGreedy(payloadsPerSecond, Duration.ofSeconds(1)).build())
+                    .withCustomTimePrecision(time)
+                    .build());
+        }
     }
 
     private boolean expired(Instant lastAt, Instant now) {
         return !now.isBefore(lastAt.plus(ttl));
     }
 
-    /** Forgets the previous payloads of the games no longer played. */
+    /** Forgets the previous payloads of the games no longer played, and the members read long ago. */
     @Scheduled(fixedDelay = 60_000)
     public void purge() {
         Instant now = clock.instant();
+        members.values().removeIf(member -> !now.isBefore(member.loadedAt.plus(MEMBER_TTL)));
         for (Key key : List.copyOf(tracks.keySet())) {
             synchronized (locks.computeIfAbsent(key.userId(), id -> new Object())) {
                 tracks.computeIfPresent(key, (k, track) -> track.lastAt == null || expired(track.lastAt, now)

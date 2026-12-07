@@ -46,12 +46,20 @@ public class GsiStateStore {
         this.clock = clock;
     }
 
-    /** Keeps {@code state} as the member's last one for its game (without {@code auth}) and tells the listeners. */
+    /**
+     * Keeps {@code state} as the member's last one for its game (without {@code auth}) and tells the listeners; a
+     * state received before the one kept is dropped.
+     */
     public void put(UUID userId, GsiState state) {
         GsiState kept = new GsiState(state.game(), withoutAuth(state.raw()), state.receivedAt());
         Key key = new Key(userId, state.game());
-        states.put(key, kept);
-        accepted.put(key, kept.receivedAt());
+        GsiState current = states.compute(key, (k, previous) -> previous != null
+                && previous.receivedAt().isAfter(kept.receivedAt()) ? previous : kept);
+        if (current != kept) {
+            // received before the one kept: older news
+            return;
+        }
+        accepted.merge(key, kept.receivedAt(), (a, b) -> a.isAfter(b) ? a : b);
         for (BiConsumer<UUID, GsiState> listener : listeners) {
             try {
                 listener.accept(userId, kept);

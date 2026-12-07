@@ -86,6 +86,31 @@ class GsiIngestControllerTest {
         verifyNoInteractions(ingest);
     }
 
+    /** A chunked body has no Content-Length: the bytes read tell it is too large. */
+    @Test
+    void tooLargeChunkedIs413() {
+        byte[] body = new byte[262_144 + 1];
+        java.util.Arrays.fill(body, (byte) ' ');
+        org.springframework.mock.web.MockHttpServletRequest request =
+                new org.springframework.mock.web.MockHttpServletRequest("POST", "/api/gsi") {
+                    @Override
+                    public int getContentLength() {
+                        return -1;
+                    }
+
+                    @Override
+                    public long getContentLengthLong() {
+                        return -1;
+                    }
+                };
+        request.setContent(body);
+        GsiIngestController controller = new GsiIngestController(ingest, new GsiProperties());
+
+        org.assertj.core.api.Assertions.assertThat(controller.receive(request).getStatusCode().value())
+                .isEqualTo(413);
+        verifyNoInteractions(ingest);
+    }
+
     @Test
     void noAuthenticationRequired() throws Exception {
         mvc.perform(remote(post("/api/gsi")).contentType("text/plain").content("{}"))

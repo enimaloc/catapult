@@ -249,7 +249,6 @@ class ApiRelayControllerTest {
         assertThat(RECEIVED.get().uri()).isEqualTo("/api/me/stats/steam/440?lang=fr");
     }
 
-    /** The public API by resource, the read-only token in the query included: relayed as sent. */
     /** A game's state post: no session, no CSRF token, its own token in the body. */
     @Test
     void relaysGsi() throws Exception {
@@ -264,6 +263,7 @@ class ApiRelayControllerTest {
         assertThat(received.body()).isEqualTo(body);
     }
 
+    /** The public API by resource, the read-only token in the query included: relayed as sent. */
     @Test
     void relaysThePublicApiByResource() throws Exception {
         for (String path : List.of("/api/me/game", "/api/me/game/summary", "/api/me/bindings/x1",
