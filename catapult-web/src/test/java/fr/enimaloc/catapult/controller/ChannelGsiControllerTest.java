@@ -22,7 +22,7 @@ class ChannelGsiControllerTest {
 
     @Test
     void relaysTheSetup() {
-        GsiSetupDto setup = new GsiSetupDto(true, Map.of("cs2", new GsiSetupDto.GameDto(Instant.EPOCH)));
+        GsiSetupDto setup = new GsiSetupDto(true, Map.of("cs2", new GsiSetupDto.GsiGameStatusDto(Instant.EPOCH)));
         when(api.gsiSetup("me")).thenReturn(new CustomBindingSave<>(200, setup, null));
 
         assertThat(controller.setup("me").getBody()).isSameAs(setup);

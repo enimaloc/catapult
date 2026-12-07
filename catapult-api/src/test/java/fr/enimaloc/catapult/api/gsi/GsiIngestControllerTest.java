@@ -106,8 +106,10 @@ class GsiIngestControllerTest {
         request.setContent(body);
         GsiIngestController controller = new GsiIngestController(ingest, new GsiProperties());
 
-        org.assertj.core.api.Assertions.assertThat(controller.receive(request).getStatusCode().value())
-                .isEqualTo(413);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.receive(request))
+                .isInstanceOfSatisfying(fr.enimaloc.catapult.api.error.ApiProblem.class,
+                        problem -> org.assertj.core.api.Assertions.assertThat(problem.getStatusCode().value())
+                                .isEqualTo(413));
         verifyNoInteractions(ingest);
     }
 

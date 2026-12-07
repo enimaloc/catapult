@@ -58,9 +58,9 @@ public class ApiChannelGsiController {
     @GetMapping
     public GsiSetupDto setup(@PathVariable UUID userId) {
         UserAccount user = owner(userId);
-        Map<String, GsiSetupDto.GameDto> games = new LinkedHashMap<>();
+        Map<String, GsiSetupDto.GsiGameStatusDto> games = new LinkedHashMap<>();
         for (GsiGame game : GsiGame.values()) {
-            games.put(game.slug(), new GsiSetupDto.GameDto(store.lastAccepted(user.getId(), game).orElse(null)));
+            games.put(game.slug(), new GsiSetupDto.GsiGameStatusDto(store.lastAccepted(user.getId(), game).orElse(null)));
         }
         return new GsiSetupDto(tokens.current(user).isPresent(), games);
     }

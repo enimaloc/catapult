@@ -1,12 +1,13 @@
 package fr.enimaloc.catapult.api.gsi;
 
+import fr.enimaloc.catapult.api.error.ApiProblem;
+import fr.enimaloc.catapult.common.error.ErrorCode;
 import fr.enimaloc.catapult.service.gsi.GsiIngestService;
 import fr.enimaloc.catapult.service.gsi.GsiIngestService.Outcome;
 import fr.enimaloc.catapult.service.gsi.GsiProperties;
 import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -33,7 +34,7 @@ public class GsiIngestController {
     public ResponseEntity<Void> receive(HttpServletRequest request) {
         int max = properties.getMaxBodyBytes();
         if (request.getContentLengthLong() > max) {
-            return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE).build();
+            throw tooLarge(max);
         }
         byte[] body;
         try {
@@ -43,9 +44,13 @@ public class GsiIngestController {
             return ResponseEntity.badRequest().build();
         }
         if (body.length > max) {
-            return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE).build();
+            throw tooLarge(max);
         }
         Outcome outcome = ingest.receive(body);
         return outcome == Outcome.UNREADABLE ? ResponseEntity.badRequest().build() : ResponseEntity.ok().build();
+    }
+
+    private static ApiProblem tooLarge(int max) {
+        return new ApiProblem(ErrorCode.PAYLOAD_TOO_LARGE, "Body over " + max + " bytes");
     }
 }

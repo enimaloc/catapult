@@ -66,6 +66,8 @@ class ExternalRouteSetTest {
             "GET /api/me/stats/osu/{game}",
             "GET /api/me/stats/hypixel",
             "GET /api/me/stats/supercell/{game}",
+            "GET /api/me/{game:cs2|dota2}",
+            "GET /api/me/{game:cs2|dota2}/stream",
             "GET /api/games/igdb/{igdbId}",
             "GET /api/games/steam/{appId}",
             "GET /api/games/xbox/{productId}",

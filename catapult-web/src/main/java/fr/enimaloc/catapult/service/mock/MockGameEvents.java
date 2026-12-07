@@ -261,9 +261,9 @@ class MockGameEvents {
 
     /** Counter-Strike 2 reports as soon as there is a token; Dota 2 never does. */
     synchronized GsiSetupDto gsiSetup() {
-        Map<String, GsiSetupDto.GameDto> games = new LinkedHashMap<>();
-        games.put("cs2", new GsiSetupDto.GameDto(gsiToken ? Instant.now().minusSeconds(12) : null));
-        games.put("dota2", new GsiSetupDto.GameDto(null));
+        Map<String, GsiSetupDto.GsiGameStatusDto> games = new LinkedHashMap<>();
+        games.put("cs2", new GsiSetupDto.GsiGameStatusDto(gsiToken ? Instant.now().minusSeconds(12) : null));
+        games.put("dota2", new GsiSetupDto.GsiGameStatusDto(null));
         return new GsiSetupDto(gsiToken, games);
     }
 
