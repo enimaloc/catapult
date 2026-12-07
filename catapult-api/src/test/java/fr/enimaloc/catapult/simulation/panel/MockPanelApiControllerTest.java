@@ -15,6 +15,7 @@ import fr.enimaloc.catapult.service.binding.GameStateService;
 import fr.enimaloc.catapult.service.binding.StreamStateService;
 import fr.enimaloc.catapult.service.twitch.TwitchCategory;
 import fr.enimaloc.catapult.service.twitch.TwitchEventSubService;
+import fr.enimaloc.catapult.simulation.gsi.SimulatedGsiMatch;
 import fr.enimaloc.catapult.simulation.CallSetting;
 import fr.enimaloc.catapult.simulation.GameSourceResolver;
 import fr.enimaloc.catapult.simulation.SimulatedCalls;
@@ -106,7 +107,7 @@ class MockPanelApiControllerTest {
 
         StaticListableBeanFactory beans = new StaticListableBeanFactory();
         beans.addBean("twitchEventSubService", eventSub);
-        mvc = standaloneSetup(new MockPanelApiController(accounts, registry, journal, actions,
+        mvc = standaloneSetup(new MockPanelApiController(accounts, registry, journal, actions, mock(SimulatedGsiMatch.class),
                 gameState, streamState, beans.getBeanProvider(TwitchEventSubService.class), games, twitchUsers,
                 "12345"))
                 .build();

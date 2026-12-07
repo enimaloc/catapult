@@ -83,6 +83,14 @@
         </form>
         <p class="muted"><span id="game-note">Pick a search result: Catapult resolves its id on the platform.</span>
           "Play" sets the simulated presence, then runs a real detection cycle.</p>
+        <div class="row" id="gsi-match">
+          <button type="button" class="btn" data-game="cs2">Jouer une partie CS2</button>
+          <button type="button" class="btn" data-game="dota2">Jouer une partie Dota 2</button>
+          <button type="button" class="btn" id="gsi-stop">Arrêter la partie</button>
+        </div>
+        <p class="muted">A scripted match, one payload every 2 s through the real GSI ingest as the account's own
+          client. It puts the channel live and the game on Steam; the bot must be on and the
+          <code>game-events</code> experiment open for the account.</p>
         <form class="row" id="category-form">
           <input id="category-id" placeholder="Category id" autocomplete="off">
           <input id="category-name" placeholder="Category name" autocomplete="off">
