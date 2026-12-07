@@ -102,8 +102,8 @@ class GsiIngestServiceTest {
         binding.setTwitchGameName("Counter-Strike");
         games.put(user.getId(), new DetectedGame("730", GameBinding.SourceType.STEAM, "Counter-Strike 2"));
 
-        when(tokens.authenticate(TOKEN)).thenReturn(Optional.of(user.getId()));
-        when(tokens.authenticate(OLD_TOKEN)).thenReturn(Optional.empty());
+        when(tokens.identify(TOKEN)).thenReturn(GsiTokenService.Authentication.of(user.getId()));
+        when(tokens.identify(OLD_TOKEN)).thenReturn(GsiTokenService.Authentication.UNKNOWN);
         when(users.findById(user.getId())).thenReturn(Optional.of(user));
         when(siteRole.isActive()).thenReturn(true);
         when(debug.anyMemberInDebug()).thenReturn(true);
@@ -247,9 +247,18 @@ class GsiIngestServiceTest {
     @Test
     void oldTokenAfterRegenerateIsIgnored() {
         assertThat(service.receive(payload(kills(3, 1), TOKEN))).isEqualTo(Outcome.ACCEPTED);
-        when(tokens.authenticate(TOKEN)).thenReturn(Optional.empty());
+        when(tokens.identify(TOKEN)).thenReturn(GsiTokenService.Authentication.UNKNOWN);
 
         assertThat(service.receive(payload(kills(4, 2), TOKEN))).isEqualTo(Outcome.UNKNOWN_TOKEN);
+        verifyNoInteractions(publisher);
+    }
+
+    /** The lookups of tokens not remembered are full: the payload is held back, not taken as a stranger's. */
+    @Test
+    void aTokenWhoseLookupIsRefusedIsRateLimited() {
+        when(tokens.identify(TOKEN)).thenReturn(GsiTokenService.Authentication.LIMITED);
+
+        assertThat(service.receive(payload(kills(3, 1), TOKEN))).isEqualTo(Outcome.RATE_LIMITED);
         verifyNoInteractions(publisher);
     }
 
@@ -336,7 +345,7 @@ class GsiIngestServiceTest {
         }
 
         assertThat(service.receive(payload(kills(3, 1), OLD_TOKEN))).isEqualTo(Outcome.RATE_LIMITED);
-        verify(tokens, times(5)).authenticate(OLD_TOKEN);
+        verify(tokens, times(5)).identify(OLD_TOKEN);
         verifyNoInteractions(debug);
     }
 

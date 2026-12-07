@@ -46,6 +46,10 @@ public class GsiTokenService {
     private static final SecureRandom RANDOM = new SecureRandom();
     /** The most unknown token hashes remembered at once. */
     static final int MAX_UNKNOWN = 10_000;
+    /** How long a token found valid skips the limit of lookups (see {@link #identify}). */
+    static final Duration RECENT_TTL = Duration.ofMinutes(30);
+    /** The most token hashes remembered as valid lately at once. */
+    static final int MAX_RECENT = 10_000;
 
     private final GsiTokenRepository repository;
     private final TokenEncryptionService encryption;
@@ -54,12 +58,32 @@ public class GsiTokenService {
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
     /** When each unknown token hash was last looked up: a game left with an old token posts it every second. */
     private final Map<String, Instant> unknown = new ConcurrentHashMap<>();
+    /**
+     * The token hashes found valid in the last {@link #RECENT_TTL}: looked up again past {@link #CACHE_TTL}, but
+     * never held back by the limit of lookups. Forgotten with the token like {@link #cache}.
+     */
+    private final Map<String, Cached> recent = new ConcurrentHashMap<>();
     /** How many token changes have committed: a lookup remembers its answer only when none did meanwhile. */
     private final AtomicLong generation = new AtomicLong();
     /** The database lookups of tokens not remembered, for all members together. */
     private final Bucket lookups;
 
     private record Cached(UUID userId, Instant cachedAt) {}
+
+    /** Who a token names: a member, nobody, or not known yet (its lookup refused for now). */
+    public record Authentication(UUID userId, boolean limited) {
+        public static final Authentication UNKNOWN = new Authentication(null, false);
+        /** Over {@code unknown-lookups-per-second}: not looked up, so neither a member nor a stranger. */
+        public static final Authentication LIMITED = new Authentication(null, true);
+
+        public static Authentication of(UUID userId) {
+            return new Authentication(userId, false);
+        }
+
+        public Optional<UUID> member() {
+            return Optional.ofNullable(userId);
+        }
+    }
 
     @Autowired
     public GsiTokenService(GsiTokenRepository repository, TokenEncryptionService encryption,
@@ -126,33 +150,57 @@ public class GsiTokenService {
                 .map(stored -> encryption.decrypt(stored.getTokenEncrypted()));
     }
 
-    /**
-     * The member {@code token} belongs to; empty for anything that is not a current token. No transaction: a
-     * remembered token reads no database, and a lookup has its own. Over {@code unknown-lookups-per-second}, a
-     * token not remembered is taken as unknown without a lookup (and not remembered as such).
-     */
+    /** The member {@code token} belongs to; empty for anything that is not a current token, or not looked up. */
     public Optional<UUID> authenticate(String token) {
-        if (token == null || !FORMAT.matcher(token).matches()) return Optional.empty();
+        return identify(token).member();
+    }
+
+    /**
+     * Who {@code token} names. No transaction: a remembered token reads no database, and a lookup has its own.
+     * Over {@code unknown-lookups-per-second}, a token neither remembered nor valid in the last {@link #RECENT_TTL}
+     * is not looked up ({@link Authentication#LIMITED}) and not remembered unknown: a flood of fake tokens holds
+     * back new tokens only, never a member whose token worked lately (still looked up, so a revoked one is refused).
+     */
+    public Authentication identify(String token) {
+        if (token == null || !FORMAT.matcher(token).matches()) return Authentication.UNKNOWN;
         String hash = hash(token);
         Cached cached = cache.get(hash);
         Instant now = clock.instant();
-        if (cached != null && now.isBefore(cached.cachedAt().plus(CACHE_TTL))) return Optional.of(cached.userId());
+        if (cached != null && now.isBefore(cached.cachedAt().plus(CACHE_TTL))) {
+            return Authentication.of(cached.userId());
+        }
         Instant missed = unknown.get(hash);
-        if (missed != null && now.isBefore(missed.plus(CACHE_TTL))) return Optional.empty();
-        if (!lookups.tryConsume(1)) return Optional.empty();
+        if (missed != null && now.isBefore(missed.plus(CACHE_TTL))) return Authentication.UNKNOWN;
+        Cached lately = recent.get(hash);
+        boolean validLately = lately != null && now.isBefore(lately.cachedAt().plus(RECENT_TTL));
+        if (!validLately && !lookups.tryConsume(1)) return Authentication.LIMITED;
         // A token replaced or created while it is looked up: the answer read may be stale already
         long seen = generation.get();
         Optional<UUID> found = repository.findByTokenHash(hash).map(GsiToken::getUserId);
         if (found.isPresent()) {
             cache.put(hash, new Cached(found.get(), now));
+            rememberRecent(hash, new Cached(found.get(), now));
             unknown.remove(hash);
-            if (generation.get() != seen) cache.remove(hash);
+            if (generation.get() != seen) {
+                cache.remove(hash);
+                recent.remove(hash);
+            }
         } else {
             cache.remove(hash);
+            recent.remove(hash);
             rememberUnknown(hash, now);
             if (generation.get() != seen) unknown.remove(hash);
         }
-        return found;
+        return Authentication.of(found.orElse(null));
+    }
+
+    /** Remembers {@code hash} as valid lately; when full, the expired entries go first, then all of them. */
+    private void rememberRecent(String hash, Cached valid) {
+        if (recent.size() >= MAX_RECENT && !recent.containsKey(hash)) {
+            recent.values().removeIf(at -> !valid.cachedAt().isBefore(at.cachedAt().plus(RECENT_TTL)));
+            if (recent.size() >= MAX_RECENT) recent.clear();
+        }
+        recent.put(hash, valid);
     }
 
     /** Remembers {@code hash} as unknown; when full, the expired entries go first, then all of them. */
@@ -166,7 +214,10 @@ public class GsiTokenService {
 
     /** Forgets {@code hash} once the transaction replacing it has committed, so a concurrent lookup cannot revive it. */
     private void evictAfterCommit(String hash) {
-        afterCommit(() -> cache.remove(hash));
+        afterCommit(() -> {
+            cache.remove(hash);
+            recent.remove(hash);
+        });
     }
 
     private void forgetUnknownAfterCommit(String hash) {

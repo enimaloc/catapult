@@ -203,7 +203,11 @@ public class GsiIngestService {
         if (!bucket(GsiTokenService.hash(token.get())).tryConsume(1)) {
             return Outcome.RATE_LIMITED;
         }
-        Optional<UUID> member = tokens.authenticate(token.get());
+        GsiTokenService.Authentication authentication = tokens.identify(token.get());
+        if (authentication.limited()) {
+            return Outcome.RATE_LIMITED;
+        }
+        Optional<UUID> member = authentication.member();
         if (member.isEmpty()) {
             return Outcome.UNKNOWN_TOKEN;
         }

@@ -244,4 +244,53 @@ class GsiTokenServiceTest {
 
         assertThat(service.authenticate(token)).contains(userId);
     }
+
+    /** Fake tokens use up the lookups: a member whose token was valid lately is still looked up and let in. */
+    @Test
+    void aKnownMemberIsNotLockedOutByAFakeTokenFlood() {
+        GsiTokenService limited = service(2);
+        String token = "gsi_" + "L".repeat(43);
+        when(repository.findByTokenHash(anyString())).thenReturn(Optional.empty());
+        when(repository.findByTokenHash(GsiTokenService.hash(token))).thenReturn(Optional.of(stored(token)));
+        assertThat(limited.authenticate(token)).contains(userId);
+
+        // the member's remembered answer expires during a flood of fake tokens
+        now.set(now.get().plus(GsiTokenService.CACHE_TTL).plusSeconds(1));
+        for (int i = 0; i < 5; i++) {
+            limited.authenticate("gsi_" + String.format("%043d", i));
+        }
+
+        assertThat(limited.identify(token).member()).contains(userId);
+        verify(repository, times(2)).findByTokenHash(GsiTokenService.hash(token));
+    }
+
+    /** A token valid lately is looked up still: revoked meanwhile, it is refused at once. */
+    @Test
+    void aTokenValidLatelyIsStillCheckedAgainstTheDatabase() {
+        GsiTokenService limited = service(1);
+        String token = "gsi_" + "M".repeat(43);
+        when(repository.findByTokenHash(GsiTokenService.hash(token))).thenReturn(Optional.of(stored(token)));
+        assertThat(limited.authenticate(token)).contains(userId);
+
+        now.set(now.get().plus(GsiTokenService.CACHE_TTL).plusSeconds(1));
+        when(repository.findByTokenHash(anyString())).thenReturn(Optional.empty());
+        limited.authenticate("gsi_" + "N".repeat(43));
+
+        assertThat(limited.identify(token)).isEqualTo(GsiTokenService.Authentication.UNKNOWN);
+    }
+
+    @Test
+    void aRefusedLookupIsNotRememberedAsUnknown() {
+        GsiTokenService limited = service(1);
+        String token = "gsi_" + "O".repeat(43);
+        when(repository.findByTokenHash(anyString())).thenReturn(Optional.empty());
+        limited.authenticate("gsi_" + "P".repeat(43));
+
+        assertThat(limited.identify(token)).isEqualTo(GsiTokenService.Authentication.LIMITED);
+        assertThat(limited.unknownRemembered()).isEqualTo(1);
+
+        now.set(now.get().plusSeconds(1));
+        when(repository.findByTokenHash(GsiTokenService.hash(token))).thenReturn(Optional.of(stored(token)));
+        assertThat(limited.identify(token).member()).contains(userId);
+    }
 }
