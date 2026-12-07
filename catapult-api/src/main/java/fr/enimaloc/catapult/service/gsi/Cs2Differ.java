@@ -34,7 +34,9 @@ import static fr.enimaloc.catapult.event.outbound.OutboundEventType.*;
  *       round lost or a match ended while the member is dead is still told.</li>
  * </ul>
  * Pure: it reads only the payloads (and the clock for the end of a match), never throws on a missing section, and
- * announces nothing for the first payload of a match, the warmup or a mode without a real match. Its summaries are
+ * announces nothing for the first payload of a match, the warmup or a mode without a real match. A counter rising by
+ * more than {@link GsiLimits#MAX_COUNTER_STEP} in one payload tells nothing, and one payload gives at most
+ * {@link GsiLimits#MAX_EVENTS} events (the client is the member's: its numbers are not trusted). Its summaries are
  * French: they are sent as is (webhooks, Twitchat).
  */
 @Component
@@ -294,13 +296,11 @@ public class Cs2Differ implements GsiDiffer {
             if (GAMEOVER.equals(phase(after))) {
                 events.add(new GameEvent.MatchEnded(ProviderKey.GSI, match()));
             }
-            return List.copyOf(events);
+            return GsiLimits.capped(events);
         }
 
         private int increase(String stat) {
-            Integer was = number(stat(own, stat));
-            Integer is = number(stat(after, stat));
-            return was == null || is == null ? 0 : Math.max(0, is - was);
+            return GsiLimits.step(number(stat(own, stat)), number(stat(after, stat)));
         }
 
         private JsonNode roundKills(JsonNode state) {
@@ -326,12 +326,13 @@ public class Cs2Differ implements GsiDiffer {
             int headshots = 0;
             if (headshotsNow != null) {
                 int base = roundKillsBefore() == 0 || headshotsBefore == null ? 0 : headshotsBefore;
-                headshots = Math.clamp(headshotsNow - base, 0, count);
+                headshots = Math.clamp((long) headshotsNow - base, 0, count);
             }
             String weapon = activeWeapon();
             for (int i = 0; i < count; i++) {
                 boolean headshot = i < headshots;
-                Integer rank = roundKills == null || roundKills - count + i + 1 < 1 ? null : roundKills - count + i + 1;
+                long place = roundKills == null ? 0 : (long) roundKills - count + i + 1;
+                Integer rank = place < 1 || place > Integer.MAX_VALUE ? null : (int) place;
                 StringBuilder summary = new StringBuilder("Kill");
                 if (weapon != null) {
                     summary.append(' ').append(with(weapon));

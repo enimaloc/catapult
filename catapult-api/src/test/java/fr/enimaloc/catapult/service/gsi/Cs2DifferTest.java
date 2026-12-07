@@ -313,6 +313,30 @@ class Cs2DifferTest {
     }
 
     /** Two payloads of the member's own player: the previous one is both the last own and the last of any player. */
+    @Test
+    void absurdCounterJumpEmitsNothing() {
+        ObjectNode before = (ObjectNode) fixture("reference");
+        ((ObjectNode) before.path("player").path("match_stats")).put("kills", 0).put("assists", 0);
+        ObjectNode after = (ObjectNode) fixture("reference");
+        ((ObjectNode) after.path("player").path("match_stats")).put("kills", 2_000_000_000)
+                .put("assists", Integer.MAX_VALUE).put("deaths", 2_000_000_000).put("mvps", 2_000_000_000);
+
+        assertThat(diff(before, after, MEMBER)).isEmpty();
+    }
+
+    @Test
+    void eventsPerDiffAreCapped() {
+        // a forged payload listing 40 teammates with an ace each
+        ObjectNode after = (ObjectNode) fixture("reference");
+        ObjectNode players = after.putObject("allplayers");
+        for (int i = 0; i < 40; i++) {
+            ObjectNode mate = players.putObject("7656119800000" + (1000 + i));
+            mate.put("name", "Mate " + i).put("team", "T").putObject("state").put("round_kills", 5).put("health", 100);
+        }
+
+        assertThat(diff(fixture("reference"), after, MEMBER)).hasSize(30);
+    }
+
     private List<GameEvent> diff(JsonNode before, JsonNode after, String member) {
         return differ.diff(before, before, after, member, null);
     }
