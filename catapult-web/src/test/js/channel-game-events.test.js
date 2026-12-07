@@ -429,3 +429,124 @@ describe("default events card", () => {
             { scope: "INCOMPLETE", kind: "ACHIEVEMENTS" });
     });
 });
+
+describe("live events (GSI) block", () => {
+    const GSI_LABELS = `data-label-gsi-title="Événements en direct (GSI)" data-label-gsi-step-download="1. Télécharge le fichier"
+        data-label-gsi-step-folder="2. Mets-le dans {0}" data-label-gsi-step-restart="3. Relance le jeu"
+        data-label-gsi-dota-hint="Ajoute -gamestateintegration" data-label-gsi-download="Télécharger le fichier"
+        data-label-gsi-regenerate="Régénérer le jeton" data-label-gsi-regenerate-confirm="L'ancien fichier cessera de marcher."
+        data-label-gsi-confirm="Régénérer" data-label-gsi-cancel="Annuler"
+        data-label-gsi-nothing="Rien reçu pour l'instant" data-label-gsi-ago="Reçu il y a {0}"`;
+
+    let setup;
+
+    function gsiPage() {
+        html(`
+            <div data-game-event-route-labels hidden ${GSI_LABELS} data-label-unavailable="indispo"></div>
+            <mdui-collapse-item data-binding-id="b1">
+                <div class="binding-events-panel">
+                    <mdui-button class="binding-events-open">Événements</mdui-button>
+                    <div class="binding-events-body hidden"></div>
+                </div>
+            </mdui-collapse-item>`);
+        render();
+    }
+
+    function serve(gsiGame) {
+        setup = { tokenExists: false, games: { cs2: { lastReceivedAt: null }, dota2: { lastReceivedAt: null } } };
+        fetchMock.mockImplementation(async url => {
+            if (url.endsWith("/gsi")) return response(200, setup);
+            if (url.includes("event-routes")) {
+                return response(200, { ...ROUTES, lines: ROUTES.lines.filter(l => l.kind !== "RULE"), gsiGame });
+            }
+            return response(200, { ...STATE, rules: [] });
+        });
+    }
+
+    const status = () => panel().querySelector(".game-event-gsi-status")?.textContent;
+    const toggle = async () => {
+        document.querySelector(".binding-events-open").click();
+        await flush();
+    };
+
+    it("showsNothingReceivedThenAgo", async () => {
+        serve("cs2");
+        gsiPage();
+        await toggle();
+
+        expect(panel().querySelector(".game-event-gsi-title").textContent).toBe("Événements en direct (GSI)");
+        expect(status()).toBe("Rien reçu pour l'instant");
+
+        setup.games.cs2.lastReceivedAt = new Date(Date.now() - 12000).toISOString();
+        await toggle();
+        await toggle();
+        expect(status()).toMatch(/^Reçu il y a (1[2-9]|2\d) s$/);
+    });
+
+    it("says how long ago in seconds, minutes and hours", () => {
+        const now = Date.parse("2026-12-07T10:00:00Z");
+        const labels = { labelGsiNothing: "rien", labelGsiAgo: "il y a {0}" };
+        expect(CatapultGameEvents.gsiStatusText(null, labels, now)).toBe("rien");
+        expect(CatapultGameEvents.gsiStatusText("2026-12-07T09:59:48Z", labels, now)).toBe("il y a 12 s");
+        expect(CatapultGameEvents.gsiStatusText("2026-12-07T09:57:00Z", labels, now)).toBe("il y a 3 min");
+        expect(CatapultGameEvents.gsiStatusText("2026-12-07T08:00:00Z", labels, now)).toBe("il y a 2 h");
+    });
+
+    it("shows the steps and the download of a cs2 card, without the Dota 2 hint", async () => {
+        serve("cs2");
+        gsiPage();
+        await toggle();
+
+        const steps = [...panel().querySelectorAll(".game-event-gsi-steps li")].map(li => li.textContent);
+        expect(steps).toEqual(["1. Télécharge le fichier", "2. Mets-le dans game/csgo/cfg/", "3. Relance le jeu"]);
+        expect(panel().querySelector(".game-event-gsi-steps code").textContent).toBe("game/csgo/cfg/");
+        expect(panel().querySelector(".game-event-gsi-download").getAttribute("href"))
+            .toBe("/channel/me/gsi/cs2.cfg");
+        expect(panel().textContent).not.toContain("-gamestateintegration");
+    });
+
+    it("gives a Dota 2 card its folder and its launch option hint", async () => {
+        serve("dota2");
+        gsiPage();
+        await toggle();
+
+        expect(panel().querySelector(".game-event-gsi-steps code").textContent)
+            .toBe("game/dota/cfg/gamestate_integration/");
+        expect(panel().textContent).toContain("Ajoute -gamestateintegration");
+        expect(panel().querySelector(".game-event-gsi-download").getAttribute("href"))
+            .toBe("/channel/me/gsi/dota2.cfg");
+    });
+
+    it("shows nothing for a card whose game does not report live", async () => {
+        serve(null);
+        gsiPage();
+        await toggle();
+
+        expect(panel().querySelector(".game-event-gsi")).toBeNull();
+        expect(fetchMock.mock.calls.some(([url]) => url.endsWith("/gsi"))).toBe(false);
+    });
+
+    it("regenerates the token only after the warning is confirmed", async () => {
+        serve("cs2");
+        postJson.mockResolvedValue(response(204));
+        gsiPage();
+        await toggle();
+
+        const confirm = panel().querySelector(".game-event-gsi-confirm");
+        expect(confirm.classList.contains("hidden")).toBe(true);
+        panel().querySelector(".game-event-gsi-regenerate").click();
+        expect(confirm.classList.contains("hidden")).toBe(false);
+        expect(confirm.textContent).toContain("L'ancien fichier cessera de marcher.");
+        expect(postJson).not.toHaveBeenCalled();
+
+        panel().querySelector(".game-event-gsi-confirm-cancel").click();
+        expect(confirm.classList.contains("hidden")).toBe(true);
+        expect(postJson).not.toHaveBeenCalled();
+
+        panel().querySelector(".game-event-gsi-regenerate").click();
+        panel().querySelector(".game-event-gsi-confirm-ok").click();
+        await flush();
+        expect(postJson).toHaveBeenCalledWith("/channel/me/gsi/token", {});
+        expect(showError).not.toHaveBeenCalled();
+    });
+});

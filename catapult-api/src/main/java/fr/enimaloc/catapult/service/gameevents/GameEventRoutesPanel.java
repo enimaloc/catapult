@@ -138,7 +138,7 @@ public class GameEventRoutesPanel {
                     GameEventRouteService.ruleLabel(rule), true, true, List.of(),
                     refs(routes.resolveRule(rule.getId()), owned), actions.enabled(type), null));
         }
-        return new EventRoutesStateDto(destinations(user, owned), lines);
+        return new EventRoutesStateDto(destinations(user, owned), lines, live.map(GsiGame::slug).orElse(null));
     }
 
     private EventLineDto fixedLine(UserAccount user, EventScope scope, GameBinding binding, EventLineKind kind,

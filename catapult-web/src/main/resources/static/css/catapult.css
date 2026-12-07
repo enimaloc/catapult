@@ -3167,6 +3167,14 @@ mdui-text-field[data-title-highlight].title-highlighted::part(input) {
 .game-event-rule-label { overflow-wrap: anywhere; }
 .game-events-defaults-card .game-event-routes { margin-top: 4px; }
 .game-event-empty { margin: 0; font-style: italic; }
+.game-event-gsi { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; }
+.game-event-gsi-title { margin: 0; font-size: 1rem; font-weight: 500; }
+.game-event-gsi-steps { margin: 0; padding-left: 20px; font-size: 0.875rem; }
+.game-event-gsi-steps code { padding: 1px 4px; border-radius: 4px; background: rgb(var(--mdui-color-surface-container)); }
+.game-event-gsi-status { margin: 0; font-size: 0.875rem; color: rgb(var(--mdui-color-on-surface-variant)); }
+.game-event-gsi-actions, .game-event-gsi-confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.game-event-gsi-confirm p { margin: 0; flex-basis: 100%; font-size: 0.875rem; }
+.game-event-gsi-download { color: rgb(var(--mdui-color-primary)); font-weight: 500; }
 .game-event-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .game-event-form select, .game-event-form input {
     min-height: 36px; max-width: 100%; padding: 4px 8px; border-radius: 4px; font: inherit;

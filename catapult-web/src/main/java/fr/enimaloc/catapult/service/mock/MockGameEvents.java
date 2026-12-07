@@ -10,11 +10,13 @@ import fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleDto;
 import fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleRequest;
 import fr.enimaloc.catapult.common.dto.gameevents.GameEventRulesStateDto;
 import fr.enimaloc.catapult.common.dto.gameevents.GameEventStatOptionDto;
+import fr.enimaloc.catapult.common.dto.gameevents.GsiSetupDto;
 import fr.enimaloc.catapult.common.dto.webhook.WebhookDto;
 import fr.enimaloc.catapult.common.dto.webhook.WebhookUsageDto;
 import fr.enimaloc.catapult.common.error.ErrorCode;
 import fr.enimaloc.catapult.service.CustomBindingSave;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -116,7 +118,7 @@ class MockGameEvents {
                     destinations.twitchatAction().test(rule.threshold() == null ? "STAT_CHANGED"
                             : "STAT_THRESHOLD_CROSSED"), null));
         }
-        return ok(new EventRoutesStateDto(columns(destinations), dtos));
+        return ok(new EventRoutesStateDto(columns(destinations), dtos, gsiGameOf(gameName)));
     }
 
     synchronized CustomBindingSave<EventRoutesStateDto> setRoute(UUID bindingId, String gameName,
@@ -243,6 +245,41 @@ class MockGameEvents {
             case "Dota 2" -> DOTA2_LIVE;
             default -> List.of();
         };
+    }
+
+    /** The Game State Integration slug of a card's game; null for the games that do not report live. */
+    private static String gsiGameOf(String gameName) {
+        return switch (gameName == null ? "" : gameName) {
+            case "Counter-Strike 2" -> "cs2";
+            case "Dota 2" -> "dota2";
+            default -> null;
+        };
+    }
+
+    private boolean gsiToken;
+    private String gsiTokenValue = "cat_mock";
+
+    /** Counter-Strike 2 reports as soon as there is a token; Dota 2 never does. */
+    synchronized GsiSetupDto gsiSetup() {
+        Map<String, GsiSetupDto.GameDto> games = new LinkedHashMap<>();
+        games.put("cs2", new GsiSetupDto.GameDto(gsiToken ? Instant.now().minusSeconds(12) : null));
+        games.put("dota2", new GsiSetupDto.GameDto(null));
+        return new GsiSetupDto(gsiToken, games);
+    }
+
+    synchronized void regenerateGsiToken() {
+        gsiToken = true;
+        gsiTokenValue = "cat_mock_" + UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    /** A stand-in file made with the mock's token (a download creates the token); null for an unknown game. */
+    synchronized String gsiConfigFile(String game) {
+        if (!"cs2".equals(game) && !"dota2".equals(game)) {
+            return null;
+        }
+        gsiToken = true;
+        return "\"Catapult Game State Integration\"\n{\n    \"uri\" \"http://localhost:8080/api/gsi\"\n"
+                + "    \"auth\"\n    {\n        \"token\" \"" + gsiTokenValue + "\"\n    }\n}\n";
     }
 
     /** What a fixed line follows: nothing for ALL_GAMES, the ALL_GAMES line otherwise; a rule nothing. */

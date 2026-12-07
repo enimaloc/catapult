@@ -166,4 +166,21 @@ class MockGameEventsTest {
                 tick(null, "KILL_SCORED", null, "TWITCHAT", null, true), DESTINATIONS).body();
         assertThat(line(ticked, "BINDING", "KILL_SCORED").customized()).isTrue();
     }
+
+    @Test
+    void gsiSetupAnswersLikeTheApi_andADownloadCreatesTheToken() {
+        assertThat(events.routes(binding, "Dota 2", DESTINATIONS).body().gsiGame()).isEqualTo("dota2");
+        assertThat(events.routes(binding, "Counter-Strike 2", DESTINATIONS).body().gsiGame()).isEqualTo("cs2");
+        assertThat(events.routes(binding, "LoL", DESTINATIONS).body().gsiGame()).isNull();
+
+        assertThat(events.gsiSetup().tokenExists()).isFalse();
+        assertThat(events.gsiSetup().games().get("cs2").lastReceivedAt()).isNull();
+        assertThat(events.gsiConfigFile("cs2")).contains("\"token\" \"cat_mock\"");
+        assertThat(events.gsiConfigFile("quake")).isNull();
+        assertThat(events.gsiSetup().tokenExists()).isTrue();
+        assertThat(events.gsiSetup().games().get("cs2").lastReceivedAt()).isNotNull();
+
+        events.regenerateGsiToken();
+        assertThat(events.gsiConfigFile("cs2")).doesNotContain("\"token\" \"cat_mock\"");
+    }
 }

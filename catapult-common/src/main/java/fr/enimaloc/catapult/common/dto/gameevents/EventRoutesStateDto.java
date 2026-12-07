@@ -5,9 +5,14 @@ import java.util.UUID;
 
 /**
  * Where the game events of one card, or of the member's defaults, go: the destinations the member can tick (one
- * column each) and the lines (one kind of event each).
+ * column each) and the lines (one kind of event each). {@code gsiGame}: the slug (cs2, dota2) of a card whose game
+ * reports live through the Game State Integration, null for the others and for the defaults.
  */
-public record EventRoutesStateDto(List<DestinationDto> destinations, List<EventLineDto> lines) {
+public record EventRoutesStateDto(List<DestinationDto> destinations, List<EventLineDto> lines, String gsiGame) {
+
+    public EventRoutesStateDto(List<DestinationDto> destinations, List<EventLineDto> lines) {
+        this(destinations, lines, null);
+    }
 
     /**
      * A destination: {@code kind} TWITCHAT (no {@code webhookId}, {@code enabled} when the widget is on) or WEBHOOK

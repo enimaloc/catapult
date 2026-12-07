@@ -297,16 +297,16 @@ class ApiChannelEventRoutesControllerTest {
 
         mvc.perform(get(defaults()).with(as(owner)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.lines", hasSize(6)))
+                .andExpect(jsonPath("$.lines", hasSize(50)))
                 .andExpect(jsonPath("$.lines[?(@.kind == 'RULE')]", hasSize(0)))
                 .andExpect(jsonPath("$.lines[?(@.available == false)]", hasSize(0)))
                 .andExpect(jsonPath("$.lines[1].scope").value("ALL_GAMES"))
                 .andExpect(jsonPath("$.lines[1].kind").value("ACHIEVEMENTS"))
                 .andExpect(jsonPath("$.lines[1].customized").value(true))
                 .andExpect(jsonPath("$.lines[1].routes[0].webhookId").value(discord.getId().toString()))
-                .andExpect(jsonPath("$.lines[4].scope").value("INCOMPLETE"))
-                .andExpect(jsonPath("$.lines[4].customized").value(false))
-                .andExpect(jsonPath("$.lines[4].followsDefault[0].kind").value("WEBHOOK"));
+                .andExpect(jsonPath("$.lines[26].scope").value("INCOMPLETE"))
+                .andExpect(jsonPath("$.lines[26].customized").value(false))
+                .andExpect(jsonPath("$.lines[26].followsDefault[0].kind").value("WEBHOOK"));
         verifyNoInteractions(rules);
     }
 
@@ -316,7 +316,7 @@ class ApiChannelEventRoutesControllerTest {
                         .content(body("INCOMPLETE", "ACHIEVEMENTS", null, "TWITCHAT", null))
                         .with(as(owner)).with(csrf()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.lines", hasSize(6)));
+                .andExpect(jsonPath("$.lines", hasSize(50)));
         verify(routes).set(owner, EventScope.INCOMPLETE, null, EventLineKind.ACHIEVEMENTS, null,
                 EventDestination.TWITCHAT, null, true);
 

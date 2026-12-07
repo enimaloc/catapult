@@ -196,6 +196,9 @@ POST,/api/internal/users/{userId}/bindings/{bindingId}/event-routes/reset,,"{""k
 GET,/api/internal/users/{userId}/event-routes/defaults,,,401,401,403,403,GATED,403,401
 PUT,/api/internal/users/{userId}/event-routes/defaults,,"{""scope"":""ALL_GAMES"",""kind"":""MATCH_ENDED"",""destination"":""TWITCHAT"",""on"":true}",401,401,403,403,GATED,403,401
 POST,/api/internal/users/{userId}/event-routes/defaults/reset,,"{""scope"":""ALL_GAMES"",""kind"":""MATCH_ENDED""}",401,401,403,403,GATED,403,401
+GET,/api/internal/users/{userId}/gsi,,,401,401,403,403,GATED,403,401
+POST,/api/internal/users/{userId}/gsi/token,,,401,401,403,403,GATED,403,401
+GET,/api/internal/users/{userId}/gsi/{game}.cfg,game=cs2,,401,401,403,403,GATED,403,401
 GET,/api/internal/users/{userId}/dtdd-mapping,,,401,401,403,PASS,PASS,403,401
 POST,/api/internal/users/{userId}/game/recheck,,,401,401,403,403,PASS,403,401
 GET,/api/internal/users/{userId}/games,,,401,401,403,PASS,PASS,403,401

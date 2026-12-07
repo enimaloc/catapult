@@ -117,12 +117,14 @@ class GameEventRoutesPanelTest {
 
         assertThat(line(state, EventLineKind.MATCH_ENDED).available()).isTrue();
         assertThat(liveKinds(state)).hasSize(13);
+        assertThat(state.gsiGame()).isEqualTo("dota2");
     }
 
     @Test
     void otherCardHasNoLiveLine() {
         GameBinding tf2 = steam("440", "Team Fortress 2");
         when(mappings.findBySourceTypeAndSourceId(any(), any())).thenReturn(Optional.empty());
+        assertThat(panel.card(user, tf2.getId()).gsiGame()).isNull();
 
         EventRoutesStateDto state = panel.card(user, tf2.getId());
 

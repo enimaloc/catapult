@@ -2742,6 +2742,26 @@ public class MockApiService implements ApiService {
         return data.gameEvents().resetDefault(request, eventDestinations(data));
     }
 
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GsiSetupDto> gsiSetup(String username) {
+        log.trace("gsiSetup({})", username);
+        return new CustomBindingSave<>(200, currentData().gameEvents().gsiSetup(), null);
+    }
+
+    @Override
+    public int regenerateGsiToken(String username) {
+        log.trace("regenerateGsiToken({})", username);
+        currentData().gameEvents().regenerateGsiToken();
+        return 204;
+    }
+
+    @Override
+    public CustomBindingSave<String> gsiConfigFile(String username, String game) {
+        log.trace("gsiConfigFile({}, {})", username, game);
+        String file = currentData().gameEvents().gsiConfigFile(game);
+        return file == null ? new CustomBindingSave<>(404, null, null) : new CustomBindingSave<>(200, file, null);
+    }
+
     /** The card's game, named in the usages of a webhook; null for a card the mock does not hold. */
     private static String gameName(MockData data, UUID bindingId) {
         BindingDto binding = data.bindingById(bindingId.toString());

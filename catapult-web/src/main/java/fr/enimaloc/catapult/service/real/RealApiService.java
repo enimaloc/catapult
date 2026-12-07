@@ -2233,6 +2233,28 @@ public class RealApiService implements ApiService {
     }
 
     @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GsiSetupDto> gsiSetup(String username) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.GET,
+                "/api/internal/users/{userId}/gsi", null, JsonNode.class, userId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.GsiSetupDto.class);
+    }
+
+    @Override
+    public int regenerateGsiToken(String username) {
+        return onChannel(username, userId -> client.postVoid("/api/internal/users/{userId}/gsi/token", null, userId),
+                status -> status);
+    }
+
+    @Override
+    public CustomBindingSave<String> gsiConfigFile(String username, String game) {
+        ApiClient.Result<String> result = onChannel(username, userId -> client.call(HttpMethod.GET,
+                "/api/internal/users/{userId}/gsi/{game}.cfg", null, String.class, userId, game),
+                status -> new ApiClient.Result<>(status, null));
+        return new CustomBindingSave<>(result.status(), result.body(),
+                result.error() == null ? null : result.error().code());
+    }
+
+    @Override
     public fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto webhooks(String username) {
         return readChannel(username, id -> client.getResult("/api/internal/users/{userId}/webhooks",
                 fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto.class, id));
