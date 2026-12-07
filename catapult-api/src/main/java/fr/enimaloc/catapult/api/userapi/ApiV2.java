@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.api.userapi;
 
+import fr.enimaloc.catapult.security.ApiSecurityConfig;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -45,6 +46,8 @@ public final class ApiV2 {
     static final String ME_DROPS_PATH = "/api/me/drops";
     static final String ME_SPEEDRUN_PATH = "/api/me/speedrun";
     static final String ME_STATS_PATH = "/api/me/stats";
+    // The live state a game sends (Game State Integration), by its slug (GsiGame).
+    static final String ME_GSI_PATH = ApiSecurityConfig.PUBLIC_ME + "/{game:cs2|dota2}";
 
     // The widget token of the dev backdoor (DevBackdoorResolver) that names no real game, and the
     // example the legacy routes' "uuid" path parameter documents. LegacyRoutesGate does not read it:

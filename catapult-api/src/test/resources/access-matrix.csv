@@ -588,3 +588,5 @@ GET,/api/me/stats/osu/{game},game=osu;?version=3,,401,401,401,401,401,401,PASS
 GET,/api/me/stats/hypixel,?version=3,,401,401,401,401,401,401,PASS
 GET,/api/me/stats/supercell/{game},game=clash-of-clans;?version=3,,401,401,401,401,401,401,PASS
 GET,/api/me/stats/retroachievements,?version=3,,401,401,401,401,401,401,PASS
+GET,/api/me/{game:cs2|dota2},game=cs2;?version=3,,401,401,401,401,401,401,GATED
+GET,/api/me/{game:cs2|dota2}/stream,game=cs2;?version=3,,401,401,401,401,401,401,GATED

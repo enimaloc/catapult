@@ -19,7 +19,17 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
+import jakarta.servlet.ServletOutputStream;
+import jakarta.servlet.WriteListener;
+
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -261,6 +271,173 @@ class ApiRelayControllerTest {
         assertThat(received.method()).isEqualTo("POST");
         assertThat(received.uri()).isEqualTo("/api/gsi");
         assertThat(received.body()).isEqualTo(body);
+    }
+
+    /** The live game state and its stream, read with a personal token. */
+    @Test
+    void relaysTheGameStateApi() throws Exception {
+        for (String path : List.of("/api/me/cs2", "/api/me/cs2/stream", "/api/me/dota2", "/api/me/dota2/stream")) {
+            mvc.perform(get(path).queryParam("version", "3").header("Authorization", "Bearer catr_READ"))
+                    .andExpect(status().isOk());
+            assertThat(RECEIVED.get().uri()).isEqualTo(path + "?version=3");
+        }
+    }
+
+    /**
+     * An event stream reaches the client event by event: each chunk catapult-api writes is flushed to the client
+     * before the next one, rather than held in the response buffer until the stream ends.
+     */
+    @Test
+    void sseIsFlushedPerEvent() throws Exception {
+        CountDownLatch firstDelivered = new CountDownLatch(1);
+        AtomicBoolean deliveredBeforeTheSecond = new AtomicBoolean();
+        answer = exchange -> {
+            try {
+                exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+                exchange.sendResponseHeaders(200, 0);
+                OutputStream out = exchange.getResponseBody();
+                out.write("event:state\ndata:{\"n\":1}\n\n".getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                deliveredBeforeTheSecond.set(firstDelivered.await(5, TimeUnit.SECONDS));
+                out.write("event:state\ndata:{\"n\":2}\n\n".getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        FlushedResponse response = new FlushedResponse(
+                delivered -> {
+                    if (delivered.contains("\"n\":1")) firstDelivered.countDown();
+                });
+        ApiRelayController relay = new ApiRelayController("http://127.0.0.1:" + API.getAddress().getPort());
+
+        relay.relay(new MockHttpServletRequest("GET", "/api/me/cs2/stream"), response);
+
+        assertThat(deliveredBeforeTheSecond).isTrue();
+        assertThat(response.delivered()).isEqualTo("event:state\ndata:{\"n\":1}\n\nevent:state\ndata:{\"n\":2}\n\n");
+        assertThat(response.getContentType()).isEqualTo("text/event-stream");
+    }
+
+    /** An event stream outlives the wait for catapult-api's answer: only its headers are waited for. */
+    @Test
+    void sseOutlivesTheAnswerTimeout() throws Exception {
+        answer = exchange -> {
+            try {
+                exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+                exchange.sendResponseHeaders(200, 0);
+                OutputStream out = exchange.getResponseBody();
+                out.write(":open\n\n".getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                Thread.sleep(700);
+                out.write("event:state\ndata:{}\n\n".getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        ApiRelayController relay = new ApiRelayController(HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1).build(),
+                "http://127.0.0.1:" + API.getAddress().getPort(), Duration.ofMillis(300));
+        FlushedResponse response = new FlushedResponse(delivered -> { });
+
+        relay.relay(new MockHttpServletRequest("GET", "/api/me/dota2/stream"), response);
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.delivered()).isEqualTo(":open\n\nevent:state\ndata:{}\n\n");
+    }
+
+    /** No answer's headers within the timeout: the maintenance page, as for an unreachable catapult-api. */
+    @Test
+    void noAnswerWithinTheTimeout_answersTheMaintenancePage() throws Exception {
+        answer = exchange -> {
+            try {
+                Thread.sleep(1_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            respond(exchange, 200, "late", Map.of());
+        };
+        ApiRelayController relay = new ApiRelayController(HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1).build(),
+                "http://127.0.0.1:" + API.getAddress().getPort(), Duration.ofMillis(200));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        relay.relay(new MockHttpServletRequest("GET", "/api/me/cs2"), response);
+
+        assertThat(response.getStatus()).isEqualTo(503);
+    }
+
+    /**
+     * A response whose body reaches the client only when flushed, as a servlet container's buffered response does:
+     * {@code onDelivered} sees everything delivered so far after each flush.
+     */
+    private static final class FlushedResponse extends MockHttpServletResponse {
+        private final ByteArrayOutputStream buffered = new ByteArrayOutputStream();
+        private final ByteArrayOutputStream delivered = new ByteArrayOutputStream();
+        private final Consumer<String> onDelivered;
+
+        FlushedResponse(Consumer<String> onDelivered) {
+            this.onDelivered = onDelivered;
+        }
+
+        String delivered() {
+            synchronized (delivered) {
+                return delivered.toString(StandardCharsets.UTF_8);
+            }
+        }
+
+        @Override
+        public ServletOutputStream getOutputStream() {
+            return new ServletOutputStream() {
+                @Override
+                public void write(int b) {
+                    buffered.write(b);
+                }
+
+                @Override
+                public void write(byte[] b, int off, int len) {
+                    buffered.write(b, off, len);
+                }
+
+                @Override
+                public void flush() {
+                    deliver();
+                }
+
+                @Override
+                public void close() {
+                    deliver();
+                }
+
+                @Override
+                public boolean isReady() {
+                    return true;
+                }
+
+                @Override
+                public void setWriteListener(WriteListener listener) {
+                }
+            };
+        }
+
+        @Override
+        public void flushBuffer() {
+            deliver();
+        }
+
+        private void deliver() {
+            String all;
+            synchronized (delivered) {
+                delivered.writeBytes(buffered.toByteArray());
+                buffered.reset();
+                all = delivered.toString(StandardCharsets.UTF_8);
+            }
+            onDelivered.accept(all);
+        }
     }
 
     /** The public API by resource, the read-only token in the query included: relayed as sent. */
