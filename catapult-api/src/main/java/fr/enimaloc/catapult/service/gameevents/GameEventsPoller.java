@@ -573,6 +573,8 @@ public class GameEventsPoller {
         if (event instanceof GameEvent.MatchEnded ended && ended.provider() == ProviderKey.FACEIT
                 && !recentEnds.claim(RecentMatchEnds.Source.FACEIT, user.getId(),
                         ended.match().detail().get("score"), clock.instant())) {
+            log.debug("Game events: FACEIT match end {} of {} not published, GSI announced it already",
+                    ended.match().id(), user.getId());
             return;
         }
         switch (event) {

@@ -639,9 +639,27 @@ class GameEventsPollerTest {
         RecentMatchEnds recent = new RecentMatchEnds();
         recent.claim(RecentMatchEnds.Source.GSI, user.getId(), 13, 9, clock.instant());
 
-        faceitEnd(Map.of("score", "13-9"), recent);
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(GameEventsPoller.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> logs =
+                new ch.qos.logback.core.read.ListAppender<>();
+        ch.qos.logback.classic.Level level = logger.getLevel();
+        logs.start();
+        logger.addAppender(logs);
+        logger.setLevel(ch.qos.logback.classic.Level.DEBUG);
+        try {
+            faceitEnd(Map.of("score", "13-9"), recent);
+        } finally {
+            logger.detachAppender(logs);
+            logger.setLevel(level);
+        }
 
         verify(publisher, never()).matchEnded(any(), any(), any(), any(), any(), any());
+        // dropped, but not silently
+        assertThat(logs.list).anySatisfy(event -> {
+            assertThat(event.getLevel()).isEqualTo(ch.qos.logback.classic.Level.DEBUG);
+            assertThat(event.getFormattedMessage()).contains("FACEIT match end").contains(user.getId().toString());
+        });
     }
 
     @Test
