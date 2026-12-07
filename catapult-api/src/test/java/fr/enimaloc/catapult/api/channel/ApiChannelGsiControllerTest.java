@@ -112,8 +112,7 @@ class ApiChannelGsiControllerTest {
 
     @Test
     void downloadCreatesATokenWhenMissing() throws Exception {
-        when(tokens.current(owner)).thenReturn(Optional.empty());
-        when(tokens.regenerate(owner)).thenReturn("cat_new");
+        when(tokens.currentOrCreate(owner)).thenReturn("cat_new");
 
         mvc.perform(get(base() + "/cs2.cfg").with(as(owner)))
                 .andExpect(status().isOk())
@@ -124,12 +123,12 @@ class ApiChannelGsiControllerTest {
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
                         "\"uri\" \"https://catapult.example/api/gsi\"")));
 
-        verify(tokens).regenerate(owner);
+        verify(tokens).currentOrCreate(owner);
     }
 
     @Test
     void downloadKeepsTheCurrentToken() throws Exception {
-        when(tokens.current(owner)).thenReturn(Optional.of("cat_old"));
+        when(tokens.currentOrCreate(owner)).thenReturn("cat_old");
 
         mvc.perform(get(base() + "/dota2.cfg").with(as(owner)))
                 .andExpect(status().isOk())
@@ -148,7 +147,7 @@ class ApiChannelGsiControllerTest {
     @Test
     void regenerateChangesTheFile() throws Exception {
         java.util.concurrent.atomic.AtomicReference<String> stored = new java.util.concurrent.atomic.AtomicReference<>("cat_old");
-        when(tokens.current(owner)).thenAnswer(call -> Optional.of(stored.get()));
+        when(tokens.currentOrCreate(owner)).thenAnswer(call -> stored.get());
         when(tokens.regenerate(owner)).thenAnswer(call -> {
             stored.set("cat_new");
             return "cat_new";

@@ -77,7 +77,7 @@ public class ApiChannelGsiController {
     public ResponseEntity<byte[]> file(@PathVariable UUID userId, @PathVariable String game) {
         UserAccount user = owner(userId);
         GsiGame gsiGame = GsiGame.ofSlug(game).orElseThrow(() -> new ApiProblem(ErrorCode.NOT_FOUND, "Unknown game"));
-        String token = tokens.current(user).orElseGet(() -> tokens.regenerate(user));
+        String token = tokens.currentOrCreate(user);
         byte[] body = GsiConfigFile.render(gsiGame, token, publicBaseUrl).getBytes(StandardCharsets.UTF_8);
         return ResponseEntity.ok()
                 .contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))

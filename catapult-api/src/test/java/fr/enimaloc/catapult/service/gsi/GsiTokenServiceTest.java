@@ -7,6 +7,7 @@ import fr.enimaloc.catapult.security.TokenEncryptionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -15,9 +16,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -292,5 +295,25 @@ class GsiTokenServiceTest {
         now.set(now.get().plusSeconds(1));
         when(repository.findByTokenHash(GsiTokenService.hash(token))).thenReturn(Optional.of(stored(token)));
         assertThat(limited.identify(token).member()).contains(userId);
+    }
+
+    @Test
+    void currentOrCreateKeepsTheCurrentToken() {
+        String token = "gsi_" + "Q".repeat(43);
+        when(repository.findById(userId)).thenReturn(Optional.of(stored(token)));
+
+        assertThat(service.currentOrCreate(user)).isEqualTo(token);
+        verify(repository, never()).save(any());
+    }
+
+    /** Two first downloads at once: the one losing the insert serves the token the other created. */
+    @Test
+    void currentOrCreateServesTheTokenAConcurrentDownloadCreated() {
+        String theirs = "gsi_" + "R".repeat(43);
+        when(repository.findById(userId)).thenReturn(Optional.empty(), Optional.empty(),
+                Optional.of(stored(theirs)));
+        when(repository.save(any())).thenThrow(new DataIntegrityViolationException("duplicate key"));
+
+        assertThat(service.currentOrCreate(user)).isEqualTo(theirs);
     }
 }

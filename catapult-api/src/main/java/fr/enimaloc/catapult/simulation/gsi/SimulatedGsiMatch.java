@@ -97,7 +97,7 @@ public class SimulatedGsiMatch {
                     return;
                 }
                 ObjectNode payload = (ObjectNode) script.get(next[0]++).deepCopy();
-                String token = tokens.current(user).orElseGet(() -> tokens.regenerate(user));
+                String token = tokens.currentOrCreate(user);
                 payload.putObject("auth").put("token", token);
                 ingest.receive(JSON.writeValueAsBytes(payload));
             } catch (RuntimeException e) {

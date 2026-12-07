@@ -9,6 +9,7 @@ import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
 import io.github.bucket4j.TimeMeter;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -63,6 +64,8 @@ public class GsiTokenService {
      * never held back by the limit of lookups. Forgotten with the token like {@link #cache}.
      */
     private final Map<String, Cached> recent = new ConcurrentHashMap<>();
+    /** One lock per member creating their first token (see {@link #currentOrCreate}). */
+    private final Map<UUID, Object> creating = new ConcurrentHashMap<>();
     /** How many token changes have committed: a lookup remembers its answer only when none did meanwhile. */
     private final AtomicLong generation = new AtomicLong();
     /** The database lookups of tokens not remembered, for all members together. */
@@ -141,6 +144,23 @@ public class GsiTokenService {
         String newHash = hash(token);
         unknown.remove(newHash);
         forgetUnknownAfterCommit(newHash);
+    }
+
+    /**
+     * {@code user}'s token, created when they have none. Two first downloads at once must not both create one: they
+     * are taken one at a time here, and the insert losing to another instance's serves the token that one created.
+     * Not transactional: each step commits on its own, so the losing insert fails here, where it is caught.
+     */
+    public String currentOrCreate(UserAccount user) {
+        synchronized (creating.computeIfAbsent(user.getId(), id -> new Object())) {
+            Optional<String> current = current(user);
+            if (current.isPresent()) return current.get();
+            try {
+                return regenerate(user);
+            } catch (DataIntegrityViolationException e) {
+                return current(user).orElseThrow(() -> e);
+            }
+        }
     }
 
     /** {@code user}'s token, decrypted; empty when they have none. */
