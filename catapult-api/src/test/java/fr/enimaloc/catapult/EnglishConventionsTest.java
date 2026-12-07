@@ -66,6 +66,9 @@ class EnglishConventionsTest {
                     API + "service/gameevents/MatchSummaries.java LITERAL",
                     "French one-line summaries of finished matches, sent in the match events (webhooks, Twitchat)"),
             Map.entry(
+                    API + "service/gsi/Cs2Differ.java LITERAL",
+                    "résumés français des événements en direct (CS2), sent as is (webhooks, Twitchat)"),
+            Map.entry(
                     API + "service/gameevents/NotableStats.java LITERAL",
                     "French names of the stats Catapult follows, sent in the stat events' texts (webhooks, Twitchat)"),
             Map.entry(

@@ -1,0 +1,216 @@
+package fr.enimaloc.catapult.service.gsi;
+
+import fr.enimaloc.catapult.event.outbound.OutboundEventType;
+import fr.enimaloc.catapult.service.gameevents.GameEvent;
+import fr.enimaloc.catapult.service.gameevents.GameEvent.LiveEvent;
+import fr.enimaloc.catapult.service.gameevents.GameEvent.MatchEnded;
+import fr.enimaloc.catapult.service.gameevents.Match;
+import fr.enimaloc.catapult.service.gameevents.ProviderKey;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+
+import static fr.enimaloc.catapult.event.outbound.OutboundEventType.*;
+import static org.assertj.core.api.Assertions.assertThat;
+
+class Cs2DifferTest {
+
+    private static final String MEMBER = "76561198000000001";
+    private static final Instant NOW = Instant.parse("2026-12-07T20:00:00Z");
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private final Cs2Differ differ = new Cs2Differ(Clock.fixed(NOW, ZoneOffset.UTC));
+
+    @Test
+    void firstStateIsAReference() {
+        assertThat(differ.diff(null, fixture("reference"), MEMBER)).isEmpty();
+    }
+
+    @Test
+    void twoKillsInOnePayloadGiveTwoNumberedEvents() {
+        List<GameEvent> events = differ.diff(fixture("kills-before"), fixture("kills-after"), MEMBER);
+
+        assertThat(types(events)).containsExactly(KILL_SCORED, KILL_SCORED, MULTIKILL_SCORED);
+        LiveEvent first = live(events, 0);
+        LiveEvent second = live(events, 1);
+        assertThat(first.provider()).isEqualTo(ProviderKey.GSI);
+        assertThat(first.detail()).containsEntry("roundKill", 2).containsEntry("weapon", "AK-47");
+        assertThat(second.detail()).containsEntry("roundKill", 3);
+        assertThat(List.of(first.detail().get("headshot"), second.detail().get("headshot")))
+                .containsExactlyInAnyOrder(true, false);
+        assertThat(List.of(first.summary(), second.summary()))
+                .containsExactlyInAnyOrder("Kill à l'AK-47 (headshot)", "Kill à l'AK-47");
+        LiveEvent multikill = live(events, 2);
+        assertThat(multikill.detail()).containsEntry("kills", 3).containsEntry("label", "3K");
+        assertThat(multikill.summary()).isEqualTo("3K dans la manche");
+    }
+
+    @Test
+    void teamkillDecrementEmitsNothing() {
+        assertThat(differ.diff(fixture("kills-after"), fixture("teamkill-after"), MEMBER)).isEmpty();
+    }
+
+    @Test
+    void spectatedTeammateEmitsNothing() {
+        assertThat(differ.diff(fixture("kills-before"), fixture("spectated-after"), MEMBER)).isEmpty();
+        assertThat(differ.isOwnPlayer(fixture("spectated-after"), MEMBER)).isFalse();
+        assertThat(differ.isOwnPlayer(fixture("kills-after"), MEMBER)).isTrue();
+    }
+
+    @Test
+    void roundWonAndLost() {
+        List<GameEvent> won = differ.diff(fixture("round-before"), fixture("round-won-after"), MEMBER);
+        assertThat(types(won)).containsExactly(ROUND_WON);
+        assertThat(live(won, 0).detail()).containsEntry("score", "7-5").containsEntry("reason", "elimination")
+                .containsEntry("round", 12);
+        assertThat(live(won, 0).summary()).isEqualTo("Manche gagnée 7-5 (élimination)");
+
+        List<GameEvent> lost = differ.diff(fixture("round-before"), fixture("round-lost-after"), MEMBER);
+        assertThat(types(lost)).containsExactly(ROUND_LOST);
+        assertThat(live(lost, 0).detail()).containsEntry("score", "6-6").containsEntry("reason", "elimination");
+        assertThat(live(lost, 0).summary()).isEqualTo("Manche perdue 6-6 (élimination)");
+
+        // the same round over twice is told once
+        assertThat(differ.diff(fixture("round-won-after"), fixture("round-won-after"), MEMBER)).isEmpty();
+    }
+
+    @Test
+    void mvpBombAndOpeningKill() {
+        List<GameEvent> events = differ.diff(fixture("mvp-bomb-before"), fixture("mvp-bomb-after"), MEMBER);
+
+        assertThat(types(events)).containsExactly(KILL_SCORED, OPENING_KILL, BOMB_PLANTED, MVP_EARNED);
+        LiveEvent bomb = live(events, 2);
+        assertThat(bomb.detail()).containsEntry("byMember", true).containsEntry("by", "Membre")
+                .containsEntry("side", "own");
+        assertThat(bomb.summary()).isEqualTo("Tu as posé la bombe");
+        assertThat(live(events, 1).summary()).isEqualTo("Premier kill de la manche");
+        assertThat(live(events, 3).summary()).isEqualTo("MVP de la manche");
+    }
+
+    @Test
+    void clutchWon() {
+        List<GameEvent> events = differ.diff(fixture("clutch-before"), fixture("clutch-after"), MEMBER);
+
+        assertThat(types(events)).containsExactly(KILL_SCORED, KILL_SCORED, MULTIKILL_SCORED, CLUTCH_WON, ROUND_WON);
+        LiveEvent clutch = live(events, 3);
+        assertThat(clutch.detail()).containsEntry("against", 2);
+        assertThat(clutch.summary()).isEqualTo("Clutch 1 contre 2");
+    }
+
+    @Test
+    void noAllplayersMeansNoAllplayersEvents() {
+        ObjectNode before = (ObjectNode) fixture("clutch-before");
+        ObjectNode after = (ObjectNode) fixture("clutch-after");
+        before.remove("allplayers");
+        after.remove("allplayers");
+
+        assertThat(types(differ.diff(before, after, MEMBER)))
+                .containsExactly(KILL_SCORED, KILL_SCORED, MULTIKILL_SCORED, ROUND_WON);
+
+        ObjectNode bombBefore = (ObjectNode) fixture("mvp-bomb-before");
+        ObjectNode bombAfter = (ObjectNode) fixture("mvp-bomb-after");
+        bombBefore.remove("allplayers");
+        bombAfter.remove("allplayers");
+        List<GameEvent> bomb = differ.diff(bombBefore, bombAfter, MEMBER);
+        assertThat(types(bomb)).containsExactly(KILL_SCORED, BOMB_PLANTED, MVP_EARNED);
+        // the member's own name still says who planted
+        assertThat(live(bomb, 1).detail()).containsEntry("by", "Membre").containsEntry("byMember", true);
+    }
+
+    @Test
+    void teammateAce() {
+        List<GameEvent> events = differ.diff(fixture("teammate-ace-before"), fixture("teammate-ace-after"), MEMBER);
+
+        assertThat(types(events)).containsExactly(TEAMMATE_ACE);
+        assertThat(live(events, 0).detail()).containsEntry("teammate", "Alex");
+        assertThat(live(events, 0).summary()).isEqualTo("Ace de Alex");
+    }
+
+    @Test
+    void warmupAndDeathmatchAreIgnoredButLiveStartIsAnnounced() {
+        assertThat(differ.diff(fixture("warmup-before"), fixture("warmup-after"), MEMBER)).isEmpty();
+        assertThat(differ.diff(fixture("deathmatch-before"), fixture("deathmatch-after"), MEMBER)).isEmpty();
+
+        List<GameEvent> started = differ.diff(fixture("warmup-after"), fixture("live-start-after"), MEMBER);
+        assertThat(types(started)).containsExactly(MATCH_STARTED);
+        assertThat(live(started, 0).detail()).containsEntry("map", "de_mirage").containsEntry("mode", "competitive");
+        assertThat(live(started, 0).summary()).isEqualTo("Partie lancée sur de_mirage (compétitif)");
+    }
+
+    @Test
+    void newMatchOnSameMapIsAReference() {
+        assertThat(differ.isNewMatch(fixture("new-match-before"), fixture("new-match-after"))).isTrue();
+        assertThat(differ.diff(fixture("new-match-before"), fixture("new-match-after"), MEMBER)).isEmpty();
+        assertThat(differ.isNewMatch(fixture("kills-after"), fixture("teamkill-after"))).isFalse();
+    }
+
+    @Test
+    void gameoverEmitsOneMatchEnded() {
+        JsonNode after = fixture("gameover-after");
+        Instant startedAt = NOW.minusSeconds(1800);
+        List<GameEvent> events = differ.diff(fixture("gameover-before"), after, MEMBER, startedAt);
+
+        assertThat(events).filteredOn(MatchEnded.class::isInstance).hasSize(1);
+        MatchEnded ended = (MatchEnded) events.getLast();
+        assertThat(ended.provider()).isEqualTo(ProviderKey.GSI);
+        Match match = ended.match();
+        assertThat(match.result()).isEqualTo("win");
+        assertThat(match.id()).isEqualTo("de_mirage:" + startedAt);
+        assertThat(match.startedAt()).isEqualTo(startedAt);
+        assertThat(match.endedAt()).isEqualTo(NOW);
+        assertThat(match.durationSeconds()).isEqualTo(1800);
+        assertThat(match.summary()).isEqualTo("Partie gagnée 13-9 sur de_mirage");
+        assertThat(match.detail()).containsEntry("score", "13-9").containsEntry("kills", 21)
+                .containsEntry("deaths", 14).containsEntry("assists", 5).containsEntry("mvps", 4)
+                .containsEntry("map", "de_mirage").containsEntry("mode", "competitive");
+        assertThat(types(events.subList(0, events.size() - 1))).containsExactly(ROUND_WON);
+        assertThat(live(events, 0).detail()).containsEntry("reason", "time");
+
+        assertThat(differ.diff(after, after, MEMBER)).isEmpty();
+    }
+
+    @Test
+    void unknownStartStillEndsTheMatch() {
+        List<GameEvent> events = differ.diff(fixture("gameover-before"), fixture("gameover-after"), MEMBER);
+
+        Match match = ((MatchEnded) events.getLast()).match();
+        assertThat(match.startedAt()).isNull();
+        assertThat(match.durationSeconds()).isNull();
+        assertThat(match.id()).isEqualTo("de_mirage:" + NOW);
+    }
+
+    @Test
+    void missingSectionsNeverThrow() {
+        JsonNode empty = MAPPER.createObjectNode();
+        assertThat(differ.diff(empty, empty, MEMBER)).isEmpty();
+        assertThat(differ.diff(fixture("kills-before"), empty, MEMBER)).isEmpty();
+        ObjectNode noStats = (ObjectNode) fixture("kills-after");
+        ((ObjectNode) noStats.get("player")).remove("match_stats");
+        ((ObjectNode) noStats.get("player")).remove("weapons");
+        assertThat(differ.diff(fixture("kills-before"), noStats, MEMBER)).isEmpty();
+    }
+
+    private static List<OutboundEventType> types(List<GameEvent> events) {
+        return events.stream().map(event -> event instanceof LiveEvent live ? live.type() : MATCH_ENDED).toList();
+    }
+
+    private static LiveEvent live(List<GameEvent> events, int index) {
+        return (LiveEvent) events.get(index);
+    }
+
+    private static JsonNode fixture(String name) {
+        try (InputStream in = Cs2DifferTest.class.getResourceAsStream("/gsi/cs2/" + name + ".json")) {
+            return MAPPER.readTree(in);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}
