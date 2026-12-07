@@ -33,9 +33,15 @@ class GsiTokenServiceTest {
         public Clock withZone(java.time.ZoneId zone) { return this; }
         public Instant instant() { return now.get(); }
     };
-    private final GsiTokenService service = new GsiTokenService(repository, encryption, clock);
+    private final GsiTokenService service = service(1_000_000);
     private final UserAccount user = new UserAccount();
     private final UUID userId = UUID.randomUUID();
+
+    private GsiTokenService service(int unknownLookupsPerSecond) {
+        GsiProperties properties = new GsiProperties();
+        properties.setUnknownLookupsPerSecond(unknownLookupsPerSecond);
+        return new GsiTokenService(repository, encryption, properties, clock);
+    }
 
     @BeforeEach
     void setUp() {
@@ -167,5 +173,38 @@ class GsiTokenServiceTest {
         }
 
         assertThat(service.unknownRemembered()).isLessThanOrEqualTo(GsiTokenService.MAX_UNKNOWN);
+    }
+
+    /** A payload every second must not hold a database connection: only a lookup does, in its own transaction. */
+    @Test
+    void authenticateNeedsNoTransaction() throws NoSuchMethodException {
+        assertThat(GsiTokenService.class.getMethod("authenticate", String.class)
+                .isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class)).isFalse();
+    }
+
+    @Test
+    void theDatabaseLookupsOfUnknownTokensAreLimitedForAll() {
+        GsiTokenService limited = service(3);
+        when(repository.findByTokenHash(anyString())).thenReturn(Optional.empty());
+
+        for (int i = 0; i < 4; i++) {
+            assertThat(limited.authenticate("gsi_" + String.format("%043d", i))).isEmpty();
+        }
+        verify(repository, times(3)).findByTokenHash(anyString());
+
+        now.set(now.get().plusSeconds(1));
+        limited.authenticate("gsi_" + String.format("%043d", 4));
+        verify(repository, times(4)).findByTokenHash(anyString());
+    }
+
+    @Test
+    void aCachedTokenIsAcceptedWhileTheLookupsAreExhausted() {
+        GsiTokenService limited = service(1);
+        String token = "gsi_" + "H".repeat(43);
+        when(repository.findByTokenHash(GsiTokenService.hash(token))).thenReturn(Optional.of(stored(token)));
+        assertThat(limited.authenticate(token)).contains(userId);
+
+        assertThat(limited.authenticate("gsi_" + "I".repeat(43))).isEmpty();
+        assertThat(limited.authenticate(token)).contains(userId);
     }
 }

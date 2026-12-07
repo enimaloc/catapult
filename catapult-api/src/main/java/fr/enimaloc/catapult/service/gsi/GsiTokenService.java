@@ -5,6 +5,9 @@ import fr.enimaloc.catapult.domain.gsi.GsiToken;
 import fr.enimaloc.catapult.repository.gsi.GsiTokenRepository;
 import fr.enimaloc.catapult.security.TokenEncryptionService;
 import fr.enimaloc.catapult.service.account.UserApiTokenService;
+import io.github.bucket4j.Bandwidth;
+import io.github.bucket4j.Bucket;
+import io.github.bucket4j.TimeMeter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,18 +53,39 @@ public class GsiTokenService {
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
     /** When each unknown token hash was last looked up: a game left with an old token posts it every second. */
     private final Map<String, Instant> unknown = new ConcurrentHashMap<>();
+    /** The database lookups of tokens not remembered, for all members together. */
+    private final Bucket lookups;
 
     private record Cached(UUID userId, Instant cachedAt) {}
 
     @Autowired
-    public GsiTokenService(GsiTokenRepository repository, TokenEncryptionService encryption) {
-        this(repository, encryption, Clock.systemUTC());
+    public GsiTokenService(GsiTokenRepository repository, TokenEncryptionService encryption,
+                           GsiProperties properties) {
+        this(repository, encryption, properties, Clock.systemUTC());
     }
 
-    GsiTokenService(GsiTokenRepository repository, TokenEncryptionService encryption, Clock clock) {
+    GsiTokenService(GsiTokenRepository repository, TokenEncryptionService encryption, GsiProperties properties,
+                    Clock clock) {
         this.repository = repository;
         this.encryption = encryption;
         this.clock = clock;
+        int perSecond = Math.max(1, properties.getUnknownLookupsPerSecond());
+        this.lookups = Bucket.builder()
+                .addLimit(Bandwidth.builder().capacity(perSecond)
+                        .refillGreedy(perSecond, Duration.ofSeconds(1)).build())
+                .withCustomTimePrecision(new TimeMeter() {
+                    @Override
+                    public long currentTimeNanos() {
+                        Instant now = clock.instant();
+                        return now.getEpochSecond() * 1_000_000_000L + now.getNano();
+                    }
+
+                    @Override
+                    public boolean isWallClockBased() {
+                        return true;
+                    }
+                })
+                .build();
     }
 
     /** A new token for {@code user}, replacing theirs if any: the old one stops working at once. */
@@ -99,8 +123,11 @@ public class GsiTokenService {
                 .map(stored -> encryption.decrypt(stored.getTokenEncrypted()));
     }
 
-    /** The member {@code token} belongs to; empty for anything that is not a current token. */
-    @Transactional(readOnly = true)
+    /**
+     * The member {@code token} belongs to; empty for anything that is not a current token. No transaction: a
+     * remembered token reads no database, and a lookup has its own. Over {@code unknown-lookups-per-second}, a
+     * token not remembered is taken as unknown without a lookup (and not remembered as such).
+     */
     public Optional<UUID> authenticate(String token) {
         if (token == null || !FORMAT.matcher(token).matches()) return Optional.empty();
         String hash = hash(token);
@@ -109,6 +136,7 @@ public class GsiTokenService {
         if (cached != null && now.isBefore(cached.cachedAt().plus(CACHE_TTL))) return Optional.of(cached.userId());
         Instant missed = unknown.get(hash);
         if (missed != null && now.isBefore(missed.plus(CACHE_TTL))) return Optional.empty();
+        if (!lookups.tryConsume(1)) return Optional.empty();
         Optional<UUID> found = repository.findByTokenHash(hash).map(GsiToken::getUserId);
         if (found.isPresent()) {
             cache.put(hash, new Cached(found.get(), now));

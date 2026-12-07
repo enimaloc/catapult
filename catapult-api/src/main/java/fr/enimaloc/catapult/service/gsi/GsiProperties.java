@@ -15,6 +15,11 @@ public class GsiProperties {
     private int maxBodyBytes = 262_144;
     /** Payloads a member may send per second; the ones over it are ignored. */
     private int payloadsPerSecond = 5;
+    /**
+     * Database lookups per second, for all members together, of a token not remembered: the ones over it are taken
+     * as unknown without a lookup, so that random tokens cannot keep the database busy.
+     */
+    private int unknownLookupsPerSecond = 20;
     /** Seconds the last state of a game is kept after its last payload. */
     private int stateTtlSeconds = 600;
     /** Open state streams per member and game; the oldest is closed beyond it. */
