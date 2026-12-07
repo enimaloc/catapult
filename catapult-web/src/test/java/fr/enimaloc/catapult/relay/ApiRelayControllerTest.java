@@ -372,6 +372,96 @@ class ApiRelayControllerTest {
     }
 
     /**
+     * An answer that comes just as the wait ends (its future cannot be cancelled any more): its body is closed when it
+     * comes, so that its connection is not kept open by nobody.
+     */
+    @Test
+    void anAnswerTooLate_isClosedWhenItComes() throws Exception {
+        LateAnswer late = new LateAnswer();
+        ApiRelayController relay = new ApiRelayController(new StubClient(late), "http://127.0.0.1:1",
+                Duration.ofMillis(50));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        relay.relay(new MockHttpServletRequest("GET", "/api/me/cs2"), response);
+        AtomicBoolean closed = new AtomicBoolean();
+        late.complete(answer(new java.io.ByteArrayInputStream(new byte[0]) {
+            @Override
+            public void close() {
+                closed.set(true);
+            }
+        }));
+
+        assertThat(response.getStatus()).isEqualTo(503);
+        assertThat(closed).isTrue();
+    }
+
+    /** A future that refuses to be cancelled, as one whose answer has just come. */
+    private static final class LateAnswer extends java.util.concurrent.CompletableFuture<java.net.http.HttpResponse<java.io.InputStream>> {
+        @Override
+        public boolean cancel(boolean mayInterruptIfRunning) {
+            return false;
+        }
+    }
+
+    private static java.net.http.HttpResponse<java.io.InputStream> answer(java.io.InputStream body) {
+        return new java.net.http.HttpResponse<>() {
+            @Override public int statusCode() { return 200; }
+            @Override public java.net.http.HttpRequest request() { return null; }
+            @Override public java.util.Optional<java.net.http.HttpResponse<java.io.InputStream>> previousResponse() {
+                return java.util.Optional.empty();
+            }
+            @Override public java.net.http.HttpHeaders headers() {
+                return java.net.http.HttpHeaders.of(Map.of(), (a, b) -> true);
+            }
+            @Override public java.io.InputStream body() { return body; }
+            @Override public java.util.Optional<javax.net.ssl.SSLSession> sslSession() {
+                return java.util.Optional.empty();
+            }
+            @Override public java.net.URI uri() { return java.net.URI.create("http://127.0.0.1:1/"); }
+            @Override public HttpClient.Version version() { return HttpClient.Version.HTTP_1_1; }
+        };
+    }
+
+    /** A client whose every asynchronous send answers {@code future}. */
+    private static final class StubClient extends HttpClient {
+        private final java.util.concurrent.CompletableFuture<java.net.http.HttpResponse<java.io.InputStream>> future;
+
+        StubClient(java.util.concurrent.CompletableFuture<java.net.http.HttpResponse<java.io.InputStream>> future) {
+            this.future = future;
+        }
+
+        @Override public java.util.Optional<java.net.CookieHandler> cookieHandler() { return java.util.Optional.empty(); }
+        @Override public java.util.Optional<Duration> connectTimeout() { return java.util.Optional.empty(); }
+        @Override public Redirect followRedirects() { return Redirect.NEVER; }
+        @Override public java.util.Optional<java.net.ProxySelector> proxy() { return java.util.Optional.empty(); }
+        @Override public javax.net.ssl.SSLContext sslContext() { return null; }
+        @Override public javax.net.ssl.SSLParameters sslParameters() { return null; }
+        @Override public java.util.Optional<java.net.Authenticator> authenticator() { return java.util.Optional.empty(); }
+        @Override public Version version() { return Version.HTTP_1_1; }
+        @Override public java.util.Optional<java.util.concurrent.Executor> executor() { return java.util.Optional.empty(); }
+
+        @Override
+        public <T> java.net.http.HttpResponse<T> send(java.net.http.HttpRequest request,
+                java.net.http.HttpResponse.BodyHandler<T> handler) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public <T> java.util.concurrent.CompletableFuture<java.net.http.HttpResponse<T>> sendAsync(
+                java.net.http.HttpRequest request, java.net.http.HttpResponse.BodyHandler<T> handler) {
+            return (java.util.concurrent.CompletableFuture<java.net.http.HttpResponse<T>>) (Object) future;
+        }
+
+        @Override
+        public <T> java.util.concurrent.CompletableFuture<java.net.http.HttpResponse<T>> sendAsync(
+                java.net.http.HttpRequest request, java.net.http.HttpResponse.BodyHandler<T> handler,
+                java.net.http.HttpResponse.PushPromiseHandler<T> pushPromiseHandler) {
+            return sendAsync(request, handler);
+        }
+    }
+
+    /**
      * A response whose body reaches the client only when flushed, as a servlet container's buffered response does:
      * {@code onDelivered} sees everything delivered so far after each flush.
      */

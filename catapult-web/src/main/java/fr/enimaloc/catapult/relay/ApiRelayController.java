@@ -129,7 +129,7 @@ public class ApiRelayController {
         try {
             answer = pending.get(answerTimeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (ExecutionException | TimeoutException e) {
-            pending.cancel(true);
+            abandon(pending);
             Throwable cause = e instanceof ExecutionException ? e.getCause() : e;
             if (cause instanceof RuntimeException failure) {
                 // not a connection problem: a bug, as when send threw it
@@ -140,7 +140,7 @@ public class ApiRelayController {
             unavailable(response);
             return;
         } catch (InterruptedException e) {
-            pending.cancel(true);
+            abandon(pending);
             Thread.currentThread().interrupt();
             unavailable(response);
             return;
@@ -169,6 +169,21 @@ public class ApiRelayController {
         } catch (UncheckedIOException e) {
             throw e.getCause();
         }
+    }
+
+    /**
+     * Gives up on an answer: cancelled while it is still awaited; one that comes all the same (it came as the wait
+     * ended) has its body closed, and so its connection, rather than left open by nobody.
+     */
+    private static void abandon(CompletableFuture<HttpResponse<InputStream>> pending) {
+        pending.cancel(true);
+        pending.thenAccept(late -> {
+            try {
+                late.body().close();
+            } catch (IOException e) {
+                // closing anyway
+            }
+        });
     }
 
     private static boolean eventStream(HttpResponse<?> answer) {
