@@ -22,7 +22,7 @@ public final class TwitchatEvents {
 
     /** The detail fields each live game event adds to {@link #LIVE_VARIABLES} (none for the others). */
     public static final Map<String, List<String>> LIVE_DETAIL_VARIABLES = Map.ofEntries(
-            Map.entry("KILL_SCORED", List.of("weapon", "headshot", "roundKill")),
+            Map.entry("KILL_SCORED", List.of("weapon", "headshot", "roundKill", "streak")),
             Map.entry("PLAYER_DIED", List.of("score", "round")),
             Map.entry("MULTIKILL_SCORED", List.of("kills", "label")),
             Map.entry("ROUND_WON", List.of("score", "reason", "round")),
@@ -33,7 +33,14 @@ public final class TwitchatEvents {
             Map.entry("CLUTCH_WON", List.of("against")),
             Map.entry("OPENING_KILL", List.of("weapon")),
             Map.entry("TEAMMATE_ACE", List.of("teammate")),
-            Map.entry("MATCH_STARTED", List.of("map", "mode")));
+            Map.entry("MATCH_STARTED", List.of("map", "mode", "hero")),
+            Map.entry("KILLSTREAK_REACHED", List.of("streak", "label")),
+            Map.entry("HERO_LEVEL_UP", List.of("level", "ultimate")),
+            Map.entry("ITEM_PURCHASED", List.of("item")),
+            Map.entry("ROSHAN_KILLED", List.of("team")),
+            Map.entry("AEGIS_PICKED_UP", List.of("snatched")),
+            Map.entry("TIP_RECEIVED", List.of("from", "amount")),
+            Map.entry("BUILDING_LOST", List.of("building")));
 
     public static final List<String> ALL = Stream.concat(Stream.of("CATEGORY_CHANGED_BY_CATAPULT",
             "CATEGORY_CHANGED_MANUALLY", "STREAM_STARTED", "BOT_ENABLED", "BOT_DISABLED", "NO_GAME_DETECTED",
@@ -74,7 +81,7 @@ public final class TwitchatEvents {
                     List.of("gameName", "provider", "statName", "oldValue", "newValue", "threshold")),
             Map.entry("MATCH_ENDED", List.of("gameName", "provider", "result", "summary", "champion", "kda",
                     "lpDelta", "map", "score", "eloDelta", "pp", "accuracy", "rank", "opponent", "ratingDelta", "kills",
-                    "deaths", "assists", "mvps", "mode"))),
+                    "deaths", "assists", "mvps", "mode", "hero"))),
             LIVE_VARIABLES);
 
     private static <T> Map<String, T> withLive(Map<String, T> fixed, T live) {
