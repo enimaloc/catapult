@@ -3,6 +3,7 @@ package fr.enimaloc.catapult.service.gsi;
 import fr.enimaloc.catapult.service.gameevents.GameEvent;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -29,12 +30,19 @@ final class GsiLimits {
         return step < 0 || step > MAX_COUNTER_STEP ? 0 : (int) step;
     }
 
-    /** The events, at most {@link #MAX_EVENTS} of them. */
+    /**
+     * The events, at most {@link #MAX_EVENTS} of them: the others are cut, a match end is always kept (last).
+     */
     static List<GameEvent> capped(List<GameEvent> events) {
         if (events.size() <= MAX_EVENTS) {
             return List.copyOf(events);
         }
-        log.debug("Dropped {} GSI events over the limit of {} per payload", events.size() - MAX_EVENTS, MAX_EVENTS);
-        return List.copyOf(events.subList(0, MAX_EVENTS));
+        List<GameEvent> ends = events.stream().filter(GameEvent.MatchEnded.class::isInstance).toList();
+        List<GameEvent> others = events.stream().filter(event -> !(event instanceof GameEvent.MatchEnded)).toList();
+        int room = Math.max(0, MAX_EVENTS - ends.size());
+        log.debug("Dropped {} GSI events over the limit of {} per payload", others.size() - room, MAX_EVENTS);
+        List<GameEvent> kept = new ArrayList<>(others.subList(0, Math.min(room, others.size())));
+        kept.addAll(ends);
+        return List.copyOf(kept);
     }
 }
