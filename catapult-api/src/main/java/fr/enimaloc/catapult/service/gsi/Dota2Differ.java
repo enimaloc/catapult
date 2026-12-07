@@ -33,12 +33,16 @@ import static fr.enimaloc.catapult.event.outbound.OutboundEventType.*;
  * <p>
  * Pure: it reads only the payloads (and the clock for the end of a match), never throws on a missing section, and
  * announces nothing for the first payload of a match (a new {@code map.matchid}), before the horn or after the match
- * ended. Its summaries are French: they are sent as is (webhooks, Twitchat).
+ * ended, nor for a match the member only watches (no payload of this match shows their own player). A counter rising
+ * by more than {@link GsiLimits#MAX_COUNTER_STEP} in one payload tells nothing, a level outside 1..30 neither, and one
+ * payload gives at most {@link GsiLimits#MAX_EVENTS} events (the client is the member's: its numbers are not
+ * trusted). Its summaries are French: they are sent as is (webhooks, Twitchat).
  */
 @Component
 public class Dota2Differ implements GsiDiffer {
 
     static final String IN_PROGRESS = "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS";
+    static final String PRE_GAME = "DOTA_GAMERULES_STATE_PRE_GAME";
 
     /** Items used up or bought over and over, never told as a purchase. */
     static final Set<String> CONSUMABLES = Set.of("item_tango", "item_flask", "item_clarity",
@@ -56,6 +60,9 @@ public class Dota2Differ implements GsiDiffer {
     private static final Map<Integer, String> MULTIKILLS = Map.of(2, "Double kill", 3, "Triple kill",
             4, "Ultra kill", 5, "Rampage");
     private static final Set<Integer> ULTIMATE_LEVELS = Set.of(6, 12, 18);
+    private static final int MAX_LEVEL = 30;
+    /** The most game seconds between two payloads for the kills they add up to be one multikill. */
+    private static final int MULTIKILL_WINDOW_SECONDS = 2;
     private static final int INVENTORY_SLOTS = 9;
     private static final int STASH_SLOTS = 6;
 
@@ -110,6 +117,10 @@ public class Dota2Differ implements GsiDiffer {
         }
         JsonNode own = previousOwn != null && isOwnClient(previousOwn, memberSteamId) && isOwnPlayer(previousOwn)
                 && matchId.equals(matchId(previousOwn)) ? previousOwn : null;
+        if (own == null && !isOwnPlayer(current)) {
+            // a match the member watches (or casts), not one they play
+            return List.of();
+        }
         return new Reading(own, previousAny, current, matchId, matchStartedAt).events();
     }
 
@@ -138,6 +149,11 @@ public class Dota2Differ implements GsiDiffer {
 
     private static boolean inProgress(JsonNode state) {
         return state != null && IN_PROGRESS.equals(gameState(state));
+    }
+
+    /** Whether the heroes are on the map: before the horn (buying, levelling) or after it. */
+    private static boolean onMap(JsonNode state) {
+        return inProgress(state) || state != null && PRE_GAME.equals(gameState(state));
     }
 
     /** The winner, {@code radiant} or {@code dire}; null while the match goes on. */
@@ -205,15 +221,21 @@ public class Dota2Differ implements GsiDiffer {
                 events.add(live(MATCH_STARTED, hero == null ? "Partie lancée" : "Partie lancée avec " + hero,
                         detail("hero", hero)));
             }
-            // before the horn nothing counts; the payload ending the match still tells its last moments
-            if (own != null && isOwnPlayer(after) && (inProgress(own) || inProgress(after))) {
-                kills();
-                repeat(increase(own.path("player").path("deaths"), after.path("player").path("deaths")),
-                        PLAYER_DIED, "Mort");
+            boolean playing = own != null && isOwnPlayer(after);
+            // fights count from the horn on; the payload ending the match still tells its last moments
+            if (playing && (inProgress(own) || inProgress(after))) {
+                int deaths = increase(own.path("player").path("deaths"), after.path("player").path("deaths"));
+                kills(deaths > 0);
+                repeat(deaths, PLAYER_DIED, "Mort");
                 repeat(increase(own.path("player").path("assists"), after.path("player").path("assists")),
                         ASSIST_MADE, "Assistance");
+            }
+            // purchases and levels count from the pre-game on
+            if (playing && (onMap(own) || onMap(after))) {
                 levels();
                 items();
+            }
+            if (playing && (inProgress(own) || inProgress(after))) {
                 buyback();
             }
             if (inProgress(before) || inProgress(after)) {
@@ -224,13 +246,11 @@ public class Dota2Differ implements GsiDiffer {
             if (winner != null) {
                 events.add(new GameEvent.MatchEnded(ProviderKey.GSI, match(winner)));
             }
-            return List.copyOf(events);
+            return GsiLimits.capped(events);
         }
 
         private int increase(JsonNode was, JsonNode is) {
-            Integer from = number(was);
-            Integer to = number(is);
-            return from == null || to == null ? 0 : Math.max(0, to - from);
+            return GsiLimits.step(number(was), number(is));
         }
 
         private void repeat(int count, OutboundEventType type, String summary) {
@@ -239,17 +259,26 @@ public class Dota2Differ implements GsiDiffer {
             }
         }
 
-        private void kills() {
+        /**
+         * The kills, the multikill and the streak thresholds. A death in the same payload ended the previous streak:
+         * the kills are ranked from the current {@code kill_streak} down, those before the death are not ranked.
+         * <p>
+         * A multikill is told only when its kills land in one payload at most
+         * {@value #MULTIKILL_WINDOW_SECONDS} game seconds after the previous one: the game sends no kill times, so
+         * kills spread over several payloads are never a multikill (a known gap: most multikills are missed).
+         */
+        private void kills(boolean died) {
             JsonNode player = after.path("player");
             int count = increase(own.path("player").path("kills"), player.path("kills"));
             Integer streak = number(player.path("kill_streak"));
             for (int i = 0; i < count; i++) {
-                Integer rank = streak == null || streak - count + i + 1 < 1 ? null : streak - count + i + 1;
+                long place = streak == null ? 0 : (long) streak - count + i + 1;
+                Integer rank = place < 1 || place > streak ? null : (int) place;
                 String summary = rank == null || rank < 2 ? "Kill" : "Kill (série de " + rank + ")";
                 events.add(live(KILL_SCORED, summary, detail("streak", rank)));
             }
-            if (count >= 2) {
-                // kills close enough to share a payload; Dota tells only the highest of them
+            if (count >= 2 && closeInTime()) {
+                // Dota tells only the highest of them
                 int kills = Math.min(count, 5);
                 String label = MULTIKILLS.get(kills);
                 events.add(live(MULTIKILL_SCORED, kills == 5 ? label + " !" : label,
@@ -259,7 +288,7 @@ public class Dota2Differ implements GsiDiffer {
                 return;
             }
             Integer previous = number(own.path("player").path("kill_streak"));
-            int was = previous == null || previous > streak ? 0 : previous;
+            int was = died || previous == null || previous > streak ? 0 : previous;
             for (int i = 0; i < STREAKS.size(); i++) {
                 int threshold = FIRST_STREAK + i;
                 // the last label stands for every streak from 10 on: told once, when 10 is reached
@@ -271,10 +300,20 @@ public class Dota2Differ implements GsiDiffer {
             }
         }
 
+        private boolean closeInTime() {
+            Integer was = number(own.path("map").path("clock_time"));
+            Integer is = number(after.path("map").path("clock_time"));
+            if (was == null || is == null) {
+                return false;
+            }
+            long elapsed = (long) is - was;
+            return elapsed >= 0 && elapsed <= MULTIKILL_WINDOW_SECONDS;
+        }
+
         private void levels() {
             Integer was = number(own.path("hero").path("level"));
             Integer is = number(after.path("hero").path("level"));
-            if (was == null || is == null) {
+            if (was == null || is == null || was < 1 || is > MAX_LEVEL) {
                 return;
             }
             for (int level = was + 1; level <= is; level++) {
@@ -284,16 +323,31 @@ public class Dota2Differ implements GsiDiffer {
             }
         }
 
-        /** Items that appear in the inventory or the stash, an item moved between slots counting once. */
+        /**
+         * Items that appear in the inventory or the stash while gold was spent, an item moved between slots counting
+         * once: an item back from the courier, picked up or passed by a teammate costs no gold. Neutral items are
+         * found, never bought.
+         */
         private void items() {
             if (!own.path("items").isObject() || !after.path("items").isObject()) {
                 return;
             }
+            Integer goldBefore = number(own.path("player").path("gold"));
+            Integer goldAfter = number(after.path("player").path("gold"));
+            if (goldBefore == null || goldAfter == null || goldAfter >= goldBefore) {
+                return;
+            }
+            Set<String> neutral = new HashSet<>();
+            neutralItems(own, neutral);
+            neutralItems(after, neutral);
             Map<String, Integer> held = new HashMap<>();
             for (String item : bought(own)) {
                 held.merge(item, 1, Integer::sum);
             }
             for (String item : bought(after)) {
+                if (neutral.contains(item)) {
+                    continue;
+                }
                 if (held.getOrDefault(item, 0) > 0) {
                     held.merge(item, -1, Integer::sum);
                 } else {
@@ -315,6 +369,33 @@ public class Dota2Differ implements GsiDiffer {
                 }
             }
             return names;
+        }
+
+        /** The neutral items of a payload: its {@code neutral*} item slots and its {@code neutralitems} section. */
+        private void neutralItems(JsonNode state, Set<String> names) {
+            for (Map.Entry<String, JsonNode> slot : state.path("items").properties()) {
+                if (slot.getKey().startsWith("neutral")) {
+                    String name = text(slot.getValue().path("name"));
+                    if (name != null) {
+                        names.add(name);
+                    }
+                }
+            }
+            itemNames(state.path("neutralitems"), names, 0);
+        }
+
+        private void itemNames(JsonNode node, Set<String> names, int depth) {
+            if (depth > 6) {
+                return;
+            }
+            if (node.isContainer()) {
+                node.values().forEach(child -> itemNames(child, names, depth + 1));
+            } else {
+                String value = text(node);
+                if (value != null && value.startsWith("item_")) {
+                    names.add(value);
+                }
+            }
         }
 
         /** A buyback: the cooldown starts while the hero was dead. */
@@ -365,9 +446,14 @@ public class Dota2Differ implements GsiDiffer {
                     }
                     case "tip" -> {
                         if (member != null && member.equals(number(event.path("receiver_player_id")))) {
-                            events.add(live(TIP_RECEIVED, "Pourboire reçu",
-                                    detail("from", number(event.path("sender_player_id")),
-                                            "amount", number(event.path("tip_amount")))));
+                            String from = playerName(number(event.path("sender_player_id")));
+                            Map<String, Object> detail = new LinkedHashMap<>();
+                            if (from != null) {
+                                detail.put("from", from);
+                            }
+                            detail.put("amount", number(event.path("tip_amount")));
+                            events.add(live(TIP_RECEIVED, from == null ? "Pourboire reçu" : "Pourboire reçu de " + from,
+                                    detail));
                         }
                     }
                     default -> {
@@ -375,6 +461,30 @@ public class Dota2Differ implements GsiDiffer {
                     }
                 }
             }
+        }
+
+        /**
+         * The name of the player with this id, when the payload lists the players ({@code player.team2.player3}),
+         * else their hero's; null when the payload shows only the member.
+         */
+        private String playerName(Integer id) {
+            if (id == null) {
+                return null;
+            }
+            String key = "player" + id;
+            for (Map.Entry<String, JsonNode> team : after.path("player").properties()) {
+                String name = text(team.getValue().path(key).path("name"));
+                if (name != null) {
+                    return name;
+                }
+            }
+            for (Map.Entry<String, JsonNode> team : after.path("hero").properties()) {
+                String hero = text(team.getValue().path(key).path("name"));
+                if (hero != null) {
+                    return displayName(hero, "npc_dota_hero_", HEROES);
+                }
+            }
+            return null;
         }
 
         /** The member's player id in {@code events}: {@code player.player_id}, else {@code player.player_slot}. */

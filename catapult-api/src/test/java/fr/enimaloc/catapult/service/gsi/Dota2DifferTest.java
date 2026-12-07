@@ -122,8 +122,9 @@ class Dota2DifferTest {
         assertThat(live(events, 0).summary()).isEqualTo("Roshan tué par Radiant");
         assertThat(live(events, 0).detail()).containsEntry("team", "radiant");
         assertThat(live(events, 1).summary()).isEqualTo("Aegis récupéré");
+        // a player's own payload does not name the sender: never a bare player id
         assertThat(live(events, 2).summary()).isEqualTo("Pourboire reçu");
-        assertThat(live(events, 2).detail()).containsEntry("from", 7).containsEntry("amount", 50);
+        assertThat(live(events, 2).detail()).doesNotContainKey("from").containsEntry("amount", 50);
 
         // events already seen are not told again
         assertThat(diff(fixture("events-after"), fixture("events-after"))).isEmpty();
@@ -247,6 +248,117 @@ class Dota2DifferTest {
         bare.remove(List.of("player", "hero", "items", "events", "buildings", "roshan"));
         assertThat(diff(fixture("reference"), bare)).isEmpty();
         assertThat(diff(bare, fixture("reference"))).isEmpty();
+    }
+
+    @Test
+    void spectatedMatchEmitsNothing() {
+        JsonNode before = fixture("spectator-before");
+        JsonNode after = fixture("spectator-after");
+
+        assertThat(diff(before, after)).isEmpty();
+        assertThat(differ.diff(null, before, after, MEMBER, null)).isEmpty();
+    }
+
+    @Test
+    void courierRoundTripIsAnnouncedOnce() {
+        ObjectNode beforePurchase = (ObjectNode) fixture("reference");
+        ((ObjectNode) beforePurchase.path("items")).putObject("stash0").put("name", "empty");
+        ((ObjectNode) beforePurchase.path("player")).put("gold", 1700);
+        List<JsonNode> steps = List.of(beforePurchase, fixture("reference"), fixture("courier-carrying"),
+                fixture("courier-delivered"));
+
+        List<GameEvent> events = new java.util.ArrayList<>();
+        for (int i = 1; i < steps.size(); i++) {
+            events.addAll(diff(steps.get(i - 1), steps.get(i)));
+        }
+
+        assertThat(types(events)).containsExactly(ITEM_PURCHASED);
+        assertThat(live(events, 0).detail()).containsEntry("item", "Ogre Axe");
+    }
+
+    @Test
+    void pickedUpItemWithoutGoldSpentIsNotAPurchase() {
+        assertThat(diff(fixture("reference"), fixture("picked-up-after"))).isEmpty();
+        ObjectNode noGold = (ObjectNode) fixture("bkb-after");
+        ((ObjectNode) noGold.path("player")).remove("gold");
+        assertThat(diff(fixture("reference"), noGold)).isEmpty();
+    }
+
+    @Test
+    void neutralItemIsNotAPurchase() {
+        assertThat(diff(fixture("reference"), fixture("neutral-after"))).isEmpty();
+    }
+
+    @Test
+    void preGamePurchaseAndLevelCount() {
+        ObjectNode after = (ObjectNode) fixture("pre-game");
+        ((ObjectNode) after.path("hero")).put("level", 2);
+        ((ObjectNode) after.path("items")).putObject("slot4").put("name", "item_magic_wand");
+        ((ObjectNode) after.path("player")).put("gold", 400);
+
+        List<GameEvent> events = diff(fixture("pre-game"), after);
+
+        assertThat(types(events)).containsExactly(HERO_LEVEL_UP, ITEM_PURCHASED);
+        assertThat(live(events, 1).summary()).isEqualTo("Objet acheté : Magic Wand");
+    }
+
+    @Test
+    void multikillNeedsKillsCloseInTime() {
+        ObjectNode late = (ObjectNode) fixture("streak-after");
+        ((ObjectNode) late.path("map")).put("clock_time", 834);
+
+        assertThat(types(diff(fixture("reference"), late))).doesNotContain(MULTIKILL_SCORED)
+                .contains(KILL_SCORED, KILLSTREAK_REACHED);
+    }
+
+    @Test
+    void streakResetByDeathInSamePayload() {
+        ObjectNode before = (ObjectNode) fixture("reference");
+        ((ObjectNode) before.path("player")).put("kill_streak", 4);
+        ObjectNode after = (ObjectNode) fixture("reference");
+        ((ObjectNode) after.path("player")).put("kills", 7).put("deaths", 3).put("kill_streak", 3);
+        ((ObjectNode) after.path("map")).put("clock_time", 860);
+
+        List<GameEvent> events = diff(before, after);
+
+        // the new streak after the death reaches its thresholds again; no kill ranked above it
+        assertThat(types(events)).containsExactly(KILL_SCORED, KILL_SCORED, KILL_SCORED, KILLSTREAK_REACHED,
+                PLAYER_DIED);
+        assertThat(events.subList(0, 3).stream().map(event -> ((LiveEvent) event).summary()))
+                .containsExactly("Kill", "Kill (série de 2)", "Kill (série de 3)");
+    }
+
+    @Test
+    void absurdCounterJumpEmitsNothing() {
+        ObjectNode before = (ObjectNode) fixture("reference");
+        ((ObjectNode) before.path("player")).put("kills", 0).put("assists", 0).put("deaths", 0);
+        ObjectNode after = (ObjectNode) fixture("reference");
+        ((ObjectNode) after.path("player")).put("kills", 2_000_000_000).put("assists", Integer.MAX_VALUE)
+                .put("deaths", 2_000_000_000).put("kill_streak", 0);
+
+        assertThat(diff(before, after)).isEmpty();
+    }
+
+    @Test
+    void levelOutOfRangeEmitsNothing() {
+        ObjectNode huge = (ObjectNode) fixture("reference");
+        ((ObjectNode) huge.path("hero")).put("level", 2_000_000_000);
+        ObjectNode over = (ObjectNode) fixture("reference");
+        ((ObjectNode) over.path("hero")).put("level", 31);
+
+        assertThat(diff(fixture("reference"), huge)).isEmpty();
+        assertThat(diff(fixture("reference"), over)).isEmpty();
+        assertThat(diff(huge, fixture("reference"))).isEmpty();
+    }
+
+    @Test
+    void eventsPerDiffAreCapped() {
+        ObjectNode after = (ObjectNode) fixture("reference");
+        ((ObjectNode) after.path("player")).put("kills", 14).put("kill_streak", 12).put("deaths", 12)
+                .put("assists", 15);
+        ((ObjectNode) after.path("map")).put("clock_time", 823);
+
+        assertThat(diff(fixture("reference"), after)).hasSize(30);
     }
 
     private List<GameEvent> diff(JsonNode before, JsonNode after) {
