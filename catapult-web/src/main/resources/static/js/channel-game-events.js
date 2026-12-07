@@ -61,9 +61,10 @@ window.CatapultGameEvents = (function () {
 
     // ---- Destinations grid -------------------------------------------------------------------------------------
 
-    const LINE_LABELS = {
-        MATCH_ENDED: "labelMatchEnded", ACHIEVEMENTS: "labelAchievements", NOTABLE_STATS: "labelNotableStats",
-    };
+    /** The label key of a line kind: MATCH_ENDED is labelMatchEnded, KILL_SCORED labelKillScored. */
+    function lineLabelKey(kind) {
+        return "label" + kind.toLowerCase().replace(/(^|_)([a-z0-9])/g, (all, sep, c) => c.toUpperCase());
+    }
 
     /** Whether a destination (a column, or a ticked one) is the given one: by kind, then by webhook, never by place. */
     function sameDestination(a, b) {
@@ -174,6 +175,7 @@ window.CatapultGameEvents = (function () {
         }
 
         let block = null;
+        let liveShown = false;
         for (const line of lines) {
             if (blocks && line.scope !== block) {
                 block = line.scope;
@@ -183,11 +185,22 @@ window.CatapultGameEvents = (function () {
                 heading.append(title);
                 body.append(heading);
             }
+            // The live lines (Game State Integration) of a block come together, under their own sub-heading.
+            if (line.group === "live" && !liveShown) {
+                liveShown = true;
+                const heading = el("tr", "game-event-group");
+                const title = el("th", null, text.labelGroupLive ?? "");
+                title.colSpan = shown.length + 2;
+                heading.append(title);
+                body.append(heading);
+            } else if (line.group !== "live" && liveShown) {
+                liveShown = false;
+            }
             const row = el("tr", "game-event-line");
             row.dataset.kind = line.kind;
             if (line.ruleId) row.dataset.ruleId = line.ruleId;
             const name = line.kind === "RULE" ? actions.ruleCell(line) : el("td", "game-event-line-label",
-                text[LINE_LABELS[line.kind]] ?? line.kind);
+                text[lineLabelKey(line.kind)] ?? line.kind);
             row.append(name);
             // A rule's cell holds its provider and its label: named apart, not run together.
             const parts = [...name.querySelectorAll("span")].map(span => span.textContent);

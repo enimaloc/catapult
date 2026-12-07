@@ -22,15 +22,16 @@ public record EventRoutesStateDto(List<DestinationDto> destinations, List<EventL
 
     /**
      * One line. {@code scope}: BINDING (a card), ALL_GAMES or INCOMPLETE (the defaults). {@code kind}: MATCH_ENDED,
-     * ACHIEVEMENTS, NOTABLE_STATS, or RULE with its {@code ruleId} and {@code label} (null for the others).
+     * ACHIEVEMENTS, NOTABLE_STATS, a live kind (KILL_SCORED...), or RULE with its {@code ruleId} and {@code label} (null for the others).
      * {@code available}: whether a source covering the game can produce it (always true on the defaults and for a
      * rule). {@code customized}: whether the line has its own choice, then {@code routes} are its destinations
      * (none means nothing is sent); when not, it goes to {@code followsDefault}, what it inherits (the parent card,
      * the INCOMPLETE block or ALL_GAMES; always empty for ALL_GAMES and for a rule, which have no default).
      * {@code twitchatActionEnabled}: whether a Twitchat action is on for the event type of the line.
+     * {@code group}: "live" for the lines of the live events (Game State Integration), null for the others.
      */
     public record EventLineDto(String scope, String kind, UUID ruleId, String label, boolean available,
                                boolean customized, List<DestinationRef> followsDefault, List<DestinationRef> routes,
-                               boolean twitchatActionEnabled) {
+                               boolean twitchatActionEnabled, String group) {
     }
 }

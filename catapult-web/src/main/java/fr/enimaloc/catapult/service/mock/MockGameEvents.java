@@ -46,6 +46,17 @@ class MockGameEvents {
     }
 
     private static final List<String> FIXED = List.of("MATCH_ENDED", "ACHIEVEMENTS", "NOTABLE_STATS");
+    /** The live lines (Game State Integration) of the two games that have some, and of the defaults. */
+    private static final List<String> CS2_LIVE = List.of("KILL_SCORED", "PLAYER_DIED", "ASSIST_MADE",
+            "MULTIKILL_SCORED", "ROUND_WON", "ROUND_LOST", "MVP_EARNED", "BOMB_PLANTED", "BOMB_DEFUSED",
+            "BOMB_EXPLODED", "CLUTCH_WON", "OPENING_KILL", "TEAMMATE_ACE", "MATCH_STARTED");
+    private static final List<String> DOTA2_LIVE = List.of("KILL_SCORED", "PLAYER_DIED", "ASSIST_MADE",
+            "MULTIKILL_SCORED", "KILLSTREAK_REACHED", "MATCH_STARTED", "HERO_LEVEL_UP", "ITEM_PURCHASED",
+            "ROSHAN_KILLED", "AEGIS_PICKED_UP", "TIP_RECEIVED", "BUILDING_LOST", "BUYBACK_USED");
+    private static final List<String> LIVE = List.of("KILL_SCORED", "PLAYER_DIED", "ASSIST_MADE", "MULTIKILL_SCORED",
+            "KILLSTREAK_REACHED", "ROUND_WON", "ROUND_LOST", "MVP_EARNED", "BOMB_PLANTED", "BOMB_DEFUSED",
+            "BOMB_EXPLODED", "CLUTCH_WON", "OPENING_KILL", "TEAMMATE_ACE", "MATCH_STARTED", "HERO_LEVEL_UP",
+            "ITEM_PURCHASED", "ROSHAN_KILLED", "AEGIS_PICKED_UP", "TIP_RECEIVED", "BUILDING_LOST", "BUYBACK_USED");
     private static final List<String> DEFAULTS = List.of("ALL_GAMES", "INCOMPLETE");
 
     static final int LIMIT = 10;
@@ -98,11 +109,12 @@ class MockGameEvents {
         remember(bindingId, gameName);
         List<EventLineDto> dtos = new ArrayList<>();
         FIXED.forEach(kind -> dtos.add(fixed("BINDING", bindingId, kind, destinations)));
+        liveOf(gameName).forEach(kind -> dtos.add(fixed("BINDING", bindingId, kind, destinations)));
         for (GameEventRuleDto rule : of(bindingId)) {
             dtos.add(new EventLineDto("BINDING", "RULE", rule.id(), label(rule), true, true, List.of(),
                     List.copyOf(lines.getOrDefault(ruleKey(bindingId, rule.id()), Set.of())),
                     destinations.twitchatAction().test(rule.threshold() == null ? "STAT_CHANGED"
-                            : "STAT_THRESHOLD_CROSSED")));
+                            : "STAT_THRESHOLD_CROSSED"), null));
         }
         return ok(new EventRoutesStateDto(columns(destinations), dtos));
     }
@@ -121,7 +133,7 @@ class MockGameEvents {
                 return refused(404, ErrorCode.NOT_FOUND);
             }
             key = ruleKey(bindingId, request.ruleId());
-        } else if (FIXED.contains(request.kind())) {
+        } else if (FIXED.contains(request.kind()) || LIVE.contains(request.kind())) {
             key = new LineKey("BINDING", bindingId, request.kind(), null);
         } else {
             return refused(400, ErrorCode.INVALID);
@@ -132,7 +144,7 @@ class MockGameEvents {
 
     synchronized CustomBindingSave<EventRoutesStateDto> resetRoute(UUID bindingId, EventLineResetRequest request,
                                                                    Destinations destinations) {
-        if (request.scope() != null && !"BINDING".equals(request.scope()) || !FIXED.contains(request.kind())) {
+        if (request.scope() != null && !"BINDING".equals(request.scope()) || !routable(request.kind())) {
             return refused(400, ErrorCode.INVALID);
         }
         lines.remove(new LineKey("BINDING", bindingId, request.kind(), null));
@@ -141,13 +153,16 @@ class MockGameEvents {
 
     synchronized CustomBindingSave<EventRoutesStateDto> defaults(Destinations destinations) {
         List<EventLineDto> dtos = new ArrayList<>();
-        DEFAULTS.forEach(scope -> FIXED.forEach(kind -> dtos.add(fixed(scope, null, kind, destinations))));
+        DEFAULTS.forEach(scope -> {
+            FIXED.forEach(kind -> dtos.add(fixed(scope, null, kind, destinations)));
+            LIVE.forEach(kind -> dtos.add(fixed(scope, null, kind, destinations)));
+        });
         return ok(new EventRoutesStateDto(columns(destinations), dtos));
     }
 
     synchronized CustomBindingSave<EventRoutesStateDto> setDefault(EventRouteRequest request,
                                                                    Destinations destinations) {
-        if (!DEFAULTS.contains(request.scope()) || !FIXED.contains(request.kind())) {
+        if (!DEFAULTS.contains(request.scope()) || !routable(request.kind())) {
             return refused(400, ErrorCode.INVALID);
         }
         CustomBindingSave<EventRoutesStateDto> refusal = tick(new LineKey(request.scope(), null, request.kind(),
@@ -157,7 +172,7 @@ class MockGameEvents {
 
     synchronized CustomBindingSave<EventRoutesStateDto> resetDefault(EventLineResetRequest request,
                                                                      Destinations destinations) {
-        if (!DEFAULTS.contains(request.scope()) || !FIXED.contains(request.kind())) {
+        if (!DEFAULTS.contains(request.scope()) || !routable(request.kind())) {
             return refused(400, ErrorCode.INVALID);
         }
         lines.remove(new LineKey(request.scope(), null, request.kind(), null));
@@ -173,7 +188,7 @@ class MockGameEvents {
                         .thenComparing(key -> key.bindingId() == null ? ""
                                 : gameNames.getOrDefault(key.bindingId(), ""))
                         .thenComparing(key -> List.of("MATCH_ENDED", "ACHIEVEMENTS", "NOTABLE_STATS", "RULE")
-                                .indexOf(key.kind())))
+                                .indexOf(key.kind())).thenComparing(LineKey::kind))
                 .map(key -> new WebhookUsageDto(key.scope(), key.bindingId(),
                         key.bindingId() == null ? null : gameNames.get(key.bindingId()), key.kind(),
                         key.ruleId() == null ? null : ruleLabel(key.bindingId(), key.ruleId())))
@@ -212,8 +227,22 @@ class MockGameEvents {
                 destinations.twitchatAction().test(switch (kind) {
                     case "MATCH_ENDED" -> "MATCH_ENDED";
                     case "ACHIEVEMENTS" -> "ACHIEVEMENT_UNLOCKED";
-                    default -> "STAT_CHANGED";
-                }));
+                    case "NOTABLE_STATS" -> "STAT_CHANGED";
+                    default -> kind;
+                }), LIVE.contains(kind) ? "live" : null);
+    }
+
+    private static boolean routable(String kind) {
+        return FIXED.contains(kind) || LIVE.contains(kind);
+    }
+
+    /** The live lines of a card by its game's name: only those two games report as they play. */
+    private static List<String> liveOf(String gameName) {
+        return switch (gameName == null ? "" : gameName) {
+            case "Counter-Strike 2" -> CS2_LIVE;
+            case "Dota 2" -> DOTA2_LIVE;
+            default -> List.of();
+        };
     }
 
     /** What a fixed line follows: nothing for ALL_GAMES, the ALL_GAMES line otherwise; a rule nothing. */

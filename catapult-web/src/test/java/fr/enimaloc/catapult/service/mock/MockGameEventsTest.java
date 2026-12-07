@@ -95,7 +95,7 @@ class MockGameEventsTest {
 
         EventRoutesStateDto defaults = events.defaults(DESTINATIONS).body();
 
-        assertThat(defaults.lines()).hasSize(6).noneMatch(line -> line.kind().equals("RULE"));
+        assertThat(defaults.lines()).hasSize(50).noneMatch(line -> line.kind().equals("RULE"));
         assertThat(line(defaults, "INCOMPLETE", "ACHIEVEMENTS").followsDefault())
                 .containsExactly(new DestinationRef("TWITCHAT", null));
         assertThat(events.setDefault(tick("BINDING", "ACHIEVEMENTS", null, "TWITCHAT", null, true), DESTINATIONS)
@@ -147,5 +147,23 @@ class MockGameEventsTest {
         events.setRoute(binding, "LoL", tick(null, "MATCH_ENDED", null, "WEBHOOK", HOOK, false), DESTINATIONS);
         events.resetDefault(new EventLineResetRequest("INCOMPLETE", "ACHIEVEMENTS"), DESTINATIONS);
         assertThat(events.usagesOf(HOOK)).isEmpty();
+    }
+
+    @Test
+    void theDefaultsAndTheGamesWithLiveEventsListTheirLiveLines() {
+        EventRoutesStateDto defaults = events.defaults(DESTINATIONS).body();
+        assertThat(defaults.lines().stream().filter(line -> "live".equals(line.group())))
+                .hasSize(44);
+        assertThat(line(defaults, "ALL_GAMES", "KILL_SCORED").group()).isEqualTo("live");
+        assertThat(line(defaults, "ALL_GAMES", "MATCH_ENDED").group()).isNull();
+
+        EventRoutesStateDto cs2 = events.routes(binding, "Counter-Strike 2", DESTINATIONS).body();
+        assertThat(cs2.lines().stream().filter(line -> "live".equals(line.group()))).hasSize(14);
+        EventRoutesStateDto other = events.routes(UUID.randomUUID(), "LoL", DESTINATIONS).body();
+        assertThat(other.lines()).noneMatch(line -> "live".equals(line.group()));
+
+        EventRoutesStateDto ticked = events.setRoute(binding, "Counter-Strike 2",
+                tick(null, "KILL_SCORED", null, "TWITCHAT", null, true), DESTINATIONS).body();
+        assertThat(line(ticked, "BINDING", "KILL_SCORED").customized()).isTrue();
     }
 }

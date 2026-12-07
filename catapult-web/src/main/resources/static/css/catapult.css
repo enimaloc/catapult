@@ -3161,6 +3161,7 @@ mdui-text-field[data-title-highlight].title-highlighted::part(input) {
 .game-event-unavailable { font-style: italic; }
 .game-event-line-actions { white-space: nowrap; text-align: right; }
 .game-event-block th { padding-top: 12px; font-weight: 600; }
+.game-event-group th { padding-top: 8px; font-weight: 500; font-size: 0.85em; opacity: 0.8; text-align: left; }
 .game-event-no-destination { color: rgb(var(--mdui-color-primary)); }
 .game-event-rule-provider { display: block; font-size: 0.75rem; color: rgb(var(--mdui-color-on-surface-variant)); }
 .game-event-rule-label { overflow-wrap: anywhere; }

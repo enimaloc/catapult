@@ -60,7 +60,9 @@ function page() {
              data-label-follows="par défaut : {0}" data-label-follows-all-games="suit Tous : {0}"
              data-label-nothing="rien" data-label-customize="Personnaliser" data-label-reset="Revenir"
              data-label-twitchat-no-action="pas d'action" data-label-no-destination="Ajoutez un webhook"
-             data-label-destination-disabled="désactivé" data-label-unavailable="indispo"></div>
+             data-label-destination-disabled="désactivé" data-label-unavailable="indispo"
+             data-label-group-live="En direct (GSI)" data-label-kill-scored="Kill"
+             data-label-bomb-planted="Bombe posée"></div>
         <mdui-collapse-item data-binding-id="b1">
             <div class="binding-events-panel">
                 <mdui-button class="binding-events-open">Événements</mdui-button>
@@ -343,6 +345,41 @@ describe("card destinations grid", () => {
         await flush();
         expect(showError).toHaveBeenCalledWith("indispo");
         expect(rows()[2].querySelector("input").checked).toBe(false);
+    });
+});
+
+describe("live lines", () => {
+    const LIVE_ROUTES = {
+        destinations: ROUTES.destinations,
+        lines: [
+            line("MATCH_ENDED", { customized: true }),
+            line("KILL_SCORED", { group: "live", customized: true }),
+            line("BOMB_PLANTED", { group: "live", customized: true }),
+            line("RULE", { ruleId: "r1", label: "elo", customized: true }),
+        ],
+    };
+
+    async function opened() {
+        fetchMock.mockImplementation(async url => response(200, url.includes("event-routes") ? LIVE_ROUTES : STATE));
+        page();
+        document.querySelector(".binding-events-open").click();
+        await flush();
+    }
+
+    it("rendersTheLiveSubheadingOnce", async () => {
+        await opened();
+        const headings = [...panel().querySelectorAll("tr.game-event-group")];
+        expect(headings.map(row => row.textContent)).toEqual(["En direct (GSI)"]);
+        const order = [...panel().querySelectorAll("tbody tr")].map(row => row.dataset.kind ?? "group");
+        expect(order).toEqual(["MATCH_ENDED", "group", "KILL_SCORED", "BOMB_PLANTED", "RULE"]);
+    });
+
+    it("liveLineUsesItsLabel", async () => {
+        await opened();
+        const kill = panel().querySelector('tr[data-kind="KILL_SCORED"] .game-event-line-label');
+        const bomb = panel().querySelector('tr[data-kind="BOMB_PLANTED"] .game-event-line-label');
+        expect(kill.textContent).toBe("Kill");
+        expect(bomb.textContent).toBe("Bombe posée");
     });
 });
 
