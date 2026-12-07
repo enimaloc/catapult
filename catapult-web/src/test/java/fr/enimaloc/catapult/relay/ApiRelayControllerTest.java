@@ -589,6 +589,25 @@ class ApiRelayControllerTest {
         assertThat(RECEIVED.get()).isNull();
     }
 
+    /** The live game states (CS2, Dota 2) and their streams are read from a browser page too, never written. */
+    @Test
+    void gsiStatePreflight_isAnsweredHere_forReadsOnly() throws Exception {
+        for (String path : List.of("/api/me/cs2", "/api/me/cs2/stream", "/api/me/dota2", "/api/me/dota2/stream")) {
+            mvc.perform(options(path)
+                            .header("Origin", ORIGIN)
+                            .header("Access-Control-Request-Method", "GET")
+                            .header("Access-Control-Request-Headers", "authorization, x-api-version"))
+                    .andExpect(status().is2xxSuccessful())
+                    .andExpect(header().string("Access-Control-Allow-Origin", "*"))
+                    .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+            mvc.perform(options(path)
+                            .header("Origin", ORIGIN)
+                            .header("Access-Control-Request-Method", "PUT"))
+                    .andExpect(status().isForbidden());
+        }
+        assertThat(RECEIVED.get()).isNull();
+    }
+
     /** The games lookups only read: their preflight allows no write. */
     @Test
     void gamesPreflight_allowsReadsOnly() throws Exception {

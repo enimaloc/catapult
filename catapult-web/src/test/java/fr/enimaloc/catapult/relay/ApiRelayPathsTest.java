@@ -3,6 +3,10 @@ package fr.enimaloc.catapult.relay;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.Map;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.bind.annotation.RequestMapping;
 
@@ -52,5 +56,21 @@ class ApiRelayPathsTest {
                 "relay", jakarta.servlet.http.HttpServletRequest.class, jakarta.servlet.http.HttpServletResponse.class);
 
         assertThat(relay.getAnnotation(RequestMapping.class).value()).containsExactly(FROZEN);
+    }
+
+    /** A relayed {@code /api/me} path without CORS here would be refused to a browser page (Twitchat). */
+    @Test
+    void everyRelayedMePath_hasACorsMapping() {
+        Map<String, CorsConfiguration> mappings = new Registry().of(new PublicApiCorsConfig());
+
+        assertThat(Arrays.stream(ApiRelayController.PATHS).filter(path -> path.startsWith("/api/me")))
+                .allSatisfy(path -> assertThat(mappings).containsKey(path));
+    }
+
+    private static final class Registry extends CorsRegistry {
+        Map<String, CorsConfiguration> of(PublicApiCorsConfig config) {
+            config.addCorsMappings(this);
+            return getCorsConfigurations();
+        }
     }
 }
