@@ -119,6 +119,7 @@ public class GsiIngestService {
     private final OutboundEventPublisher publisher;
     private final DebugRecording debug;
     private final Map<GsiGame, GsiDiffer> differs;
+    private final RecentMatchEnds recentEnds;
     private final JsonMapper json;
     private final Clock clock;
     private final int payloadsPerSecond;
@@ -141,16 +142,17 @@ public class GsiIngestService {
                             UserAccountRepository users, SiteRole siteRole, GameEventsGate gate,
                             StreamStateService streams, GameStateService gameState, GameBindingRepository bindings,
                             GameEventRouteService routes, OutboundEventPublisher publisher, DebugRecording debug,
-                            Cs2Differ cs2, Dota2Differ dota2, JsonMapper json) {
+                            Cs2Differ cs2, Dota2Differ dota2, RecentMatchEnds recentEnds, JsonMapper json) {
         this(tokens, store, properties, users, siteRole, gate, streams, gameState, bindings, routes, publisher, debug,
-                cs2, dota2, json, Clock.systemUTC());
+                cs2, dota2, recentEnds, json, Clock.systemUTC());
     }
 
     GsiIngestService(GsiTokenService tokens, GsiStateStore store, GsiProperties properties,
                      UserAccountRepository users, SiteRole siteRole, GameEventsGate gate,
                      StreamStateService streams, GameStateService gameState, GameBindingRepository bindings,
                      GameEventRouteService routes, OutboundEventPublisher publisher, DebugRecording debug,
-                     Cs2Differ cs2, Dota2Differ dota2, JsonMapper json, Clock clock) {
+                     Cs2Differ cs2, Dota2Differ dota2, RecentMatchEnds recentEnds, JsonMapper json,
+                     Clock clock) {
         this.tokens = tokens;
         this.store = store;
         this.users = users;
@@ -163,6 +165,7 @@ public class GsiIngestService {
         this.publisher = publisher;
         this.debug = debug;
         this.differs = new EnumMap<>(Map.of(GsiGame.CS2, cs2, GsiGame.DOTA2, dota2));
+        this.recentEnds = recentEnds;
         this.json = json;
         this.clock = clock;
         this.payloadsPerSecond = properties.getPayloadsPerSecond();
@@ -335,6 +338,11 @@ public class GsiIngestService {
                 recordEvent(user.getId(), slug, event, "no_destination");
                 continue;
             }
+            if (event instanceof GameEvent.MatchEnded ended && GsiGame.CS2.slug().equals(slug)
+                    && !mayAnnounce(user, ended)) {
+                recordEvent(user.getId(), slug, event, "already_announced");
+                continue;
+            }
             try {
                 send(user, twitchId, gameName, event, targets);
                 recordEvent(user.getId(), slug, event, "sent");
@@ -343,6 +351,15 @@ public class GsiIngestService {
                 recordEvent(user.getId(), slug, event, "failed");
             }
         }
+    }
+
+    /**
+     * Whether this CS2 end may go out: not when FACEIT already announced the same score a moment ago; else it is
+     * claimed for GSI. An end without a readable score always goes out.
+     */
+    private boolean mayAnnounce(UserAccount user, GameEvent.MatchEnded ended) {
+        return recentEnds.claim(RecentMatchEnds.Source.GSI, user.getId(), ended.match().detail().get("score"),
+                clock.instant());
     }
 
     private void send(UserAccount user, String twitchId, String gameName, GameEvent event, Targets targets) {

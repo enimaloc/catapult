@@ -86,6 +86,7 @@ class GsiIngestServiceTest {
     private GameBinding binding;
     private GsiStateStore store;
     private GsiIngestService service;
+    private final RecentMatchEnds recentEnds = new RecentMatchEnds();
 
     @BeforeEach
     void setUp() {
@@ -118,7 +119,7 @@ class GsiIngestServiceTest {
         GsiProperties properties = new GsiProperties();
         store = new GsiStateStore(properties, clock);
         service = new GsiIngestService(tokens, store, properties, users, siteRole, gate, streams, gameState,
-                bindings, routes, publisher, debug, new Cs2Differ(clock), new Dota2Differ(clock), JSON, clock);
+                bindings, routes, publisher, debug, new Cs2Differ(clock), new Dota2Differ(clock), recentEnds, JSON, clock);
     }
 
     @Test
@@ -158,6 +159,30 @@ class GsiIngestServiceTest {
 
         verify(publisher, times(1)).liveEvent(eq(user), eq("32399"), eq("Counter-Strike"),
                 eq(OutboundEventType.KILL_SCORED), anyString(), any(), eq(new Targets(Set.of(DISCORD), false)));
+    }
+
+    @Test
+    void gsiEndAfterFaceitEndIsNotPublished() {
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), eq(EventLineKind.MATCH_ENDED)))
+                .thenReturn(new Targets(Set.of(DISCORD), false));
+        recentEnds.claim(RecentMatchEnds.Source.FACEIT, user.getId(), 13, 9, clock.instant());
+
+        service.receive(payload((ObjectNode) fixture("cs2/gameover-before"), TOKEN));
+        service.receive(payload((ObjectNode) fixture("cs2/gameover-after"), TOKEN));
+
+        verify(publisher, never()).matchEnded(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void gsiEndIsPublishedAndClaimedWhenFaceitDidNotTellIt() {
+        when(routes.resolve(eq(user), any(), any(), anyBoolean(), eq(EventLineKind.MATCH_ENDED)))
+                .thenReturn(new Targets(Set.of(DISCORD), false));
+
+        service.receive(payload((ObjectNode) fixture("cs2/gameover-before"), TOKEN));
+        service.receive(payload((ObjectNode) fixture("cs2/gameover-after"), TOKEN));
+
+        verify(publisher).matchEnded(eq(user), any(), any(), eq("gsi"), any(), any());
+        assertThat(recentEnds.claim(RecentMatchEnds.Source.FACEIT, user.getId(), 13, 9, clock.instant())).isFalse();
     }
 
     @Test
@@ -407,7 +432,7 @@ class GsiIngestServiceTest {
         when(registry.modeOf(any())).thenReturn(Optional.empty());
         GsiIngestService quiet = new GsiIngestService(tokens, store, new GsiProperties(), users, siteRole, gate,
                 streams, gameState, bindings, routes, publisher, new DebugRecording(registry, recorder),
-                new Cs2Differ(clock), new Dota2Differ(clock), JSON, clock);
+                new Cs2Differ(clock), new Dota2Differ(clock), recentEnds, JSON, clock);
 
         quiet.receive(payload(kills(3, 1), TOKEN));
         assertThat(quiet.receive(payload(kills(4, 2), TOKEN))).isEqualTo(Outcome.ACCEPTED);
