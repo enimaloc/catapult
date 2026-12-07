@@ -19,4 +19,6 @@ public class GsiProperties {
     private int stateTtlSeconds = 600;
     /** Open state streams per member and game; the oldest is closed beyond it. */
     private int streamsPerGame = 5;
+    /** Minutes a state stream stays open; the client then opens another, its token and access checked again. */
+    private int streamTimeoutMinutes = 25;
 }

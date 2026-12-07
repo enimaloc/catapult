@@ -1,10 +1,12 @@
 package fr.enimaloc.catapult.service.gsi;
 
+import fr.enimaloc.catapult.service.account.ApiTokensChangedEvent;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -56,6 +58,7 @@ public class GsiStateStore implements DisposableBean {
     private final List<BiConsumer<UUID, GsiState>> listeners = new CopyOnWriteArrayList<>();
     private final Map<Key, List<Stream>> streams = new ConcurrentHashMap<>();
     private final int streamsPerGame;
+    private final Duration streamTimeout;
     private final Executor executor;
 
     @Autowired
@@ -70,6 +73,7 @@ public class GsiStateStore implements DisposableBean {
     GsiStateStore(GsiProperties properties, Clock clock, Executor executor) {
         this.ttl = Duration.ofSeconds(properties.getStateTtlSeconds());
         this.streamsPerGame = Math.max(1, properties.getStreamsPerGame());
+        this.streamTimeout = Duration.ofMinutes(Math.max(1, properties.getStreamTimeoutMinutes()));
         this.clock = clock;
         this.executor = executor;
     }
@@ -89,8 +93,10 @@ public class GsiStateStore implements DisposableBean {
         }
         accepted.merge(key, kept.receivedAt(), (a, b) -> a.isAfter(b) ? a : b);
         List<Stream> open = streams.get(key);
-        if (open != null) {
-            open.forEach(stream -> stream.offer(kept));
+        if (open != null && !open.isEmpty()) {
+            // Serialized once, the same text written to every stream
+            Pending pending = Pending.of(kept);
+            open.forEach(stream -> stream.offer(pending));
         }
         for (BiConsumer<UUID, GsiState> listener : listeners) {
             try {
@@ -118,12 +124,14 @@ public class GsiStateStore implements DisposableBean {
     }
 
     /**
-     * A new stream of the member's states of {@code game}, never timed out: the current state at once when there
-     * is one, then each state kept. Opening more than {@code streams-per-game} closes the oldest. Called by the
-     * request that returns it (see {@link #stream(UUID, GsiGame, SseEmitter)}).
+     * A new stream of the member's states of {@code game}: the current state at once when there is one, then each
+     * state kept. It ends after {@code stream-timeout-minutes} (an EventSource reconnects, its token and access
+     * checked again), and when one of the member's tokens is revoked or replaced. Opening more than
+     * {@code streams-per-game} closes the oldest. Called by the request that returns it (see
+     * {@link #stream(UUID, GsiGame, SseEmitter)}).
      */
     public SseEmitter stream(UUID userId, GsiGame game) {
-        return stream(userId, game, new SseEmitter(0L));
+        return stream(userId, game, new SseEmitter(streamTimeout.toMillis()));
     }
 
     /**
@@ -135,7 +143,8 @@ public class GsiStateStore implements DisposableBean {
         Key key = new Key(userId, game);
         Stream stream = new Stream(key, emitter);
         emitter.onCompletion(() -> closed(stream));
-        emitter.onTimeout(() -> closed(stream));
+        // Ended, not failed: the client reconnects
+        emitter.onTimeout(stream::close);
         emitter.onError(e -> closed(stream));
         try {
             emitter.send(SseEmitter.event().comment("open"));
@@ -153,7 +162,7 @@ public class GsiStateStore implements DisposableBean {
             return kept;
         });
         evicted.forEach(Stream::close);
-        latest(userId, game).ifPresent(stream::offer);
+        latest(userId, game).map(Pending::of).ifPresent(stream::offer);
         return emitter;
     }
 
@@ -171,6 +180,21 @@ public class GsiStateStore implements DisposableBean {
             list.remove(stream);
             return list.isEmpty() ? null : list;
         });
+    }
+
+    /**
+     * Ends every stream of the member, on every game, once the change of their tokens is committed: a stream
+     * reopened before that would still be let in by the token being revoked.
+     */
+    @TransactionalEventListener(fallbackExecution = true)
+    public void onTokensChanged(ApiTokensChangedEvent event) {
+        List<Stream> ended = new ArrayList<>();
+        streams.forEach((key, list) -> {
+            if (key.userId().equals(event.userId())) {
+                ended.addAll(list);
+            }
+        });
+        ended.forEach(Stream::close);
     }
 
     /** How many streams the member has open on {@code game}. */
@@ -220,6 +244,13 @@ public class GsiStateStore implements DisposableBean {
         return raw;
     }
 
+    /** A state to send: when it was received, and its event's data (the {@link #view}, as JSON). */
+    private record Pending(Instant receivedAt, String data) {
+        static Pending of(GsiState state) {
+            return new Pending(state.receivedAt(), JSON.writeValueAsString(view(state)));
+        }
+    }
+
     /**
      * One open stream and what it has not written yet: the newest state not sent (an older one is skipped) and a
      * heartbeat, written by one task at a time on the executor.
@@ -227,7 +258,7 @@ public class GsiStateStore implements DisposableBean {
     private final class Stream {
         private final Key key;
         private final SseEmitter emitter;
-        private final AtomicReference<GsiState> pending = new AtomicReference<>();
+        private final AtomicReference<Pending> pending = new AtomicReference<>();
         private final AtomicBoolean heartbeat = new AtomicBoolean();
         private final AtomicBoolean writing = new AtomicBoolean();
         private final AtomicBoolean dead = new AtomicBoolean();
@@ -239,7 +270,7 @@ public class GsiStateStore implements DisposableBean {
             this.emitter = emitter;
         }
 
-        void offer(GsiState state) {
+        void offer(Pending state) {
             pending.accumulateAndGet(state, (current, next) -> current != null
                     && current.receivedAt().isAfter(next.receivedAt()) ? current : next);
             schedule();
@@ -250,7 +281,7 @@ public class GsiStateStore implements DisposableBean {
             schedule();
         }
 
-        /** Closed by a newer stream of the same member and game. */
+        /** Closed by a newer stream of the same member and game, its lifetime, or a change of the member's tokens. */
         void close() {
             closed(this);
             try {
@@ -279,20 +310,25 @@ public class GsiStateStore implements DisposableBean {
                         emitter.send(SseEmitter.event().comment("heartbeat"));
                         continue;
                     }
-                    GsiState state = pending.getAndSet(null);
+                    Pending state = pending.getAndSet(null);
                     if (state == null) {
                         break;
                     }
                     if (lastSent != null && !state.receivedAt().isAfter(lastSent)) {
                         continue;
                     }
-                    // Serialized here, written as is: one line of JSON, so one data line
-                    emitter.send(SseEmitter.event().name(STATE_EVENT).data(JSON.writeValueAsString(view(state))));
+                    // One line of JSON, so one data line
+                    emitter.send(SseEmitter.event().name(STATE_EVENT).data(state.data()));
                     lastSent = state.receivedAt();
                 }
             } catch (IOException | RuntimeException e) {
-                // Gone (the container reports it, onError) or completed meanwhile: forgotten, never retried
+                // Gone or completed meanwhile: forgotten, never retried, and ended with its error
                 closed(this);
+                try {
+                    emitter.completeWithError(e);
+                } catch (RuntimeException ignored) {
+                    // already ended
+                }
             } finally {
                 writing.set(false);
             }

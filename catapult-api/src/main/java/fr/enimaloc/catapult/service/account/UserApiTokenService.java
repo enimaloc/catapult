@@ -8,6 +8,7 @@ import fr.enimaloc.catapult.domain.account.UserApiToken;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.repository.account.UserApiTokenRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,6 +52,7 @@ public class UserApiTokenService {
 
     private final UserApiTokenRepository repository;
     private final UserAccountRepository userAccountRepository;
+    private final ApplicationEventPublisher events;
 
     /** A new token of {@code scope} for {@code user}, replacing theirs if any: the only time it is ever shown. */
     @Transactional
@@ -65,6 +67,7 @@ public class UserApiTokenService {
         stored.setTokenHash(hash(token));
         stored.setCreatedAt(now);
         repository.save(stored);
+        events.publishEvent(new ApiTokensChangedEvent(user.getId()));
         return new ApiTokenCreatedDto(token, now);
     }
 
@@ -105,6 +108,7 @@ public class UserApiTokenService {
     @Transactional
     public void revoke(UserAccount user, ApiTokenScope scope) {
         repository.findByUserIdAndScope(user.getId(), scope).ifPresent(repository::delete);
+        events.publishEvent(new ApiTokensChangedEvent(user.getId()));
     }
 
     public static String hash(String token) {

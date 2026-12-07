@@ -43,6 +43,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -123,6 +125,39 @@ class MeGsiControllerTest {
                 .andExpect(jsonPath("$.player.match_stats.kills").value(4));
         mvc.perform(get("/api/me/cs2").header("X-API-Version", "3"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void unknownTokenIs401() throws Exception {
+        store.put(user.getId(), cs2(4, Instant.now()));
+
+        mvc.perform(v3(get("/api/me/cs2"), "catr_" + "u".repeat(43)))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(v3(get("/api/me/cs2/stream"), "catr_" + "u".repeat(43)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    /** A revoked token no longer authenticates: no state, no new stream. */
+    @Test
+    void revokedTokenIs401() throws Exception {
+        store.put(user.getId(), cs2(4, Instant.now()));
+        mvc.perform(v3(get("/api/me/cs2"), READ_TOKEN)).andExpect(status().isOk());
+
+        when(tokens.authenticate(READ_TOKEN)).thenReturn(Optional.empty());
+
+        mvc.perform(v3(get("/api/me/cs2"), READ_TOKEN)).andExpect(status().isUnauthorized());
+        mvc.perform(v3(get("/api/me/cs2/stream"), READ_TOKEN)).andExpect(status().isUnauthorized());
+        assertThat(store.streamCount(user.getId(), GsiGame.CS2)).isZero();
+    }
+
+    /** HEAD answers the stream's headers without opening one. */
+    @Test
+    void headStreamTakesNoSlot() throws Exception {
+        mvc.perform(v3(head("/api/me/cs2/stream"), READ_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(request().asyncNotStarted())
+                .andExpect(header().string("Content-Type", org.hamcrest.Matchers.startsWith("text/event-stream")));
+        assertThat(store.streamCount(user.getId(), GsiGame.CS2)).isZero();
     }
 
     @Test

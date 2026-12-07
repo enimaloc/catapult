@@ -14,6 +14,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -67,10 +69,11 @@ public class MeGsiController {
 
     @GetMapping("/stream")
     @Operation(summary = "Stream the states your game sends",
-            description = "Server-sent events, never timed out: one \"state\" event at once with the last state "
+            description = "Server-sent events: one \"state\" event at once with the last state "
                     + "when there is one (as GET /api/me/{game}), then one per state the game sends, and a comment "
-                    + "every 30 s. A client that falls behind skips to the newest state. At most 5 streams per game: "
-                    + "opening a sixth closes the oldest.")
+                    + "every 30 s. A client that falls behind skips to the newest state. The stream ends after 25 minutes, "
+                    + "and when one of your tokens is revoked or regenerated: reconnect (an EventSource does). At "
+                    + "most 5 streams per game: opening a sixth closes the oldest.")
     @ApiResponse(responseCode = "200", description = "The event stream.",
             content = @Content(mediaType = "text/event-stream", schema = @Schema(type = "string")))
     @ApiResponse(responseCode = "403", description = "feature_disabled: game events are not offered to your "
@@ -78,10 +81,16 @@ public class MeGsiController {
     public ResponseEntity<SseEmitter> stream(
             @AuthenticationPrincipal UUID userId,
             @Parameter(description = GAME_DESCRIPTION, in = ParameterIn.PATH, example = "cs2")
-            @PathVariable String game) {
+            @PathVariable String game,
+            HttpMethod method) {
         GsiGame gsiGame = allowed(userId, game);
         // A proxy on the way must not hold the events back
-        return ResponseEntity.ok().header("X-Accel-Buffering", "no").body(store.stream(userId, gsiGame));
+        ResponseEntity.BodyBuilder ok = ResponseEntity.ok().header("X-Accel-Buffering", "no");
+        if (method == HttpMethod.HEAD) {
+            // The headers only: no stream opened, none of the member's taken
+            return ok.contentType(MediaType.TEXT_EVENT_STREAM).build();
+        }
+        return ok.body(store.stream(userId, gsiGame));
     }
 
     /** The game named by {@code slug}, once the experiment is open to the token owner. */

@@ -1,6 +1,8 @@
 package fr.enimaloc.catapult.service.gsi;
 
+import fr.enimaloc.catapult.service.account.ApiTokensChangedEvent;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -49,8 +51,11 @@ class GsiStateStoreTest {
     private static final class RecordingEmitter extends SseEmitter {
         final List<String> sent = new ArrayList<>();
         final List<String> comments = new ArrayList<>();
+        /** The data objects of the events sent, as given. */
+        final List<Object> data = new ArrayList<>();
         boolean broken;
         boolean completed;
+        Throwable failure;
 
         RecordingEmitter() {
             super(0L);
@@ -61,18 +66,25 @@ class GsiStateStoreTest {
             if (broken) {
                 throw new IOException("client gone");
             }
-            String event = builder.build().stream().map(part -> String.valueOf(part.getData()))
+            List<ResponseBodyEmitter.DataWithMediaType> parts = List.copyOf(builder.build());
+            String event = parts.stream().map(part -> String.valueOf(part.getData()))
                     .collect(Collectors.joining());
             if (event.startsWith(":")) {
                 comments.add(event);
             } else {
                 sent.add(event);
+                data.add(parts.get(1).getData());
             }
         }
 
         @Override
         public synchronized void complete() {
             completed = true;
+        }
+
+        @Override
+        public synchronized void completeWithError(Throwable ex) {
+            failure = ex;
         }
     }
 
@@ -230,6 +242,62 @@ class GsiStateStoreTest {
         store.closed(member, GsiGame.CS2, emitter);
 
         assertThat(store.streamCount(member, GsiGame.CS2)).isZero();
-        assertThat(emitter.getTimeout()).isZero();
+    }
+
+    @Test
+    void streamTimesOutAfterTheConfiguredLifetime() {
+        assertThat(store.stream(member, GsiGame.CS2).getTimeout()).isEqualTo(Duration.ofMinutes(25).toMillis());
+
+        properties.setStreamTimeoutMinutes(3);
+        GsiStateStore shorter = new GsiStateStore(properties, clock, Runnable::run);
+        assertThat(shorter.stream(member, GsiGame.CS2).getTimeout()).isEqualTo(Duration.ofMinutes(3).toMillis());
+    }
+
+    /** A token of the member revoked or regenerated: every stream of theirs, on every game, ends. */
+    @Test
+    void tokensChangedClosesEveryStreamOfTheMember() {
+        RecordingEmitter cs2 = new RecordingEmitter();
+        RecordingEmitter dota2 = new RecordingEmitter();
+        RecordingEmitter other = new RecordingEmitter();
+        UUID someoneElse = UUID.randomUUID();
+        store.stream(member, GsiGame.CS2, cs2);
+        store.stream(member, GsiGame.DOTA2, dota2);
+        store.stream(someoneElse, GsiGame.CS2, other);
+
+        store.onTokensChanged(new ApiTokensChangedEvent(member));
+
+        assertThat(cs2.completed).isTrue();
+        assertThat(dota2.completed).isTrue();
+        assertThat(other.completed).isFalse();
+        assertThat(store.streamCount(member, GsiGame.CS2)).isZero();
+        assertThat(store.streamCount(member, GsiGame.DOTA2)).isZero();
+        assertThat(store.streamCount(someoneElse, GsiGame.CS2)).isEqualTo(1);
+        store.put(member, cs2(1, T0));
+        assertThat(cs2.sent).isEmpty();
+    }
+
+    @Test
+    void failedSendEndsTheStreamWithItsError() {
+        RecordingEmitter dead = new RecordingEmitter();
+        store.stream(member, GsiGame.CS2, dead);
+        dead.broken = true;
+
+        store.put(member, cs2(1, T0));
+
+        assertThat(dead.failure).isInstanceOf(IOException.class);
+    }
+
+    /** The JSON of a state is written once, whatever the number of streams. */
+    @Test
+    void eachStateIsSerializedOnce() {
+        RecordingEmitter first = new RecordingEmitter();
+        RecordingEmitter second = new RecordingEmitter();
+        store.stream(member, GsiGame.CS2, first);
+        store.stream(member, GsiGame.CS2, second);
+
+        store.put(member, cs2(1, T0));
+
+        assertThat(first.data).hasSize(1);
+        assertThat(first.data.getFirst()).isSameAs(second.data.getFirst());
     }
 }
