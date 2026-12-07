@@ -9,7 +9,8 @@ public final class GameEventVariables {
 
     /** The detail fields of a match a message can use, flat (a provider fills the ones it knows, the rest is empty). */
     public static final List<String> MATCH_DETAIL_VARIABLES = List.of("champion", "kda", "lpDelta", "map", "score",
-            "eloDelta", "pp", "accuracy", "rank", "opponent", "ratingDelta");
+            "eloDelta", "pp", "accuracy", "rank", "opponent", "ratingDelta", "kills", "deaths", "assists", "mvps",
+            "mode");
 
     private GameEventVariables() {
     }

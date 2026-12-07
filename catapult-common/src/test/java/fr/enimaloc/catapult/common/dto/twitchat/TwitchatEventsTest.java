@@ -29,7 +29,21 @@ class TwitchatEventsTest {
         assertThat(TwitchatEvents.ALL).contains("MATCH_ENDED");
         assertThat(TwitchatEvents.VARIABLES.get("MATCH_ENDED")).containsExactly("gameName", "provider", "result",
                 "summary", "champion", "kda", "lpDelta", "map", "score", "eloDelta", "pp", "accuracy", "rank",
-                "opponent", "ratingDelta");
+                "opponent", "ratingDelta", "kills", "deaths", "assists", "mvps", "mode");
         assertThat(TwitchatEvents.ACTIONS.get("MATCH_ENDED")).isEmpty();
+    }
+
+    @Test
+    void liveEventsOfferTheirDetailAfterTheCommonVariables() {
+        assertThat(TwitchatEvents.VARIABLES.get("KILL_SCORED")).containsExactly("gameName", "provider", "summary",
+                "weapon", "headshot", "roundKill");
+        assertThat(TwitchatEvents.VARIABLES.get("ROUND_WON")).containsExactly("gameName", "provider", "summary",
+                "score", "reason", "round");
+        assertThat(TwitchatEvents.VARIABLES.get("BOMB_PLANTED")).endsWith("byMember", "by", "side");
+        assertThat(TwitchatEvents.VARIABLES.get("TEAMMATE_ACE")).endsWith("teammate");
+        assertThat(TwitchatEvents.VARIABLES.get("MATCH_STARTED")).endsWith("map", "mode");
+        // a type without detail of its own keeps the common variables
+        assertThat(TwitchatEvents.VARIABLES.get("ROSHAN_KILLED")).containsExactly("gameName", "provider", "summary");
+        assertThat(TwitchatEvents.LIVE).containsAll(TwitchatEvents.LIVE_DETAIL_VARIABLES.keySet());
     }
 }

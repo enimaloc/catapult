@@ -20,6 +20,21 @@ public final class TwitchatEvents {
      */
     public static final List<String> LIVE_VARIABLES = List.of("gameName", "provider", "summary");
 
+    /** The detail fields each live game event adds to {@link #LIVE_VARIABLES} (none for the others). */
+    public static final Map<String, List<String>> LIVE_DETAIL_VARIABLES = Map.ofEntries(
+            Map.entry("KILL_SCORED", List.of("weapon", "headshot", "roundKill")),
+            Map.entry("PLAYER_DIED", List.of("score", "round")),
+            Map.entry("MULTIKILL_SCORED", List.of("kills", "label")),
+            Map.entry("ROUND_WON", List.of("score", "reason", "round")),
+            Map.entry("ROUND_LOST", List.of("score", "reason", "round")),
+            Map.entry("BOMB_PLANTED", List.of("byMember", "by", "side")),
+            Map.entry("BOMB_DEFUSED", List.of("byMember", "by", "side")),
+            Map.entry("BOMB_EXPLODED", List.of("byMember", "by", "side")),
+            Map.entry("CLUTCH_WON", List.of("against")),
+            Map.entry("OPENING_KILL", List.of("weapon")),
+            Map.entry("TEAMMATE_ACE", List.of("teammate")),
+            Map.entry("MATCH_STARTED", List.of("map", "mode")));
+
     public static final List<String> ALL = Stream.concat(Stream.of("CATEGORY_CHANGED_BY_CATAPULT",
             "CATEGORY_CHANGED_MANUALLY", "STREAM_STARTED", "BOT_ENABLED", "BOT_DISABLED", "NO_GAME_DETECTED",
             "NOTIFICATION", "RAIDED_BY_MEMBER", "ACHIEVEMENT_UNLOCKED", "STAT_CHANGED", "STAT_THRESHOLD_CROSSED",
@@ -43,7 +58,7 @@ public final class TwitchatEvents {
             Map.entry("MATCH_ENDED", List.of())), List.of());
 
     /** The {{variables}} each event fills, besides baseUrl and channel. */
-    public static final Map<String, List<String>> VARIABLES = withLive(Map.ofEntries(
+    public static final Map<String, List<String>> VARIABLES = variablesWithLive(Map.ofEntries(
             Map.entry("CATEGORY_CHANGED_BY_CATAPULT", List.of("gameName", "previousGameName")),
             Map.entry("CATEGORY_CHANGED_MANUALLY", List.of("gameName", "previousGameName")),
             Map.entry("STREAM_STARTED", List.of()),
@@ -58,12 +73,20 @@ public final class TwitchatEvents {
             Map.entry("STAT_THRESHOLD_CROSSED",
                     List.of("gameName", "provider", "statName", "oldValue", "newValue", "threshold")),
             Map.entry("MATCH_ENDED", List.of("gameName", "provider", "result", "summary", "champion", "kda",
-                    "lpDelta", "map", "score", "eloDelta", "pp", "accuracy", "rank", "opponent", "ratingDelta"))),
+                    "lpDelta", "map", "score", "eloDelta", "pp", "accuracy", "rank", "opponent", "ratingDelta", "kills",
+                    "deaths", "assists", "mvps", "mode"))),
             LIVE_VARIABLES);
 
     private static <T> Map<String, T> withLive(Map<String, T> fixed, T live) {
         Map<String, T> all = new HashMap<>(fixed);
         LIVE.forEach(event -> all.put(event, live));
+        return Map.copyOf(all);
+    }
+
+    private static Map<String, List<String>> variablesWithLive(Map<String, List<String>> fixed, List<String> live) {
+        Map<String, List<String>> all = new HashMap<>(fixed);
+        LIVE.forEach(event -> all.put(event, Stream.concat(live.stream(),
+                LIVE_DETAIL_VARIABLES.getOrDefault(event, List.of()).stream()).toList()));
         return Map.copyOf(all);
     }
 
