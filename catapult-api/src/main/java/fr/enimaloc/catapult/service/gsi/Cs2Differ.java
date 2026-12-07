@@ -38,7 +38,7 @@ import static fr.enimaloc.catapult.event.outbound.OutboundEventType.*;
  * French: they are sent as is (webhooks, Twitchat).
  */
 @Component
-public class Cs2Differ {
+public class Cs2Differ implements GsiDiffer {
 
     private static final Set<String> IGNORED_MODES = Set.of("deathmatch", "training", "custom");
     private static final String WARMUP = "warmup";
@@ -90,6 +90,7 @@ public class Cs2Differ {
      * match ending in {@code current} started at {@code matchStartedAt} (null when unknown: the match has no
      * duration and its id takes its end instead).
      */
+    @Override
     public List<GameEvent> diff(JsonNode previousOwn, JsonNode previousAny, JsonNode current, String memberSteamId,
                                 Instant matchStartedAt) {
         if (previousAny == null || current == null || !isOwnClient(previousAny, memberSteamId)
