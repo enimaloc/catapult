@@ -31,12 +31,12 @@ class Cs2DifferTest {
 
     @Test
     void firstStateIsAReference() {
-        assertThat(differ.diff(null, fixture("reference"), MEMBER)).isEmpty();
+        assertThat(diff(null, fixture("reference"), MEMBER)).isEmpty();
     }
 
     @Test
     void twoKillsInOnePayloadGiveTwoNumberedEvents() {
-        List<GameEvent> events = differ.diff(fixture("kills-before"), fixture("kills-after"), MEMBER);
+        List<GameEvent> events = diff(fixture("kills-before"), fixture("kills-after"), MEMBER);
 
         assertThat(types(events)).containsExactly(KILL_SCORED, KILL_SCORED, MULTIKILL_SCORED);
         LiveEvent first = live(events, 0);
@@ -55,36 +55,36 @@ class Cs2DifferTest {
 
     @Test
     void teamkillDecrementEmitsNothing() {
-        assertThat(differ.diff(fixture("kills-after"), fixture("teamkill-after"), MEMBER)).isEmpty();
+        assertThat(diff(fixture("kills-after"), fixture("teamkill-after"), MEMBER)).isEmpty();
     }
 
     @Test
     void spectatedTeammateEmitsNothing() {
-        assertThat(differ.diff(fixture("kills-before"), fixture("spectated-after"), MEMBER)).isEmpty();
+        assertThat(diff(fixture("kills-before"), fixture("spectated-after"), MEMBER)).isEmpty();
         assertThat(differ.isOwnPlayer(fixture("spectated-after"), MEMBER)).isFalse();
         assertThat(differ.isOwnPlayer(fixture("kills-after"), MEMBER)).isTrue();
     }
 
     @Test
     void roundWonAndLost() {
-        List<GameEvent> won = differ.diff(fixture("round-before"), fixture("round-won-after"), MEMBER);
+        List<GameEvent> won = diff(fixture("round-before"), fixture("round-won-after"), MEMBER);
         assertThat(types(won)).containsExactly(ROUND_WON);
         assertThat(live(won, 0).detail()).containsEntry("score", "7-5").containsEntry("reason", "elimination")
                 .containsEntry("round", 12);
         assertThat(live(won, 0).summary()).isEqualTo("Manche gagnée 7-5 (élimination)");
 
-        List<GameEvent> lost = differ.diff(fixture("round-before"), fixture("round-lost-after"), MEMBER);
+        List<GameEvent> lost = diff(fixture("round-before"), fixture("round-lost-after"), MEMBER);
         assertThat(types(lost)).containsExactly(ROUND_LOST);
         assertThat(live(lost, 0).detail()).containsEntry("score", "6-6").containsEntry("reason", "elimination");
         assertThat(live(lost, 0).summary()).isEqualTo("Manche perdue 6-6 (élimination)");
 
         // the same round over twice is told once
-        assertThat(differ.diff(fixture("round-won-after"), fixture("round-won-after"), MEMBER)).isEmpty();
+        assertThat(diff(fixture("round-won-after"), fixture("round-won-after"), MEMBER)).isEmpty();
     }
 
     @Test
     void mvpBombAndOpeningKill() {
-        List<GameEvent> events = differ.diff(fixture("mvp-bomb-before"), fixture("mvp-bomb-after"), MEMBER);
+        List<GameEvent> events = diff(fixture("mvp-bomb-before"), fixture("mvp-bomb-after"), MEMBER);
 
         assertThat(types(events)).containsExactly(KILL_SCORED, OPENING_KILL, BOMB_PLANTED, MVP_EARNED);
         LiveEvent bomb = live(events, 2);
@@ -97,7 +97,7 @@ class Cs2DifferTest {
 
     @Test
     void clutchWon() {
-        List<GameEvent> events = differ.diff(fixture("clutch-before"), fixture("clutch-after"), MEMBER);
+        List<GameEvent> events = diff(fixture("clutch-before"), fixture("clutch-after"), MEMBER);
 
         assertThat(types(events)).containsExactly(KILL_SCORED, KILL_SCORED, MULTIKILL_SCORED, CLUTCH_WON, ROUND_WON);
         LiveEvent clutch = live(events, 3);
@@ -112,14 +112,14 @@ class Cs2DifferTest {
         before.remove("allplayers");
         after.remove("allplayers");
 
-        assertThat(types(differ.diff(before, after, MEMBER)))
+        assertThat(types(diff(before, after, MEMBER)))
                 .containsExactly(KILL_SCORED, KILL_SCORED, MULTIKILL_SCORED, ROUND_WON);
 
         ObjectNode bombBefore = (ObjectNode) fixture("mvp-bomb-before");
         ObjectNode bombAfter = (ObjectNode) fixture("mvp-bomb-after");
         bombBefore.remove("allplayers");
         bombAfter.remove("allplayers");
-        List<GameEvent> bomb = differ.diff(bombBefore, bombAfter, MEMBER);
+        List<GameEvent> bomb = diff(bombBefore, bombAfter, MEMBER);
         assertThat(types(bomb)).containsExactly(KILL_SCORED, BOMB_PLANTED, MVP_EARNED);
         // the member's own name still says who planted
         assertThat(live(bomb, 1).detail()).containsEntry("by", "Membre").containsEntry("byMember", true);
@@ -127,7 +127,7 @@ class Cs2DifferTest {
 
     @Test
     void teammateAce() {
-        List<GameEvent> events = differ.diff(fixture("teammate-ace-before"), fixture("teammate-ace-after"), MEMBER);
+        List<GameEvent> events = diff(fixture("teammate-ace-before"), fixture("teammate-ace-after"), MEMBER);
 
         assertThat(types(events)).containsExactly(TEAMMATE_ACE);
         assertThat(live(events, 0).detail()).containsEntry("teammate", "Alex");
@@ -136,10 +136,10 @@ class Cs2DifferTest {
 
     @Test
     void warmupAndDeathmatchAreIgnoredButLiveStartIsAnnounced() {
-        assertThat(differ.diff(fixture("warmup-before"), fixture("warmup-after"), MEMBER)).isEmpty();
-        assertThat(differ.diff(fixture("deathmatch-before"), fixture("deathmatch-after"), MEMBER)).isEmpty();
+        assertThat(diff(fixture("warmup-before"), fixture("warmup-after"), MEMBER)).isEmpty();
+        assertThat(diff(fixture("deathmatch-before"), fixture("deathmatch-after"), MEMBER)).isEmpty();
 
-        List<GameEvent> started = differ.diff(fixture("warmup-after"), fixture("live-start-after"), MEMBER);
+        List<GameEvent> started = diff(fixture("warmup-after"), fixture("live-start-after"), MEMBER);
         assertThat(types(started)).containsExactly(MATCH_STARTED);
         assertThat(live(started, 0).detail()).containsEntry("map", "de_mirage").containsEntry("mode", "competitive");
         assertThat(live(started, 0).summary()).isEqualTo("Partie lancée sur de_mirage (compétitif)");
@@ -148,7 +148,7 @@ class Cs2DifferTest {
     @Test
     void newMatchOnSameMapIsAReference() {
         assertThat(differ.isNewMatch(fixture("new-match-before"), fixture("new-match-after"))).isTrue();
-        assertThat(differ.diff(fixture("new-match-before"), fixture("new-match-after"), MEMBER)).isEmpty();
+        assertThat(diff(fixture("new-match-before"), fixture("new-match-after"), MEMBER)).isEmpty();
         assertThat(differ.isNewMatch(fixture("kills-after"), fixture("teamkill-after"))).isFalse();
     }
 
@@ -156,7 +156,7 @@ class Cs2DifferTest {
     void gameoverEmitsOneMatchEnded() {
         JsonNode after = fixture("gameover-after");
         Instant startedAt = NOW.minusSeconds(1800);
-        List<GameEvent> events = differ.diff(fixture("gameover-before"), after, MEMBER, startedAt);
+        List<GameEvent> events = diff(fixture("gameover-before"), after, MEMBER, startedAt);
 
         assertThat(events).filteredOn(MatchEnded.class::isInstance).hasSize(1);
         MatchEnded ended = (MatchEnded) events.getLast();
@@ -174,12 +174,12 @@ class Cs2DifferTest {
         assertThat(types(events.subList(0, events.size() - 1))).containsExactly(ROUND_WON);
         assertThat(live(events, 0).detail()).containsEntry("reason", "time");
 
-        assertThat(differ.diff(after, after, MEMBER)).isEmpty();
+        assertThat(diff(after, after, MEMBER)).isEmpty();
     }
 
     @Test
     void unknownStartStillEndsTheMatch() {
-        List<GameEvent> events = differ.diff(fixture("gameover-before"), fixture("gameover-after"), MEMBER);
+        List<GameEvent> events = diff(fixture("gameover-before"), fixture("gameover-after"), MEMBER);
 
         Match match = ((MatchEnded) events.getLast()).match();
         assertThat(match.startedAt()).isNull();
@@ -190,12 +190,135 @@ class Cs2DifferTest {
     @Test
     void missingSectionsNeverThrow() {
         JsonNode empty = MAPPER.createObjectNode();
-        assertThat(differ.diff(empty, empty, MEMBER)).isEmpty();
-        assertThat(differ.diff(fixture("kills-before"), empty, MEMBER)).isEmpty();
+        assertThat(diff(empty, empty, MEMBER)).isEmpty();
+        assertThat(diff(fixture("kills-before"), empty, MEMBER)).isEmpty();
         ObjectNode noStats = (ObjectNode) fixture("kills-after");
         ((ObjectNode) noStats.get("player")).remove("match_stats");
         ((ObjectNode) noStats.get("player")).remove("weapons");
-        assertThat(differ.diff(fixture("kills-before"), noStats, MEMBER)).isEmpty();
+        assertThat(diff(fixture("kills-before"), noStats, MEMBER)).isEmpty();
+    }
+
+    @Test
+    void roundLostWhileDeadIsStillAnnounced() {
+        JsonNode own = fixture("round-before");
+        List<GameEvent> events = differ.diff(own, own, fixture("round-lost-spectating-after"), MEMBER, null);
+
+        assertThat(types(events)).containsExactly(ROUND_LOST);
+        assertThat(live(events, 0).detail()).containsEntry("score", "6-6").containsEntry("reason", "elimination")
+                .containsEntry("round", 12);
+    }
+
+    @Test
+    void gameoverSeenWhileSpectatingEndsTheMatch() {
+        JsonNode own = fixture("gameover-before");
+        JsonNode spectating = fixture("gameover-spectating-after");
+        List<GameEvent> events = differ.diff(own, own, spectating, MEMBER, null);
+
+        assertThat(types(events)).containsExactly(ROUND_WON, MATCH_ENDED);
+        Match match = ((MatchEnded) events.getLast()).match();
+        assertThat(match.result()).isEqualTo("win");
+        // the member's own counters, not the spectated teammate's
+        assertThat(match.detail()).containsEntry("score", "13-9").containsEntry("kills", 21)
+                .containsEntry("deaths", 14).containsEntry("mvps", 4);
+        assertThat(differ.diff(own, spectating, spectating, MEMBER, null)).isEmpty();
+    }
+
+    @Test
+    void roundSkippedBetweenPayloadsUsesScoreFallback() {
+        JsonNode before = fixture("round-before");
+        JsonNode after = fixture("round-skipped-after");
+        List<GameEvent> events = diff(before, after, MEMBER);
+
+        assertThat(types(events)).containsExactly(ROUND_LOST);
+        assertThat(live(events, 0).detail()).containsEntry("score", "6-6").containsEntry("reason", "bomb_exploded")
+                .containsEntry("round", 12);
+        // a round seen over is never told again when the next one starts
+        assertThat(diff(fixture("round-lost-after"), after, MEMBER)).isEmpty();
+        assertThat(diff(after, after, MEMBER)).isEmpty();
+    }
+
+    @Test
+    void foreignProviderIsIgnoredEntirely() {
+        assertThat(diff(fixture("kills-before"), fixture("foreign-provider-after"), MEMBER)).isEmpty();
+        assertThat(diff(fixture("foreign-provider-after"), fixture("kills-after"), MEMBER)).isEmpty();
+    }
+
+    @Test
+    void spectatedPayloadNeverEmitsPlayerEvents() {
+        JsonNode own = fixture("kills-before");
+        JsonNode spectated = fixture("spectated-after");
+        assertThat(differ.diff(own, own, spectated, MEMBER, null)).isEmpty();
+        // back to the member: only what the member did since their last own payload
+        assertThat(types(differ.diff(own, spectated, fixture("kills-after"), MEMBER, null)))
+                .containsExactly(KILL_SCORED, KILL_SCORED, MULTIKILL_SCORED);
+    }
+
+    @Test
+    void cancelledDefuseDoesNotReplant() {
+        JsonNode carried = fixture("bomb-carried");
+        JsonNode planted = fixture("bomb-planted");
+        JsonNode defusing = fixture("bomb-defusing");
+
+        List<GameEvent> events = new java.util.ArrayList<>(diff(carried, planted, MEMBER));
+        events.addAll(diff(planted, defusing, MEMBER));
+        events.addAll(diff(defusing, planted, MEMBER));
+
+        assertThat(types(events)).containsExactly(BOMB_PLANTED);
+        // the planter is known from the bomb section of the payload before
+        assertThat(live(events, 0).detail()).containsEntry("byMember", true).containsEntry("side", "own");
+    }
+
+    @Test
+    void bombDefusedByTheEnemy() {
+        List<GameEvent> events = diff(fixture("bomb-planted"), fixture("bomb-defused-after"), MEMBER);
+
+        assertThat(types(events)).containsExactly(BOMB_DEFUSED, ROUND_LOST);
+        assertThat(live(events, 0).detail()).containsEntry("byMember", false).containsEntry("by", "Ennemi1")
+                .containsEntry("side", "enemy");
+        assertThat(live(events, 0).summary()).isEqualTo("Ennemi1 a désamorcé la bombe");
+        assertThat(live(events, 1).detail()).containsEntry("score", "5-7").containsEntry("reason", "bomb_defused");
+    }
+
+    @Test
+    void enemyBombExplodes() {
+        List<GameEvent> events = diff(fixture("bomb-enemy-planted"), fixture("bomb-exploded-after"), MEMBER);
+
+        assertThat(types(events)).containsExactly(BOMB_EXPLODED, ROUND_LOST);
+        assertThat(live(events, 0).detail()).containsEntry("byMember", false).containsEntry("by", null)
+                .containsEntry("side", "enemy");
+        assertThat(live(events, 0).summary()).isEqualTo("La bombe adverse a explosé");
+        assertThat(live(events, 1).detail()).containsEntry("reason", "bomb_exploded");
+        assertThat(live(events, 1).summary()).isEqualTo("Manche perdue 6-6 (bombe explosée)");
+    }
+
+    @Test
+    void diedAndAssisted() {
+        List<GameEvent> events = diff(fixture("died-before"), fixture("died-after"), MEMBER);
+
+        assertThat(types(events)).containsExactly(PLAYER_DIED, ASSIST_MADE);
+        assertThat(live(events, 0).detail()).containsEntry("score", "2-3").containsEntry("round", 6);
+        assertThat(live(events, 1).summary()).isEqualTo("Assistance");
+    }
+
+    @Test
+    void fourKillsThenAce() {
+        List<GameEvent> events = diff(fixture("ace-before"), fixture("ace-after"), MEMBER);
+
+        assertThat(types(events)).containsExactly(KILL_SCORED, KILL_SCORED, MULTIKILL_SCORED, MULTIKILL_SCORED);
+        assertThat(live(events, 2).detail()).containsEntry("kills", 4).containsEntry("label", "4K");
+        assertThat(live(events, 3).detail()).containsEntry("kills", 5).containsEntry("label", "ace");
+        assertThat(live(events, 3).summary()).isEqualTo("Ace dans la manche");
+        assertThat(List.of(live(events, 0).detail().get("headshot"), live(events, 1).detail().get("headshot")))
+                .containsOnly(false);
+    }
+
+    /** Two payloads of the member's own player: the previous one is both the last own and the last of any player. */
+    private List<GameEvent> diff(JsonNode before, JsonNode after, String member) {
+        return differ.diff(before, before, after, member, null);
+    }
+
+    private List<GameEvent> diff(JsonNode before, JsonNode after, String member, Instant startedAt) {
+        return differ.diff(before, before, after, member, startedAt);
     }
 
     private static List<OutboundEventType> types(List<GameEvent> events) {

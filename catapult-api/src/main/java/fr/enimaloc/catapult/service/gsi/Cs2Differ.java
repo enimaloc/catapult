@@ -20,10 +20,22 @@ import java.util.Set;
 import static fr.enimaloc.catapult.event.outbound.OutboundEventType.*;
 
 /**
- * What happened between two Counter-Strike 2 payloads of a member, as live events (the spec's CS2 event
- * rules). Pure: it reads only the two payloads (and the clock for the end of a match), never throws on a missing
- * section, and announces nothing for the first payload of a match, a payload of another player (spectated teammate),
- * the warmup or a mode without a real match. Its summaries are French: they are sent as is (webhooks, Twitchat).
+ * What happened between Counter-Strike 2 payloads of a member, as live events (the spec's CS2 event rules).
+ * <p>
+ * A payload counts only when it comes from the member's own game client ({@code provider.steamid}). Once dead, the
+ * member's client sends the teammate they spectate in its {@code player} block, so each event is compared with the
+ * payload it depends on, and the caller keeps two previous payloads per member and game:
+ * <ul>
+ *   <li>{@code previousOwn}, the last payload whose {@code player} was the member: their own counters (kills,
+ *       multikills, opening kill, death, assists, MVPs) are compared with it, and only when the current payload is
+ *       about the member too;</li>
+ *   <li>{@code previousAny}, the last payload of the member's client whatever its {@code player} block: the match,
+ *       round and team events (rounds, bomb, clutch, teammate ace, match start and end) are compared with it, so a
+ *       round lost or a match ended while the member is dead is still told.</li>
+ * </ul>
+ * Pure: it reads only the payloads (and the clock for the end of a match), never throws on a missing section, and
+ * announces nothing for the first payload of a match, the warmup or a mode without a real match. Its summaries are
+ * French: they are sent as is (webhooks, Twitchat).
  */
 @Component
 public class Cs2Differ {
@@ -72,39 +84,43 @@ public class Cs2Differ {
         this.clock = clock;
     }
 
-    /** The events between two payloads, a match ending now without a known start. */
-    public List<GameEvent> diff(JsonNode previous, JsonNode current, String memberSteamId) {
-        return diff(previous, current, memberSteamId, null);
-    }
-
     /**
-     * The events between two payloads; a match ending in {@code current} started at {@code matchStartedAt} (null
-     * when unknown: the match has no duration and its id takes its end instead).
+     * The events of {@code current}, compared with the member's last own payload ({@code previousOwn}) and the last
+     * payload of their client ({@code previousAny}); null previous payloads make {@code current} a reference. A
+     * match ending in {@code current} started at {@code matchStartedAt} (null when unknown: the match has no
+     * duration and its id takes its end instead).
      */
-    public List<GameEvent> diff(JsonNode previous, JsonNode current, String memberSteamId, Instant matchStartedAt) {
-        if (previous == null || current == null || !isOwnPlayer(previous, memberSteamId)
-                || !isOwnPlayer(current, memberSteamId)) {
+    public List<GameEvent> diff(JsonNode previousOwn, JsonNode previousAny, JsonNode current, String memberSteamId,
+                                Instant matchStartedAt) {
+        if (previousAny == null || current == null || !isOwnClient(previousAny, memberSteamId)
+                || !isOwnClient(current, memberSteamId)) {
             return List.of();
         }
-        if (IGNORED_MODES.contains(text(current.path("map").path("mode")))
-                || WARMUP.equals(phase(current))) {
+        if (IGNORED_MODES.contains(text(current.path("map").path("mode"))) || WARMUP.equals(phase(current))) {
             return List.of();
         }
-        if (WARMUP.equals(phase(previous)) && LIVE.equals(phase(current)) && sameMap(previous, current)) {
+        if (WARMUP.equals(phase(previousAny)) && LIVE.equals(phase(current)) && sameMap(previousAny, current)) {
             // the counters start again at the end of the warmup: nothing else is told
             return List.of(matchStarted(current));
         }
-        if (isNewMatch(previous, current) || GAMEOVER.equals(phase(previous))
-                || !hasStats(previous) || !hasStats(current)) {
+        if (isNewMatch(previousAny, current) || GAMEOVER.equals(phase(previousAny))) {
             return List.of();
         }
-        return new Reading(previous, current, memberSteamId, matchStartedAt).events();
+        JsonNode own = previousOwn != null && isOwnClient(previousOwn, memberSteamId)
+                && isOwnPlayer(previousOwn, memberSteamId) && !WARMUP.equals(phase(previousOwn))
+                && !isNewMatch(previousOwn, current) && hasStats(previousOwn) ? previousOwn : null;
+        String team = team(own, current, memberSteamId);
+        if (team == null) {
+            // without the member's side no score, round or bomb can be told
+            return List.of();
+        }
+        return new Reading(own, previousAny, current, memberSteamId, team, matchStartedAt).events();
     }
 
     /**
      * Whether {@code current} belongs to another match than {@code previous}: no map before, another map, or a
-     * counter that never goes down in a match (round, deaths, assists, MVPs) going down. Kills may go down
-     * (a teamkill counts as minus one), so they do not tell.
+     * counter that never goes down in a match going down (the round, the scores, and, for the same player, deaths,
+     * assists and MVPs). Kills may go down (a teamkill counts as minus one), so they do not tell.
      */
     public boolean isNewMatch(JsonNode previous, JsonNode current) {
         if (previous == null || current == null || previous.path("map").isMissingNode()) {
@@ -113,10 +129,21 @@ public class Cs2Differ {
         if (!sameMap(previous, current)) {
             return true;
         }
-        return lower(previous.path("map").path("round"), current.path("map").path("round"))
-                || lower(stat(previous, "deaths"), stat(current, "deaths"))
+        if (lower(previous.path("map").path("round"), current.path("map").path("round"))
+                || roundsPlayed(current) < roundsPlayed(previous)) {
+            return true;
+        }
+        String player = text(previous.path("player").path("steamid"));
+        return player != null && player.equals(text(current.path("player").path("steamid")))
+                && (lower(stat(previous, "deaths"), stat(current, "deaths"))
                 || lower(stat(previous, "assists"), stat(current, "assists"))
-                || lower(stat(previous, "mvps"), stat(current, "mvps"));
+                || lower(stat(previous, "mvps"), stat(current, "mvps")));
+    }
+
+    /** Whether the payload comes from the member's own game client (whoever its {@code player} block shows). */
+    public boolean isOwnClient(JsonNode state, String memberSteamId) {
+        return state != null && memberSteamId != null
+                && memberSteamId.equals(text(state.path("provider").path("steamid")));
     }
 
     /** Whether the payload is about the member themself (not a teammate they spectate after dying). */
@@ -127,6 +154,24 @@ public class Cs2Differ {
 
     private static boolean sameMap(JsonNode previous, JsonNode current) {
         return Objects.equals(text(previous.path("map").path("name")), text(current.path("map").path("name")));
+    }
+
+    /**
+     * The member's side: their own {@code player} block, else their entry in {@code allplayers}, else their last own
+     * payload (a dead member spectates a teammate, on the same side).
+     */
+    private String team(JsonNode own, JsonNode current, String member) {
+        if (isOwnPlayer(current, member)) {
+            return text(current.path("player").path("team"));
+        }
+        String team = text(current.path("allplayers").path(member).path("team"));
+        return team != null || own == null ? team : text(own.path("player").path("team"));
+    }
+
+    /** The rounds played, from the two scores (the round number does not say whether it is counted yet). */
+    private static int roundsPlayed(JsonNode state) {
+        return number(state.path("map").path("team_ct").path("score"), 0)
+                + number(state.path("map").path("team_t").path("score"), 0);
     }
 
     private static boolean hasStats(JsonNode state) {
@@ -191,45 +236,57 @@ public class Cs2Differ {
         return value == null ? fallback : value;
     }
 
-    /** One comparison of two payloads of the same match. */
+    /** One comparison of a payload with the previous ones of the same match. */
     private final class Reading {
 
+        /** The member's last own payload of this match; null when unknown (no player event then). */
+        private final JsonNode own;
+        /** The last payload of the member's client. */
         private final JsonNode before;
         private final JsonNode after;
         private final String member;
-        private final Instant matchStartedAt;
         private final String team;
+        private final Instant matchStartedAt;
         private final List<GameEvent> events = new ArrayList<>();
 
-        Reading(JsonNode before, JsonNode after, String member, Instant matchStartedAt) {
+        Reading(JsonNode own, JsonNode before, JsonNode after, String member, String team, Instant matchStartedAt) {
+            this.own = own;
             this.before = before;
             this.after = after;
             this.member = member;
+            this.team = team;
             this.matchStartedAt = matchStartedAt;
-            this.team = text(after.path("player").path("team"));
         }
 
         List<GameEvent> events() {
-            int kills = increase("kills");
-            kills(kills);
-            multikills();
-            if (kills > 0) {
-                openingKill();
-            }
-            if (increase("deaths") > 0) {
-                events.add(live(PLAYER_DIED, "Mort (" + score(after) + ")",
-                        detail("score", score(after), "round", roundsPlayed(after) + 1)));
-            }
-            for (int i = 0; i < increase("assists"); i++) {
-                events.add(live(ASSIST_MADE, "Assistance", Map.of()));
+            boolean playerEvents = own != null && isOwnPlayer(after, member) && hasStats(after);
+            int mvps = 0;
+            if (playerEvents) {
+                int kills = increase("kills");
+                kills(kills);
+                multikills();
+                if (kills > 0) {
+                    openingKill();
+                }
+                if (increase("deaths") > 0) {
+                    events.add(live(PLAYER_DIED, "Mort (" + score(after) + ")",
+                            detail("score", score(after), "round", roundsPlayed(after) + 1)));
+                }
+                int assists = increase("assists");
+                for (int i = 0; i < assists; i++) {
+                    events.add(live(ASSIST_MADE, "Assistance", Map.of()));
+                }
+                mvps = increase("mvps");
             }
             bomb();
-            boolean roundOver = !OVER.equals(roundPhase(before)) && OVER.equals(roundPhase(after));
-            if (roundOver) {
+            if (!OVER.equals(roundPhase(before)) && OVER.equals(roundPhase(after))) {
                 clutch();
-                round();
+                round(text(after.path("round").path("win_team")));
+            } else if (!OVER.equals(roundPhase(before)) && roundsPlayed(after) == roundsPlayed(before) + 1) {
+                // the payload where the round was over was missed: the score that rose tells the winner
+                round(ownScore(after) > ownScore(before) ? team : "CT".equals(team) ? "T" : "CT");
             }
-            if (increase("mvps") > 0) {
+            if (mvps > 0) {
                 events.add(live(MVP_EARNED, "MVP de la manche", Map.of()));
             }
             teammateAce();
@@ -240,7 +297,7 @@ public class Cs2Differ {
         }
 
         private int increase(String stat) {
-            Integer was = number(stat(before, stat));
+            Integer was = number(stat(own, stat));
             Integer is = number(stat(after, stat));
             return was == null || is == null ? 0 : Math.max(0, is - was);
         }
@@ -251,9 +308,11 @@ public class Cs2Differ {
 
         /** The member's kills of this round before {@code after}: none when a new round started in between. */
         private int roundKillsBefore() {
-            Integer was = number(roundKills(before));
+            Integer was = number(roundKills(own));
             Integer is = number(roundKills(after));
-            return was == null || is == null || is < was ? 0 : was;
+            boolean sameRound = Objects.equals(number(own.path("map").path("round")),
+                    number(after.path("map").path("round")));
+            return was == null || is == null || is < was || !sameRound ? 0 : was;
         }
 
         private void kills(int count) {
@@ -262,7 +321,7 @@ public class Cs2Differ {
             }
             Integer roundKills = number(roundKills(after));
             Integer headshotsNow = number(after.path("player").path("state").path("round_killhs"));
-            Integer headshotsBefore = number(before.path("player").path("state").path("round_killhs"));
+            Integer headshotsBefore = number(own.path("player").path("state").path("round_killhs"));
             int headshots = 0;
             if (headshotsNow != null) {
                 int base = roundKillsBefore() == 0 || headshotsBefore == null ? 0 : headshotsBefore;
@@ -320,8 +379,8 @@ public class Cs2Differ {
         }
 
         private void bomb() {
-            String was = bombState(before);
-            String is = bombState(after);
+            String was = text(before.path("round").path("bomb"));
+            String is = text(after.path("round").path("bomb"));
             if (is == null || is.equals(was)) {
                 return;
             }
@@ -342,7 +401,7 @@ public class Cs2Differ {
             String by = player == null ? null : playerName(player);
             // the terrorists plant (and their bomb explodes), the counter-terrorists defuse
             String actingTeam = type == BOMB_DEFUSED ? "CT" : "T";
-            String side = team == null ? null : team.equals(actingTeam) ? "own" : "enemy";
+            String side = team.equals(actingTeam) ? "own" : "enemy";
             events.add(live(type, bombSummary(type, byMember, by, side),
                     detail("byMember", byMember, "by", by, "side", side)));
         }
@@ -361,16 +420,10 @@ public class Cs2Differ {
             };
         }
 
-        /** The bomb's state: the {@code bomb} section when sent (spectators), else {@code round.bomb}. */
-        private String bombState(JsonNode state) {
-            String bomb = text(state.path("bomb").path("state"));
-            return bomb != null ? bomb : text(state.path("round").path("bomb"));
-        }
-
         /** The member was the last alive of their team against enemies still alive, and the round is won. */
         private void clutch() {
             JsonNode players = before.path("allplayers");
-            if (team == null || !players.isObject() || !team.equals(text(after.path("round").path("win_team")))) {
+            if (!players.isObject() || !team.equals(text(after.path("round").path("win_team")))) {
                 return;
             }
             int enemiesAlive = 0;
@@ -392,9 +445,8 @@ public class Cs2Differ {
             }
         }
 
-        private void round() {
-            String winner = text(after.path("round").path("win_team"));
-            if (team == null || winner == null) {
+        private void round(String winner) {
+            if (winner == null) {
                 return;
             }
             boolean won = team.equals(winner);
@@ -436,7 +488,7 @@ public class Cs2Differ {
 
         private void teammateAce() {
             JsonNode players = after.path("allplayers");
-            if (team == null || !players.isObject()) {
+            if (!players.isObject()) {
                 return;
             }
             for (Map.Entry<String, JsonNode> player : players.properties()) {
@@ -456,23 +508,27 @@ public class Cs2Differ {
 
         private Match match() {
             JsonNode map = after.path("map");
-            int own = ownScore(after);
-            int enemy = enemyScore(after);
-            String result = own > enemy ? "win" : own < enemy ? "loss" : "draw";
+            int ownPoints = ownScore(after);
+            int enemyPoints = enemyScore(after);
+            String result = ownPoints > enemyPoints ? "win" : ownPoints < enemyPoints ? "loss" : "draw";
             String mapName = text(map.path("name"));
             Instant endedAt = clock.instant();
             Instant startedAt = matchStartedAt;
             Integer duration = startedAt == null ? null
                     : (int) Math.max(0, Duration.between(startedAt, endedAt).toSeconds());
-            String score = own + "-" + enemy;
+            String score = ownPoints + "-" + enemyPoints;
             String summary = switch (result) {
                 case "win" -> "Partie gagnée ";
                 case "loss" -> "Partie perdue ";
                 default -> "Partie nulle ";
             } + score + (mapName == null ? "" : " sur " + mapName);
+            // the member's own counters: the payload may show the teammate they spectate
+            JsonNode stats = isOwnPlayer(after, member) ? after : own;
             Map<String, Object> detail = detail("score", score,
-                    "kills", number(stat(after, "kills")), "deaths", number(stat(after, "deaths")),
-                    "assists", number(stat(after, "assists")), "mvps", number(stat(after, "mvps")),
+                    "kills", stats == null ? null : number(stat(stats, "kills")),
+                    "deaths", stats == null ? null : number(stat(stats, "deaths")),
+                    "assists", stats == null ? null : number(stat(stats, "assists")),
+                    "mvps", stats == null ? null : number(stat(stats, "mvps")),
                     "map", mapName, "mode", text(map.path("mode")));
             String id = mapName + ":" + (startedAt == null ? endedAt : startedAt);
             return new Match(id, startedAt, endedAt, result, duration, summary, detail);
@@ -499,12 +555,6 @@ public class Cs2Differ {
             return ownScore(state) + "-" + enemyScore(state);
         }
 
-        /** The rounds played, from the two scores (the round number does not say whether it is counted yet). */
-        private int roundsPlayed(JsonNode state) {
-            return number(state.path("map").path("team_ct").path("score"), 0)
-                    + number(state.path("map").path("team_t").path("score"), 0);
-        }
-
         private String activeWeapon() {
             for (Map.Entry<String, JsonNode> weapon : after.path("player").path("weapons").properties()) {
                 if ("active".equals(text(weapon.getValue().path("state")))) {
@@ -520,7 +570,8 @@ public class Cs2Differ {
                 name = text(before.path("allplayers").path(steamId).path("name"));
             }
             if (name == null && steamId.equals(member)) {
-                name = text(after.path("player").path("name"));
+                JsonNode self = isOwnPlayer(after, member) ? after : own;
+                name = self == null ? null : text(self.path("player").path("name"));
             }
             return name;
         }
