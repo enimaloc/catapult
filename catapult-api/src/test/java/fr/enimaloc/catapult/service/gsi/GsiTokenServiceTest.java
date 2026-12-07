@@ -7,6 +7,7 @@ import fr.enimaloc.catapult.security.TokenEncryptionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 
 import java.time.Clock;
@@ -37,6 +38,7 @@ class GsiTokenServiceTest {
         public Clock withZone(java.time.ZoneId zone) { return this; }
         public Instant instant() { return now.get(); }
     };
+    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
     private final GsiTokenService service = service(1_000_000);
     private final UserAccount user = new UserAccount();
     private final UUID userId = UUID.randomUUID();
@@ -44,7 +46,7 @@ class GsiTokenServiceTest {
     private GsiTokenService service(int unknownLookupsPerSecond) {
         GsiProperties properties = new GsiProperties();
         properties.setUnknownLookupsPerSecond(unknownLookupsPerSecond);
-        return new GsiTokenService(repository, encryption, properties, clock);
+        return new GsiTokenService(repository, encryption, properties, events, clock);
     }
 
     @BeforeEach
@@ -315,5 +317,12 @@ class GsiTokenServiceTest {
         when(repository.save(any())).thenThrow(new DataIntegrityViolationException("duplicate key"));
 
         assertThat(service.currentOrCreate(user)).isEqualTo(theirs);
+    }
+
+    @Test
+    void regenerateTellsTheTokenChanged() {
+        service.regenerate(user);
+
+        verify(events).publishEvent(new GsiTokenChangedEvent(userId));
     }
 }

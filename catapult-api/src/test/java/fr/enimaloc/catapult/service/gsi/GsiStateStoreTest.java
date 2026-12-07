@@ -119,7 +119,32 @@ class GsiStateStoreTest {
         assertThat(store.latest(member, GsiGame.CS2)).isPresent();
         clock.now = T0.plusSeconds(properties.getStateTtlSeconds());
         assertThat(store.latest(member, GsiGame.CS2)).isEmpty();
+    }
+
+    /** The card tells when a game last reported for as long as its state is kept, as GsiSetupDto says. */
+    @Test
+    void lastAcceptedExpiresWithTheState() {
+        store.put(member, cs2(3, T0));
+
+        clock.now = T0.plusSeconds(properties.getStateTtlSeconds() - 1);
         assertThat(store.lastAccepted(member, GsiGame.CS2)).contains(T0);
+        clock.now = T0.plusSeconds(properties.getStateTtlSeconds());
+        assertThat(store.lastAccepted(member, GsiGame.CS2)).isEmpty();
+    }
+
+    /** A new token: what the old one sent no longer tells whether the game is set up. */
+    @Test
+    void aNewGsiTokenForgetsWhenEachGameLastReported() {
+        UUID other = UUID.randomUUID();
+        store.put(member, cs2(3, T0));
+        store.put(member, state(GsiGame.DOTA2, "{\"provider\":{\"appid\":570}}", T0));
+        store.put(other, cs2(1, T0));
+
+        store.onGsiTokenChanged(new GsiTokenChangedEvent(member));
+
+        assertThat(store.lastAccepted(member, GsiGame.CS2)).isEmpty();
+        assertThat(store.lastAccepted(member, GsiGame.DOTA2)).isEmpty();
+        assertThat(store.lastAccepted(other, GsiGame.CS2)).contains(T0);
     }
 
     /** The view the API serves: the state without auth, plus receivedAt. */

@@ -113,9 +113,13 @@ public class GsiStateStore implements DisposableBean {
         return state == null || expired(state.receivedAt()) ? Optional.empty() : Optional.of(state);
     }
 
-    /** When the member's last payload of {@code game} was taken in, however long ago (since this instance started). */
+    /**
+     * When the member's last payload of {@code game} was taken in; empty when none came in the last
+     * {@code state-ttl-seconds} or since their GSI token changed.
+     */
     public Optional<Instant> lastAccepted(UUID userId, GsiGame game) {
-        return Optional.ofNullable(accepted.get(new Key(userId, game)));
+        Instant at = accepted.get(new Key(userId, game));
+        return at == null || expired(at) ? Optional.empty() : Optional.of(at);
     }
 
     /** Called with every state kept, on the thread that received it; a failing listener is logged and skipped. */
@@ -197,6 +201,15 @@ public class GsiStateStore implements DisposableBean {
         ended.forEach(Stream::close);
     }
 
+    /**
+     * Forgets when each game of the member last reported once their new GSI token is committed: what came with the
+     * previous one no longer tells whether the games are set up.
+     */
+    @TransactionalEventListener(fallbackExecution = true)
+    public void onGsiTokenChanged(GsiTokenChangedEvent event) {
+        accepted.keySet().removeIf(key -> key.userId().equals(event.userId()));
+    }
+
     /** How many streams the member has open on {@code game}. */
     public int streamCount(UUID userId, GsiGame game) {
         List<Stream> list = streams.get(new Key(userId, game));
@@ -220,6 +233,7 @@ public class GsiStateStore implements DisposableBean {
     @Scheduled(fixedDelay = 60_000)
     public void purge() {
         states.values().removeIf(state -> expired(state.receivedAt()));
+        accepted.values().removeIf(this::expired);
     }
 
     private boolean expired(Instant receivedAt) {

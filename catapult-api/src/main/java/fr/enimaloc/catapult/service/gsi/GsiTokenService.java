@@ -9,6 +9,7 @@ import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
 import io.github.bucket4j.TimeMeter;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -56,6 +57,7 @@ public class GsiTokenService {
     private final TokenEncryptionService encryption;
     /** The member each known token hash belongs to; only hashes the database has matched are added. */
     private final Clock clock;
+    private final ApplicationEventPublisher events;
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
     /** When each unknown token hash was last looked up: a game left with an old token posts it every second. */
     private final Map<String, Instant> unknown = new ConcurrentHashMap<>();
@@ -90,15 +92,16 @@ public class GsiTokenService {
 
     @Autowired
     public GsiTokenService(GsiTokenRepository repository, TokenEncryptionService encryption,
-                           GsiProperties properties) {
-        this(repository, encryption, properties, Clock.systemUTC());
+                           GsiProperties properties, ApplicationEventPublisher events) {
+        this(repository, encryption, properties, events, Clock.systemUTC());
     }
 
     GsiTokenService(GsiTokenRepository repository, TokenEncryptionService encryption, GsiProperties properties,
-                    Clock clock) {
+                    ApplicationEventPublisher events, Clock clock) {
         this.repository = repository;
         this.encryption = encryption;
         this.clock = clock;
+        this.events = events;
         int perSecond = Math.max(1, properties.getUnknownLookupsPerSecond());
         this.lookups = Bucket.builder()
                 .addLimit(Bandwidth.builder().capacity(perSecond)
@@ -140,6 +143,7 @@ public class GsiTokenService {
         stored.setCreatedAt(Instant.now().truncatedTo(ChronoUnit.MICROS));
         repository.save(stored);
         oldHash.ifPresent(this::evictAfterCommit);
+        events.publishEvent(new GsiTokenChangedEvent(user.getId()));
         // a new token is known at once, and again after the commit (a lookup in between remembered it unknown)
         String newHash = hash(token);
         unknown.remove(newHash);
