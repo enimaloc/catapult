@@ -28,8 +28,9 @@ import java.util.regex.Pattern;
  * without padding. Unlike a personal API token it is kept encrypted, so the member can read it again to paste it
  * into the game's configuration file; the SHA-256 (hex) is what a request is matched by. A game posts every
  * second or so, so the matched member is remembered for {@link #CACHE_TTL}: a replaced token is forgotten as soon
- * as the replacement commits, and a deleted member stays recognised for that long at most. The memory is per
- * instance, which is enough as a single instance is active at a time (split-brain guard).
+ * as the replacement commits, and a deleted member stays recognised for that long at most. An unknown token is
+ * remembered as unknown for as long (at most {@link #MAX_UNKNOWN} of them), unless it is created meanwhile. The
+ * memory is per instance, which is enough as a single instance is active at a time (split-brain guard).
  */
 @Service
 public class GsiTokenService {
@@ -39,12 +40,16 @@ public class GsiTokenService {
     private static final int TOKEN_BYTES = 32;
     private static final Pattern FORMAT = Pattern.compile(PREFIX + "[A-Za-z0-9_-]{43}");
     private static final SecureRandom RANDOM = new SecureRandom();
+    /** The most unknown token hashes remembered at once. */
+    static final int MAX_UNKNOWN = 10_000;
 
     private final GsiTokenRepository repository;
     private final TokenEncryptionService encryption;
     /** The member each known token hash belongs to; only hashes the database has matched are added. */
     private final Clock clock;
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
+    /** When each unknown token hash was last looked up: a game left with an old token posts it every second. */
+    private final Map<String, Instant> unknown = new ConcurrentHashMap<>();
 
     private record Cached(UUID userId, Instant cachedAt) {}
 
@@ -65,17 +70,26 @@ public class GsiTokenService {
         byte[] raw = new byte[TOKEN_BYTES];
         RANDOM.nextBytes(raw);
         String token = PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+        store(user, token);
+        return token;
+    }
+
+    /** Makes {@code token} {@code user}'s, replacing theirs if any. */
+    void store(UserAccount user, String token) {
         Optional<GsiToken> previous = repository.findById(user.getId());
         // Read before the entity is updated in place
         Optional<String> oldHash = previous.map(GsiToken::getTokenHash);
         GsiToken stored = previous.orElseGet(() -> new GsiToken(user.getId(), null, null, null));
-                stored.setTokenEncrypted(encryption.encrypt(token));
+        stored.setTokenEncrypted(encryption.encrypt(token));
         stored.setTokenHash(hash(token));
         // Microseconds: what the database keeps
         stored.setCreatedAt(Instant.now().truncatedTo(ChronoUnit.MICROS));
         repository.save(stored);
         oldHash.ifPresent(this::evictAfterCommit);
-        return token;
+        // a new token is known at once, and again after the commit (a lookup in between remembered it unknown)
+        String newHash = hash(token);
+        unknown.remove(newHash);
+        forgetUnknownAfterCommit(newHash);
     }
 
     /** {@code user}'s token, decrypted; empty when they have none. */
@@ -93,10 +107,26 @@ public class GsiTokenService {
         Cached cached = cache.get(hash);
         Instant now = clock.instant();
         if (cached != null && now.isBefore(cached.cachedAt().plus(CACHE_TTL))) return Optional.of(cached.userId());
+        Instant missed = unknown.get(hash);
+        if (missed != null && now.isBefore(missed.plus(CACHE_TTL))) return Optional.empty();
         Optional<UUID> found = repository.findByTokenHash(hash).map(GsiToken::getUserId);
-        if (found.isPresent()) cache.put(hash, new Cached(found.get(), now));
-        else cache.remove(hash);
+        if (found.isPresent()) {
+            cache.put(hash, new Cached(found.get(), now));
+            unknown.remove(hash);
+        } else {
+            cache.remove(hash);
+            rememberUnknown(hash, now);
+        }
         return found;
+    }
+
+    /** Remembers {@code hash} as unknown; when full, the expired entries go first, then all of them. */
+    private void rememberUnknown(String hash, Instant now) {
+        if (unknown.size() >= MAX_UNKNOWN) {
+            unknown.values().removeIf(at -> !now.isBefore(at.plus(CACHE_TTL)));
+            if (unknown.size() >= MAX_UNKNOWN) unknown.clear();
+        }
+        unknown.put(hash, now);
     }
 
     /** Forgets {@code hash} once the transaction replacing it has committed, so a concurrent lookup cannot revive it. */
@@ -111,6 +141,21 @@ public class GsiTokenService {
                 cache.remove(hash);
             }
         });
+    }
+
+    private void forgetUnknownAfterCommit(String hash) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                unknown.remove(hash);
+            }
+        });
+    }
+
+    /** How many unknown token hashes are remembered now. */
+    int unknownRemembered() {
+        return unknown.size();
     }
 
     public static String hash(String token) {

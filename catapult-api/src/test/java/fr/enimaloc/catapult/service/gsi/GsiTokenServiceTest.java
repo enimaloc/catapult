@@ -131,4 +131,41 @@ class GsiTokenServiceTest {
         service.authenticate(token);
         verify(repository, times(2)).findByTokenHash(anyString());
     }
+
+    @Test
+    void anUnknownTokenIsRememberedForTheTtl() {
+        String token = "gsi_" + "F".repeat(43);
+        when(repository.findByTokenHash(anyString())).thenReturn(Optional.empty());
+
+        assertThat(service.authenticate(token)).isEmpty();
+        now.set(now.get().plusSeconds(59));
+        assertThat(service.authenticate(token)).isEmpty();
+        verify(repository, times(1)).findByTokenHash(anyString());
+
+        now.set(now.get().plusSeconds(2));
+        assertThat(service.authenticate(token)).isEmpty();
+        verify(repository, times(2)).findByTokenHash(anyString());
+    }
+
+    @Test
+    void aCreatedTokenIsAcceptedAtOnceEvenIfItWasRememberedUnknown() {
+        String token = "gsi_" + "G".repeat(43);
+        when(repository.findByTokenHash(anyString())).thenReturn(Optional.empty());
+        assertThat(service.authenticate(token)).isEmpty();
+
+        service.store(user, token);
+        when(repository.findByTokenHash(GsiTokenService.hash(token))).thenReturn(Optional.of(stored(token)));
+
+        assertThat(service.authenticate(token)).contains(userId);
+    }
+
+    @Test
+    void theUnknownTokensRememberedAreBounded() {
+        when(repository.findByTokenHash(anyString())).thenReturn(Optional.empty());
+        for (int i = 0; i < GsiTokenService.MAX_UNKNOWN + 5; i++) {
+            service.authenticate("gsi_" + String.format("%043d", i));
+        }
+
+        assertThat(service.unknownRemembered()).isLessThanOrEqualTo(GsiTokenService.MAX_UNKNOWN);
+    }
 }
