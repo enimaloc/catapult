@@ -125,6 +125,7 @@ public class Cs2Differ implements GsiDiffer {
      * counter that never goes down in a match going down (the round, the scores, and, for the same player, deaths,
      * assists and MVPs). Kills may go down (a teamkill counts as minus one), so they do not tell.
      */
+    @Override
     public boolean isNewMatch(JsonNode previous, JsonNode current) {
         if (previous == null || current == null || previous.path("map").isMissingNode()) {
             return true;
@@ -144,12 +145,14 @@ public class Cs2Differ implements GsiDiffer {
     }
 
     /** Whether the payload comes from the member's own game client (whoever its {@code player} block shows). */
+    @Override
     public boolean isOwnClient(JsonNode state, String memberSteamId) {
         return state != null && memberSteamId != null
                 && memberSteamId.equals(text(state.path("provider").path("steamid")));
     }
 
     /** Whether the payload is about the member themself (not a teammate they spectate after dying). */
+    @Override
     public boolean isOwnPlayer(JsonNode state, String memberSteamId) {
         return state != null && memberSteamId != null
                 && memberSteamId.equals(text(state.path("player").path("steamid")));

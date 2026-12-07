@@ -29,7 +29,8 @@ import java.util.Set;
  * The paths of catapult-api a browser reaches itself, relayed from catapult-web's own origin: its Twitch
  * login ({@code /oauth2/}, {@code /login/oauth2/}), Steam's return, the public API by resource ({@code /api/me/**},
  * authenticated by a personal token alone, which a Stream Deck, a script or a chat bot sends; {@code /api/games/**}),
- * the legacy game and user APIs (catapult-api gates them itself), and its OpenAPI spec
+ * the legacy game and user APIs (catapult-api gates them itself), the state CS2 and Dota 2 post
+ * ({@code /api/gsi}, its token in the body), and its OpenAPI spec
  * (its Swagger UI is not: the site serves its own, see ApiDocsController). catapult-web is the site's only entry
  * point: the login keeps its cookies and its callback URLs on the one public host.
  *
@@ -54,7 +55,7 @@ public class ApiRelayController {
             "/api/me/game", "/api/me/game/**", "/api/me/bindings/**",
             "/api/me/custom-bindings", "/api/me/custom-bindings/**", "/api/me/drops", "/api/me/speedrun",
             "/api/me/stats", "/api/me/stats/**",
-            "/api/games/**",
+            "/api/games/**", "/api/gsi",
             "/api/v3/api-docs", "/api/v3/api-docs/**",
     };
     private static final String LINK_PREFIX = "/oauth2/authorization/";
@@ -94,7 +95,7 @@ public class ApiRelayController {
             "/api/me/game", "/api/me/game/**", "/api/me/bindings/**",
             "/api/me/custom-bindings", "/api/me/custom-bindings/**", "/api/me/drops", "/api/me/speedrun",
             "/api/me/stats", "/api/me/stats/**",
-            "/api/games/**",
+            "/api/games/**", "/api/gsi",
             "/api/v3/api-docs", "/api/v3/api-docs/**",
     })
     public void relay(HttpServletRequest request, HttpServletResponse response) throws IOException {

@@ -130,6 +130,15 @@ public class DebugRecording {
      */
     public void inbound(UUID userId, String service, String method, URI uri, String body,
                         Supplier<String> operation) {
+        inbound(userId, service, method, uri, body, null, operation);
+    }
+
+    /**
+     * Same as {@link #inbound(UUID, String, String, URI, String, Supplier)}, for a message catapult refused or
+     * ignored: {@code error} says why (the debug log's error filter finds it), null when it was taken in.
+     */
+    public void inbound(UUID userId, String service, String method, URI uri, String body, String error,
+                        Supplier<String> operation) {
         if (registry == null || recorder == null || userId == null) {
             return;
         }
@@ -138,7 +147,7 @@ public class DebugRecording {
                 return;
             }
             RawExchange raw = new RawExchange(Instant.now(), method, uri, null,
-                    body == null ? null : body.getBytes(StandardCharsets.UTF_8), null, null, null, null, 0);
+                    body == null ? null : body.getBytes(StandardCharsets.UTF_8), null, null, null, error, 0);
             recorder.record(userId, Direction.IN, raw, nameOf(operation), false, service);
         } catch (RuntimeException e) {
             log.warn("Could not record a message received for {}: {}", userId, e.toString());

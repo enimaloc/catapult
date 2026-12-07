@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
  * The paths catapult-web relays to catapult-api are the external routes: a path added or dropped here changes what
  * outside callers reach. The public API by resource ({@code /api/me/**}, {@code /api/games/**}) replaced
  * {@code /api/v2/custom-bindings}; the legacy {@code /api/game/**} and {@code /api/user/**} stay relayed (catapult-api
- * gates them itself). Swagger UI is no longer
+ * gates them itself), and so does {@code /api/gsi}, where CS2 and Dota 2 post their state. Swagger UI is no longer
  * relayed: catapult-web serves its own at /docs/api, where catapult-api's addresses redirect (ApiDocsController).
  */
 class ApiRelayPathsTest {
@@ -31,6 +31,7 @@ class ApiRelayPathsTest {
         "/api/me/stats",
         "/api/me/stats/**",
         "/api/games/**",
+        "/api/gsi",
         "/api/v3/api-docs",
         "/api/v3/api-docs/**",
     };

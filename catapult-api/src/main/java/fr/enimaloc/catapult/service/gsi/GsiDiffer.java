@@ -17,4 +17,13 @@ public interface GsiDiffer {
 
     List<GameEvent> diff(JsonNode previousOwn, JsonNode previousAny, JsonNode current, String memberSteamId,
                          Instant matchStartedAt);
+
+    /** Whether the payload comes from the member's own game client (whoever its {@code player} block shows). */
+    boolean isOwnClient(JsonNode state, String memberSteamId);
+
+    /** Whether the payload shows the member's own player (not one they spectate): it may become {@code previousOwn}. */
+    boolean isOwnPlayer(JsonNode state, String memberSteamId);
+
+    /** Whether {@code current} belongs to another match than {@code previous} (none before included). */
+    boolean isNewMatch(JsonNode previous, JsonNode current);
 }

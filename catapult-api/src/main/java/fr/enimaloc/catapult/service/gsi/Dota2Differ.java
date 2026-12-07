@@ -125,6 +125,7 @@ public class Dota2Differ implements GsiDiffer {
     }
 
     /** Whether the payload comes from the member's client: the steam ids the game sends, if any, are the member's. */
+    @Override
     public boolean isOwnClient(JsonNode state, String memberSteamId) {
         if (state == null || memberSteamId == null) {
             return false;
@@ -137,6 +138,22 @@ public class Dota2Differ implements GsiDiffer {
     /** Whether the payload shows a player of their own (a spectator's payload shows teams of players instead). */
     public boolean isOwnPlayer(JsonNode state) {
         return state != null && number(state.path("player").path("kills")) != null;
+    }
+
+    /** Whether the payload shows a player of their own; whose client it is, is {@link #isOwnClient}'s question. */
+    @Override
+    public boolean isOwnPlayer(JsonNode state, String memberSteamId) {
+        return isOwnPlayer(state);
+    }
+
+    /** Whether {@code current} belongs to another match than {@code previous}: another (or no) {@code map.matchid}. */
+    @Override
+    public boolean isNewMatch(JsonNode previous, JsonNode current) {
+        if (previous == null || current == null) {
+            return true;
+        }
+        String matchId = matchId(current);
+        return matchId == null || !matchId.equals(matchId(previous));
     }
 
     private static String matchId(JsonNode state) {

@@ -250,6 +250,20 @@ class ApiRelayControllerTest {
     }
 
     /** The public API by resource, the read-only token in the query included: relayed as sent. */
+    /** A game's state post: no session, no CSRF token, its own token in the body. */
+    @Test
+    void relaysGsi() throws Exception {
+        String body = "{\"provider\":{\"appid\":730},\"auth\":{\"token\":\"gsi_T\"}}";
+
+        mvc.perform(post("/api/gsi").contentType("application/json").content(body))
+                .andExpect(status().isOk());
+
+        Received received = RECEIVED.get();
+        assertThat(received.method()).isEqualTo("POST");
+        assertThat(received.uri()).isEqualTo("/api/gsi");
+        assertThat(received.body()).isEqualTo(body);
+    }
+
     @Test
     void relaysThePublicApiByResource() throws Exception {
         for (String path : List.of("/api/me/game", "/api/me/game/summary", "/api/me/bindings/x1",
