@@ -16,6 +16,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -206,5 +207,41 @@ class GsiTokenServiceTest {
 
         assertThat(limited.authenticate("gsi_" + "I".repeat(43))).isEmpty();
         assertThat(limited.authenticate(token)).contains(userId);
+    }
+
+    /** A lookup that read the token just before it was replaced must not remember it after the replacement. */
+    @Test
+    void aTokenReplacedDuringItsLookupIsNotRemembered() {
+        String old = "gsi_" + "J".repeat(43);
+        String oldHash = GsiTokenService.hash(old);
+        GsiToken previous = stored(old);
+        when(repository.findById(userId)).thenReturn(Optional.of(previous));
+        when(repository.findByTokenHash(oldHash)).thenAnswer(invocation -> {
+            // read, then replaced and committed before the lookup's answer is remembered
+            GsiToken read = new GsiToken(userId, previous.getTokenEncrypted(), oldHash, null);
+            service.regenerate(user);
+            return Optional.of(read);
+        });
+
+        assertThat(service.authenticate(old)).contains(userId);
+        doReturn(Optional.empty()).when(repository).findByTokenHash(oldHash);
+
+        assertThat(service.authenticate(old)).isEmpty();
+    }
+
+    /** Likewise, a lookup that missed a token created meanwhile must not remember it unknown. */
+    @Test
+    void aTokenCreatedDuringItsLookupIsNotRememberedUnknown() {
+        String token = "gsi_" + "K".repeat(43);
+        String hash = GsiTokenService.hash(token);
+        when(repository.findByTokenHash(hash)).thenAnswer(invocation -> {
+            service.store(user, token);
+            return Optional.empty();
+        });
+
+        assertThat(service.authenticate(token)).isEmpty();
+        doReturn(Optional.of(stored(token))).when(repository).findByTokenHash(hash);
+
+        assertThat(service.authenticate(token)).contains(userId);
     }
 }

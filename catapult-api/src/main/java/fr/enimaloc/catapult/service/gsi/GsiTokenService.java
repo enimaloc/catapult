@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
 /**
@@ -53,6 +54,8 @@ public class GsiTokenService {
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
     /** When each unknown token hash was last looked up: a game left with an old token posts it every second. */
     private final Map<String, Instant> unknown = new ConcurrentHashMap<>();
+    /** How many token changes have committed: a lookup remembers its answer only when none did meanwhile. */
+    private final AtomicLong generation = new AtomicLong();
     /** The database lookups of tokens not remembered, for all members together. */
     private final Bucket lookups;
 
@@ -137,13 +140,17 @@ public class GsiTokenService {
         Instant missed = unknown.get(hash);
         if (missed != null && now.isBefore(missed.plus(CACHE_TTL))) return Optional.empty();
         if (!lookups.tryConsume(1)) return Optional.empty();
+        // A token replaced or created while it is looked up: the answer read may be stale already
+        long seen = generation.get();
         Optional<UUID> found = repository.findByTokenHash(hash).map(GsiToken::getUserId);
         if (found.isPresent()) {
             cache.put(hash, new Cached(found.get(), now));
             unknown.remove(hash);
+            if (generation.get() != seen) cache.remove(hash);
         } else {
             cache.remove(hash);
             rememberUnknown(hash, now);
+            if (generation.get() != seen) unknown.remove(hash);
         }
         return found;
     }
@@ -159,24 +166,30 @@ public class GsiTokenService {
 
     /** Forgets {@code hash} once the transaction replacing it has committed, so a concurrent lookup cannot revive it. */
     private void evictAfterCommit(String hash) {
+        afterCommit(() -> cache.remove(hash));
+    }
+
+    private void forgetUnknownAfterCommit(String hash) {
+        afterCommit(() -> unknown.remove(hash));
+    }
+
+    /**
+     * Runs {@code forget} once the change commits (at once without a transaction), counted first in
+     * {@link #generation}: a lookup that started before then does not remember its answer.
+     */
+    private void afterCommit(Runnable forget) {
+        Runnable counted = () -> {
+            generation.incrementAndGet();
+            forget.run();
+        };
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            cache.remove(hash);
+            counted.run();
             return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                cache.remove(hash);
-            }
-        });
-    }
-
-    private void forgetUnknownAfterCommit(String hash) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) return;
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                unknown.remove(hash);
+                counted.run();
             }
         });
     }
