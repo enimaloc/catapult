@@ -1747,6 +1747,24 @@ class MockApiServiceTest {
     }
 
     @Test
+    void gsiSetup_reportsCs2OnceAFileIsDownloaded_andRefusesAnUnknownGame() {
+        var before = service.gsiSetup(username);
+        assertThat(before.status()).isEqualTo(200);
+        assertThat(before.body().tokenExists()).isFalse();
+        assertThat(before.body().games().get("cs2").lastReceivedAt()).isNull();
+
+        var file = service.gsiConfigFile(username, "cs2");
+        assertThat(file.status()).isEqualTo(200);
+        assertThat(file.body()).contains("\"token\" \"cat_mock\"");
+        assertThat(service.gsiSetup(username).body().games().get("cs2").lastReceivedAt()).isNotNull();
+        assertThat(service.gsiSetup(username).body().games().get("dota2").lastReceivedAt()).isNull();
+
+        assertThat(service.regenerateGsiToken(username)).isEqualTo(204);
+        assertThat(service.gsiConfigFile(username, "dota2").body()).doesNotContain("\"token\" \"cat_mock\"");
+        assertThat(service.gsiConfigFile(username, "valorant").status()).isEqualTo(404);
+    }
+
+    @Test
     void webhooks_areOfferedInMock_withTheFreeLimit_andShowOnTheOwnersPage() {
         var request = new fr.enimaloc.catapult.common.dto.webhook.WebhookRequest("Discord", "https://discord.com/api/webhooks/1/a", "DISCORD",
                 java.util.List.of("*"), null, true);
