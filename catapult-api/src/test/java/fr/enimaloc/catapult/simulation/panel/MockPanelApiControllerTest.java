@@ -287,6 +287,35 @@ class MockPanelApiControllerTest {
     }
 
     @Test
+    void raidInGoesToSimulationActionsAndRefusesABlankLogin() throws Exception {
+        mvc.perform(write(post(API + "/accounts/{id}/raid-in", alice.getId()), "{\"fromLogin\":\" foo \"}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(write(post(API + "/accounts/{id}/raid-in", alice.getId()), "{\"fromLogin\":\" \"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(actions).raidIn(alice, "foo", "", "");
+
+        mvc.perform(write(post(API + "/accounts/{id}/raid-in", alice.getId()),
+                        "{\"fromLogin\":\"bar\",\"categoryId\":\" 33214 \",\"categoryName\":\"Fortnite\"}"))
+                .andExpect(status().isNoContent());
+        verify(actions).raidIn(alice, "bar", "33214", "Fortnite");
+    }
+
+    @Test
+    void externalLiveGoesToSimulationActionsAndRefusesABlankLogin() throws Exception {
+        mvc.perform(write(post(API + "/accounts/{id}/external-live", alice.getId()),
+                        "{\"fromLogin\":\" foo \",\"categoryId\":\" 33214 \",\"categoryName\":\"Fortnite\"}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(write(post(API + "/accounts/{id}/external-live", alice.getId()), "{\"fromLogin\":\" foo \"}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(write(post(API + "/accounts/{id}/external-live", alice.getId()), "{\"fromLogin\":\" \"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(actions).setExternalLive("foo", "33214", "Fortnite");
+        verify(actions).setExternalLive("foo", "", "");
+    }
+
+    @Test
     void guestStarsEndpointsGoToSimulationActions() throws Exception {
         mvc.perform(write(post(API + "/accounts/{id}/guest-stars", alice.getId()),
                         "{\"names\":[\" Carol \",\"\",\"Dave\",\"Carol\"]}"))

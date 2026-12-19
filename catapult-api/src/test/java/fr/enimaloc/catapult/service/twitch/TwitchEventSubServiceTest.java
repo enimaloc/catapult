@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import fr.enimaloc.catapult.domain.account.OAuthToken;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.event.ChannelCategoryChangedEvent;
+import fr.enimaloc.catapult.event.ChannelRaidedInEvent;
 import fr.enimaloc.catapult.event.ChannelRaidedOutEvent;
 import fr.enimaloc.catapult.event.ChannelStateResyncedEvent;
 import fr.enimaloc.catapult.event.StreamOfflineEvent;
@@ -368,8 +369,8 @@ class TwitchEventSubServiceTest {
 
         service.handleMessage(user, token, message, false);
 
-        // One POST each for stream.online, stream.offline, channel.update, channel.raid
-        verify(restClient, times(4)).post();
+        // One POST each for stream.online, stream.offline, channel.update, channel.raid (out), channel.raid (in)
+        verify(restClient, times(5)).post();
     }
 
     @Test
@@ -388,11 +389,9 @@ class TwitchEventSubServiceTest {
         assertThat(bodies.getAllValues())
             .map(body -> (Map<String, Object>) body)
             .filteredOn(body -> "channel.raid".equals(body.get("type")))
+            .filteredOn(body -> Map.of("from_broadcaster_user_id", "broadcaster-123").equals(body.get("condition")))
             .singleElement()
-            .satisfies(body -> {
-                assertThat(body.get("version")).isEqualTo("1");
-                assertThat(body.get("condition")).isEqualTo(Map.of("from_broadcaster_user_id", "broadcaster-123"));
-            });
+            .satisfies(body -> assertThat(body.get("version")).isEqualTo("1"));
     }
 
     @Test
@@ -457,15 +456,63 @@ class TwitchEventSubServiceTest {
     }
 
     @Test
-    void handleMessage_incomingRaid_isIgnored() {
+    void incomingRaidPublishesRaidedInEvent() {
         service.handleMessage(user, token, """
             {
-              "metadata": { "message_type": "notification", "subscription_type": "channel.raid" },
-              "payload": { "event": { "from_broadcaster_user_id": "999", "to_broadcaster_user_id": "broadcaster-123" } }
+              "metadata": { "message_type": "notification", "subscription_type": "channel.raid",
+                            "message_timestamp": "2026-11-20T21:00:00.123456789Z" },
+              "payload": { "event": { "from_broadcaster_user_id": "42", "from_broadcaster_user_login": "foo",
+                                      "from_broadcaster_user_name": "Foo", "to_broadcaster_user_id": "broadcaster-123" } }
             }
             """, false);
 
+        ArgumentCaptor<ApplicationEvent> events = ArgumentCaptor.forClass(ApplicationEvent.class);
+        verify(eventPublisher, atLeastOnce()).publishEvent(events.capture());
+        assertThat(events.getAllValues()).noneMatch(ChannelRaidedOutEvent.class::isInstance);
+        assertThat(events.getAllValues()).filteredOn(ChannelRaidedInEvent.class::isInstance).singleElement()
+            .satisfies(e -> {
+                ChannelRaidedInEvent raid = (ChannelRaidedInEvent) e;
+                assertThat(raid.getUser()).isEqualTo(user);
+                assertThat(raid.getFromBroadcasterId()).isEqualTo("42");
+                assertThat(raid.getFromBroadcasterLogin()).isEqualTo("foo");
+                assertThat(raid.getFromBroadcasterName()).isEqualTo("Foo");
+                assertThat(raid.getOccurredAt()).isEqualTo(java.time.Instant.parse("2026-11-20T21:00:00.123456789Z"));
+            });
+    }
+
+    @Test
+    void outgoingRaidStillPublishesRaidedOutEvent() {
+        service.handleMessage(user, token, OUTGOING_RAID, false);
+
+        verify(eventPublisher).publishEvent(any(ChannelRaidedOutEvent.class));
+        verify(eventPublisher, never()).publishEvent(any(ChannelRaidedInEvent.class));
+    }
+
+    @Test
+    void aRaidBetweenOtherChannelsIsIgnored() {
+        service.handleMessage(user, token, """
+            {
+              "metadata": { "message_type": "notification", "subscription_type": "channel.raid" },
+              "payload": { "event": { "from_broadcaster_user_id": "1", "to_broadcaster_user_id": "2" } }
+            }
+            """, false);
+
+        verify(eventPublisher, never()).publishEvent(any(ChannelRaidedInEvent.class));
         verify(eventPublisher, never()).publishEvent(any(ChannelRaidedOutEvent.class));
+    }
+
+    @Test
+    void subscriptionsIncludeIncomingRaid() {
+        service.handleMessage(user, token, WELCOME, false);
+
+        ArgumentCaptor<Object> bodies = ArgumentCaptor.forClass(Object.class);
+        verify(postBodySpec, atLeastOnce()).body(bodies.capture());
+        assertThat(bodies.getAllValues())
+            .map(body -> (Map<String, Object>) body)
+            .filteredOn(body -> "channel.raid".equals(body.get("type")))
+            .extracting(body -> body.get("condition"))
+            .containsExactlyInAnyOrder(Map.of("from_broadcaster_user_id", "broadcaster-123"),
+                Map.of("to_broadcaster_user_id", "broadcaster-123"));
     }
 
     @Test

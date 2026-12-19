@@ -8,6 +8,7 @@ import java.util.Map;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.CATEGORY_CHANGED_BY_CATAPULT;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.NO_GAME_DETECTED;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.NOTIFICATION;
+import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.RAIDED_BY_EXTERNAL;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.RAIDED_BY_MEMBER;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.STREAM_STARTED;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,7 +17,7 @@ class TwitchatEventDefaultsTest {
 
     @Test
     void seedsEveryHistoricalEvent_notificationsAndRaids_butNotNoGameDetected() {
-        assertThat(TwitchatEventDefaults.SEEDED).hasSize(7).contains(NOTIFICATION, RAIDED_BY_MEMBER)
+        assertThat(TwitchatEventDefaults.SEEDED).hasSize(8).contains(NOTIFICATION, RAIDED_BY_MEMBER, RAIDED_BY_EXTERNAL)
                 .doesNotContain(NO_GAME_DETECTED);
     }
 
@@ -25,6 +26,16 @@ class TwitchatEventDefaultsTest {
     void raidedByMemberChatMessage_listsTheRaidersGames() {
         assertThat(TwitchatEventDefaults.chatMessage(RAIDED_BY_MEMBER)).isEqualTo(Map.of(
                 "message", "Pendant sa session de stream, {{RAIDER}} a joué à :\n{{GAMES}}",
+                "style", "message",
+                "icon", "raid",
+                "user", Map.of("name", "Catapult"),
+                "actions", List.of()));
+    }
+
+    @Test
+    void raidedByExternalChatMessage_warnsTheDataIsApproximate() {
+        assertThat(TwitchatEventDefaults.chatMessage(RAIDED_BY_EXTERNAL)).isEqualTo(Map.of(
+                "message", "Pendant sa session de stream, {{raider}} a joué à :\n{{games}}\nDonnées approximatives : {{raider}} n'utilise pas Catapult, propose-lui d'essayer ! {{premiumHint}}",
                 "style", "message",
                 "icon", "raid",
                 "user", Map.of("name", "Catapult"),

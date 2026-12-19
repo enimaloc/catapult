@@ -40,6 +40,8 @@ class DebugExchangeSpecsTest {
         save("obs-failed", "OBS", Direction.OUT, 600, "No source was found.");
         save("twitchat-sent", "TWITCHAT", Direction.OUT, null, null);
         save("twitchat-timeout", "TWITCHAT", Direction.OUT, null, "timeout");
+        save("ws-sent", "WS", Direction.OUT, null, null);
+        save("ws-send-failed", "WS", Direction.OUT, null, "closed");
     }
 
     private void save(String operation, Direction direction, Integer status, String error) {
@@ -68,10 +70,10 @@ class DebugExchangeSpecsTest {
     @Test
     void anIncomingMessageWithoutStatus_isASuccess_unlessItHasAnError() {
         assertThat(operations(true)).containsExactlyInAnyOrder("out-4xx", "out-no-answer", "out-no-status", "in-failed",
-                "in-with-status", "obs-failed", "twitchat-timeout");
+                "in-with-status", "obs-failed", "twitchat-timeout", "ws-send-failed");
         assertThat(operations(false)).containsExactlyInAnyOrder("out-ok", "in-message", "obs-ok", "obs-identify",
-                "twitchat-sent");
-        assertThat(operations(null)).hasSize(12);
+                "twitchat-sent", "ws-sent");
+        assertThat(operations(null)).hasSize(14);
     }
 
     @Test

@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -24,6 +25,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -51,6 +53,7 @@ public class RealSteamApiClient implements SteamApiClient {
     private final SteamApiKeyRotator rotator;
     private final ExternalApiObservations apiObservations;
     private final Map<CacheKey, CachedProfileStatus> profileCache = new ConcurrentHashMap<>();
+    private final SteamKeyAffinity affinity;
 
     @Autowired
     public RealSteamApiClient(RestClient restClient, SteamRateLimiter rateLimiter,
@@ -62,6 +65,7 @@ public class RealSteamApiClient implements SteamApiClient {
         this.steamExecutor = steamExecutor;
         this.rotator = rotator;
         this.apiObservations = apiObservations;
+        this.affinity = new SteamKeyAffinity(rotator);
     }
 
     // -------------------------------------------------------------------------
@@ -100,13 +104,33 @@ public class RealSteamApiClient implements SteamApiClient {
     @Override
     public CompletableFuture<Map<String, Optional<PlayerSummary>>> getPlayerSummaries(Collection<String> steamIds) {
         return CompletableFuture.supplyAsync(() -> {
+            // Everyone goes through the rotation, as before. A member it shows no game to, whose game another key
+            // saw (see SteamKeyAffinity), is asked again through that key: one more call per such key, none at
+            // all while every key sees every game. A pinned key blocked by a 429 is not asked.
             Map<String, Optional<PlayerSummary>> result = new HashMap<>();
-            List<String> idList = new ArrayList<>(steamIds);
-            for (int i = 0; i < idList.size(); i += 100) {
-                result.putAll(fetchPlayerBatch(idList.subList(i, Math.min(i + 100, idList.size()))));
-            }
+            Map<String, List<String>> askAgain = new LinkedHashMap<>();
+            inBatchesOfAHundred(new ArrayList<>(steamIds), batch -> {
+                Optional<ApiKey> rotation = pooledKey(null);
+                result.putAll(fetchPlayerBatch(batch, rotation));
+                String asked = rotation.map(ApiKey::value).orElse(null);
+                for (String steamId : batch) {
+                    if (result.get(steamId).isPresent()) continue;
+                    affinity.pinnedKey(steamId)
+                        .filter(key -> !key.equals(asked) && rotator.isUsable(key))
+                        .ifPresent(key -> askAgain.computeIfAbsent(key, k -> new ArrayList<>()).add(steamId));
+                }
+            });
+            askAgain.forEach((key, ids) -> inBatchesOfAHundred(ids,
+                batch -> result.putAll(fetchPlayerBatch(batch, Optional.of(new ApiKey(key, true))))));
             return result;
         }, steamExecutor);
+    }
+
+    /** GetPlayerSummaries takes at most 100 ids a call. */
+    private static void inBatchesOfAHundred(List<String> ids, Consumer<List<String>> fetch) {
+        for (int i = 0; i < ids.size(); i += 100) {
+            fetch.accept(ids.subList(i, Math.min(i + 100, ids.size())));
+        }
     }
 
     @Override
@@ -148,30 +172,47 @@ public class RealSteamApiClient implements SteamApiClient {
     // Steam calls (synchronous, run on the Steam executor)
     // -------------------------------------------------------------------------
 
-    private Map<String, Optional<PlayerSummary>> fetchPlayerBatch(List<String> steamIds) {
+    /** One batch of game detection, under {@code picked} (empty: no key, so everyone is empty). */
+    private Map<String, Optional<PlayerSummary>> fetchPlayerBatch(List<String> steamIds, Optional<ApiKey> picked) {
+        String target = steamIds.size() + " users";
+        if (picked.isEmpty()) log.warn("No Steam API key available for player batch fetch {}", target);
         return apiObservations.observe("steam", "get_player_summaries", () -> {
             Map<String, Optional<PlayerSummary>> result = steamIds.stream()
                 .collect(Collectors.toMap(id -> id, id -> Optional.empty()));
-            return attempt("player batch fetch", steamIds.size() + " users", null, result, true, key -> {
+            return attempt("player batch fetch", target, picked, result, true, key -> {
                 List<Map<String, Object>> players = fetchList("players",
-                    PLAYER_SUMMARIES_URL + "?key={key}&steamids={steamids}", key, String.join(",", steamIds));
+                    PLAYER_SUMMARIES_URL + "?key={key}&steamids={steamids}", key.value(), String.join(",", steamIds));
                 if (players != null) {
                     for (Map<String, Object> player : players) {
                         result.put(String.valueOf(player.get(STEAMID_KEY)), whilePlaying(player));
                     }
+                    // an id Steam left out of the reply is a player it shows nothing of: not playing, for that key
+                    result.forEach((steamId, game) -> affinity.record(steamId, key.value(), game.isPresent()));
                 }
                 return result;
             });
         });
     }
 
-    /** {@code timeoutsFail}: a timeout fails the call instead of answering "no player" (game detection). */
-    private Optional<Map<String, Object>> fetchPlayer(String steamId, String personalToken, boolean timeoutsFail) {
+    /**
+     * {@code detection}: a call of game detection, so a timeout fails it instead of answering "no player", and
+     * the answer of a pooled key is noted in the {@link SteamKeyAffinity}.
+     */
+    private Optional<Map<String, Object>> fetchPlayer(String steamId, String personalToken, boolean detection) {
+        Optional<ApiKey> picked = hasText(personalToken)
+            ? Optional.of(new ApiKey(personalToken, false))
+            : affinity.pinnedKey(steamId).filter(rotator::isUsable).map(key -> new ApiKey(key, true))
+                .or(() -> pooledKey("player fetch " + steamId));
         return apiObservations.observe("steam", "get_player_summary", () ->
-            attempt("player fetch", steamId, personalToken, Optional.empty(), timeoutsFail, key -> {
+            attempt("player fetch", steamId, picked, Optional.empty(), detection, key -> {
                 List<Map<String, Object>> players = fetchList("players",
-                    PLAYER_SUMMARIES_URL + "?key={key}&steamids={steamids}", key, steamId);
-                return players == null || players.isEmpty() ? Optional.empty() : Optional.of(players.getFirst());
+                    PLAYER_SUMMARIES_URL + "?key={key}&steamids={steamids}", key.value(), steamId);
+                if (players == null) return Optional.empty();
+                Optional<Map<String, Object>> player = players.stream().findFirst();
+                if (detection && key.pooled()) {
+                    affinity.record(steamId, key.value(), player.flatMap(RealSteamApiClient::whilePlaying).isPresent());
+                }
+                return player;
             }));
     }
 
@@ -197,8 +238,9 @@ public class RealSteamApiClient implements SteamApiClient {
     /** Steam only reports a {@code game_count} when the profile's game list is public. */
     private boolean isGameListVisible(String steamId, String personalToken) {
         return apiObservations.observe("steam", "check_game_list_visibility", () ->
-            attempt("game list visibility check", steamId, personalToken, false, false, key -> {
-                Map<String, Object> body = fetchResponse(OWNED_GAMES_URL + "?key={key}&steamid={steamid}", key, steamId);
+            attempt("game list visibility check", steamId, pickKey(personalToken, "game list visibility check", steamId),
+                    false, false, key -> {
+                Map<String, Object> body = fetchResponse(OWNED_GAMES_URL + "?key={key}&steamid={steamid}", key.value(), steamId);
                 return body != null && body.containsKey("game_count");
             }));
     }
@@ -236,13 +278,12 @@ public class RealSteamApiClient implements SteamApiClient {
     }
 
     /**
-     * A single non-blocking call under the caller's key: no key, no rate budget, a 429 (which
+     * A single non-blocking call under {@code picked}: no key, no rate budget, a 429 (which
      * throttles that key) or any other failure all yield {@code none} — except a timeout when
      * {@code timeoutsFail}, which throws a {@link DetectionTimeoutException} since it tells nothing.
      */
-    private <T> T attempt(String purpose, String target, String personalToken, T none, boolean timeoutsFail,
-                          Function<String, T> call) {
-        Optional<ApiKey> picked = pickKey(personalToken, purpose, target);
+    private <T> T attempt(String purpose, String target, Optional<ApiKey> picked, T none, boolean timeoutsFail,
+                          Function<ApiKey, T> call) {
         if (picked.isEmpty()) return none;
         ApiKey key = picked.get();
         if (!rateLimiter.acquire(key.value())) {
@@ -251,7 +292,7 @@ public class RealSteamApiClient implements SteamApiClient {
         }
 
         try {
-            return call.apply(key.value());
+            return call.apply(key);
         } catch (HttpClientErrorException.TooManyRequests e) {
             int retryAfter = onTooManyRequests(key, e);
             log.warn("Steam API 429 during {} for {}: retry after {}s", purpose, target, retryAfter);
@@ -275,8 +316,13 @@ public class RealSteamApiClient implements SteamApiClient {
     /** The personal token when there is one, otherwise the pool's next available key. */
     private Optional<ApiKey> pickKey(String personalToken, String purpose, String target) {
         if (hasText(personalToken)) return Optional.of(new ApiKey(personalToken, false));
+        return pooledKey(purpose + " " + target);
+    }
+
+    /** The pool's next available key; {@code what} names the call in the warning when there is none. */
+    private Optional<ApiKey> pooledKey(String what) {
         Optional<ApiKey> pooled = rotator.nextKey().map(key -> new ApiKey(key, true));
-        if (pooled.isEmpty()) log.warn("No Steam API key available for {} {}", purpose, target);
+        if (pooled.isEmpty() && what != null) log.warn("No Steam API key available for {}", what);
         return pooled;
     }
 

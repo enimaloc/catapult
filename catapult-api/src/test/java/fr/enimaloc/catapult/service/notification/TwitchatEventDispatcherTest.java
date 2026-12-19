@@ -40,6 +40,7 @@ import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.CATEGORY_CHANGED_BY_CATAPULT;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.CATEGORY_CHANGED_MANUALLY;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.NO_GAME_DETECTED;
+import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.RAIDED_BY_EXTERNAL;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.RAIDED_BY_MEMBER;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.STREAM_STARTED;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -525,6 +526,42 @@ class TwitchatEventDispatcherTest {
         String message = (String) published().payloads().getFirst().data().get("message");
         assertThat(message.split("\\|")).hasSize(3).allSatisfy(part -> assertThat(part).isNotBlank());
         assertThat(message).doesNotContain("{{");
+    }
+
+    @Test
+    void raidedByExternalFillsItsVariables() {
+        when(eventActionService.enabledActions(user, RAIDED_BY_EXTERNAL)).thenReturn(List.of(
+                row("SEND_MESSAGE", "{\"message\":\"{{raider}}|{{games}}|{{sessionDuration}}|{{premiumHint}}\"}")));
+        Instant raid = Instant.parse("2026-11-20T21:00:00Z");
+        SessionRecap recap = SessionRecap.of(List.of(
+                segment("1", "Factorio", "Factorio", raid.minus(Duration.ofMinutes(150)), null)), raid);
+
+        dispatcher.onRaidedByExternal(user, "Foo", recap, "x");
+
+        TwitchatDispatch dispatch = published();
+        assertThat(dispatch.eventType()).isEqualTo("RAIDED_BY_EXTERNAL");
+        assertThat(dispatch.payloads().getFirst().data().get("message"))
+                .isEqualTo("Foo|- Factorio (Factorio) (2h30)|2h30|x");
+    }
+
+    @Test
+    void nullPremiumHintIsEmpty() {
+        when(eventActionService.enabledActions(user, RAIDED_BY_EXTERNAL)).thenReturn(List.of(
+                row("SEND_MESSAGE", "{\"message\":\"[{{premiumHint}}]\"}")));
+
+        dispatcher.onRaidedByExternal(user, "Foo", new SessionRecap(List.of(), Duration.ZERO), null);
+
+        assertThat(published().payloads().getFirst().data().get("message")).isEqualTo("[]");
+    }
+
+    @Test
+    void sendTest_raidedByExternal_fillsTheVariablesAndThePremiumHint() {
+        dispatcher.sendTest(user, RAIDED_BY_EXTERNAL, List.of(new TwitchatEventActionDto("SEND_MESSAGE", "FORM",
+                "{\"message\":\"{{raider}}|{{games}}|{{sessionDuration}}|{{premiumHint}}\"}", true)));
+
+        String message = (String) published().payloads().getFirst().data().get("message");
+        assertThat(message.split("\\|")).hasSize(4).allSatisfy(part -> assertThat(part).isNotBlank());
+        assertThat(message).contains("Historique complet avec Catapult Premium.").doesNotContain("{{");
     }
 
     private static StreamCategorySegment segment(String categoryId, String categoryName, String gameName,

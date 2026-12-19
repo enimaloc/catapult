@@ -45,6 +45,7 @@ import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.CATEGORY_CHANGED_MANUALLY;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.NOTIFICATION;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.NO_GAME_DETECTED;
+import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.RAIDED_BY_EXTERNAL;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.RAIDED_BY_MEMBER;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.STREAM_STARTED;
 
@@ -63,6 +64,10 @@ public class TwitchatEventDispatcher {
     /** What a test of RAIDED_BY_MEMBER shows in place of a real raider's session. */
     private static final Map<String, String> TEST_RAID = Map.of("RAIDER", "Raideur de test",
             "GAMES", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)", "SESSION_DURATION", "3h30");
+    /** What a test of RAIDED_BY_EXTERNAL shows: the same sample session, with a premium hint. */
+    private static final Map<String, String> TEST_EXTERNAL_RAID = Map.of("raider", "Raideur de test",
+            "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)", "sessionDuration", "3h30",
+            "premiumHint", "Historique complet avec Catapult Premium.");
     /** What a test of the notification shows. */
     private static final Map<String, String> TEST_NOTIFICATION = Map.of("NOTIFICATION_TITLE", "Notification de test",
             "NOTIFICATION_BODY", "Un message pour essayer", "NOTIFICATION_URL", "https://catapult.example",
@@ -181,6 +186,17 @@ public class TwitchatEventDispatcher {
         safely(target, "onRaidedByMember", () -> dispatch(target, RAIDED_BY_MEMBER, Map.of(
                 "RAIDER", nullToEmpty(raider), "GAMES", recap.gamesText(),
                 "SESSION_DURATION", SessionRecap.format(recap.total())), Map.of()));
+    }
+
+    /**
+     * A channel outside Catapult, {@code raider} (its Twitch display name), raided {@code target}: the approximate
+     * games of its session. {@code premiumHint} is appended to the message, null for none.
+     */
+    public void onRaidedByExternal(UserAccount target, String raider, SessionRecap recap, String premiumHint) {
+        safely(target, "onRaidedByExternal", () -> dispatch(target, RAIDED_BY_EXTERNAL, Map.of(
+                "raider", nullToEmpty(raider), "games", recap.gamesText(),
+                "sessionDuration", SessionRecap.format(recap.total()),
+                "premiumHint", nullToEmpty(premiumHint)), Map.of()));
     }
 
     /** Every channel event reaches Twitchat through here, with the strings its payloads have always had. */
@@ -365,6 +381,7 @@ public class TwitchatEventDispatcher {
     private static Map<String, String> testVariables(TwitchatNotificationEventType type) {
         return switch (type) {
             case RAIDED_BY_MEMBER -> TEST_RAID;
+            case RAIDED_BY_EXTERNAL -> TEST_EXTERNAL_RAID;
             case NOTIFICATION -> TEST_NOTIFICATION;
             case TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED, TwitchatNotificationEventType.STAT_CHANGED,
                  TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED, TwitchatNotificationEventType.MATCH_ENDED ->

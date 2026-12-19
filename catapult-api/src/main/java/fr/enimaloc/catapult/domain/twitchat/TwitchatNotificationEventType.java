@@ -11,6 +11,8 @@ public enum TwitchatNotificationEventType {
     NOTIFICATION,
     /** Another Catapult member raided this one: what the raider streamed during their session. */
     RAIDED_BY_MEMBER,
+    /** A channel outside Catapult raided this member: an approximate recap of its session, read from Helix. */
+    RAIDED_BY_EXTERNAL,
     /** An achievement unlocked in the game played live. */
     ACHIEVEMENT_UNLOCKED,
     /** A stat of the game played live changed. */

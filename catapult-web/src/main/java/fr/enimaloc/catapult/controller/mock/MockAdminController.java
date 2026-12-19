@@ -57,10 +57,15 @@ public class MockAdminController {
     private static final String REDIRECT_LOGIN = "redirect:/auth/login";
     private static final String REDIRECT_ADMIN = "redirect:/mock/admin";
     private static final String RAIDED_BY_MEMBER = "RAIDED_BY_MEMBER";
+    private static final String RAIDED_BY_EXTERNAL = "RAIDED_BY_EXTERNAL";
     /** What a raid by a member sent by hand tells: the session of the spec's example. */
     private static final Map<String, String> SAMPLE_RAID = Map.of("RAIDER", "MockRaider",
             "GAMES", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)\n- Games+Demos (MOLTYN) (1h45)",
             "SESSION_DURATION", "5h15");
+    /** The same for a raid by a channel outside Catapult, with the premium hint. */
+    private static final Map<String, String> SAMPLE_EXTERNAL_RAID = Map.of("raider", "MockExternalRaider",
+            "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)", "sessionDuration", "3h30",
+            "premiumHint", "Historique complet avec Catapult Premium.");
     /** What an achievement or stat event shows besides the game. */
     private static final Map<String, String> SAMPLE_GAME_EVENT = Map.ofEntries(Map.entry("PROVIDER", "steam"),
             Map.entry("ACHIEVEMENT_NAME", "Lancement"), Map.entry("ACHIEVEMENT_DESCRIPTION", "Lancer une fusée"),
@@ -364,6 +369,8 @@ public class MockAdminController {
         Map<String, String> variables = new HashMap<>(Map.of("GAME_NAME", gameName, "PREVIOUS_GAME_NAME", previousGameName));
         if (RAIDED_BY_MEMBER.equals(event)) {
             variables.putAll(SAMPLE_RAID);
+        } else if (RAIDED_BY_EXTERNAL.equals(event)) {
+            variables.putAll(SAMPLE_EXTERNAL_RAID);
         }
         if (GAME_EVENTS.contains(event)) {
             variables.putAll(SAMPLE_GAME_EVENT);

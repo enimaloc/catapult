@@ -20,7 +20,7 @@ public final class TwitchatEvents {
 
     public static final List<String> ALL = Stream.concat(Stream.of("CATEGORY_CHANGED_BY_CATAPULT",
             "CATEGORY_CHANGED_MANUALLY", "STREAM_STARTED", "BOT_ENABLED", "BOT_DISABLED", "NO_GAME_DETECTED",
-            "NOTIFICATION", "RAIDED_BY_MEMBER", "ACHIEVEMENT_UNLOCKED", "STAT_CHANGED", "STAT_THRESHOLD_CROSSED",
+            "NOTIFICATION", "RAIDED_BY_MEMBER", "RAIDED_BY_EXTERNAL", "ACHIEVEMENT_UNLOCKED", "STAT_CHANGED", "STAT_THRESHOLD_CROSSED",
             "MATCH_ENDED"), LIVE.stream()).toList();
 
     /** The Catapult actions a button can trigger on each event (when they apply at that moment). */
@@ -35,6 +35,7 @@ public final class TwitchatEvents {
             Map.entry("NO_GAME_DETECTED", List.of()),
             Map.entry("NOTIFICATION", List.of()),
             Map.entry("RAIDED_BY_MEMBER", List.of()),
+            Map.entry("RAIDED_BY_EXTERNAL", List.of()),
             Map.entry("ACHIEVEMENT_UNLOCKED", List.of()),
             Map.entry("STAT_CHANGED", List.of()),
             Map.entry("STAT_THRESHOLD_CROSSED", List.of()),

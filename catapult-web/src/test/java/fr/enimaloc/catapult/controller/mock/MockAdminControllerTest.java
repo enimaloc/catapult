@@ -425,6 +425,21 @@ class MockAdminControllerTest {
     }
 
     @Test
+    void sendTwitchatEvent_raidedByExternal_getsASampleRaiderSessionAndHint() throws Exception {
+        when(mockApiService.dispatchTwitchatEvent(anyString(), anyMap())).thenReturn(1);
+
+        mvc.perform(post("/mock/admin/twitchat").with(csrf()).param("event", "RAIDED_BY_EXTERNAL"))
+                .andExpect(flash().attribute("twitchatResult", "1 payload(s) envoyé(s) à Twitchat."));
+
+        verify(mockApiService).dispatchTwitchatEvent("RAIDED_BY_EXTERNAL", Map.of(
+                "gameName", "", "previousGameName", "",
+                "raider", "MockExternalRaider",
+                "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)",
+                "sessionDuration", "3h30",
+                "premiumHint", "Historique complet avec Catapult Premium."));
+    }
+
+    @Test
     void sendNotification_toTheCurrentAccount_orToEveryone() throws Exception {
         UUID me = UUID.randomUUID();
         when(mockApiService.currentUserId()).thenReturn(me);

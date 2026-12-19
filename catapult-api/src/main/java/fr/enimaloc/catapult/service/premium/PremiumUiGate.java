@@ -29,4 +29,9 @@ public class PremiumUiGate {
     public boolean isOpenFor(UserAccount user) {
         return experimentService.evaluateGate(user, EXPERIMENT_KEY);
     }
+
+    /** Read-only, for background paths (EventSub, jobs): never assigns the member to the experiment. */
+    public boolean isRolledOutFor(UserAccount user) {
+        return experimentService.isRolledOut(user, EXPERIMENT_KEY);
+    }
 }
