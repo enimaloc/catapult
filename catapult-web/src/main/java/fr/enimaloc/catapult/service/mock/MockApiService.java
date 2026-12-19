@@ -92,6 +92,11 @@ import fr.enimaloc.catapult.common.dto.twitchat.TwitchatWidgetConfig;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatWidgetAccessResponse;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatActionType;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatEvents;
+import fr.enimaloc.catapult.common.template.PathProblem;
+import fr.enimaloc.catapult.common.template.TemplateCatalog;
+import fr.enimaloc.catapult.common.template.TemplateProblem;
+import fr.enimaloc.catapult.common.template.TemplateScope;
+import fr.enimaloc.catapult.common.template.TemplateValues;
 import fr.enimaloc.catapult.common.twitchat.TwitchatCatalog;
 import fr.enimaloc.catapult.common.twitchat.TwitchatPayloadRenderer;
 import fr.enimaloc.catapult.common.twitchat.TwitchatPayloadValidator;
@@ -2066,6 +2071,34 @@ public class MockApiService implements ApiService {
     private static final int MAX_TWITCHAT_PAYLOADS = 20;
     private static final int MAX_TWITCHAT_DATA_JSON = 32_768;
 
+    /**
+     * As catapult-api checks them: the number of payloads, their size, the payloads themselves, then the template
+     * language of their strings in the event's scope (every experiment open), each refused as its path in the data
+     * ({@code actions[0].label}).
+     */
+    private List<TwitchatValidationError> validateTwitchat(String eventType, List<TwitchatEventActionDto> payloads) {
+        List<TwitchatValidationError> errors = validateTwitchat(payloads);
+        TemplateScope scope = twitchatScope(eventType);
+        if (!errors.isEmpty() || scope == null) return errors;
+        for (int i = 0; i < payloads.size(); i++) {
+            for (PathProblem problem : twitchatValidator.checkTemplates(twitchatValidator.parse(payloads.get(i).dataJson()), scope)) {
+                TemplateProblem p = problem.problem();
+                errors.add(new TwitchatValidationError(i, problem.path().substring(problem.path().startsWith("$.") ? 2 : 1),
+                        "Invalid template: " + p.code() + (p.name() == null ? "" : " " + p.name()) + " at " + p.start()));
+            }
+        }
+        return errors;
+    }
+
+    /** The scope of {@code eventType}'s messages, null for an unknown event. */
+    private static TemplateScope twitchatScope(String eventType) {
+        try {
+            return TemplateCatalog.eventForTwitchat(eventType);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     /** As catapult-api checks them: the number of payloads, their size, then the payloads themselves. */
     private List<TwitchatValidationError> validateTwitchat(List<TwitchatEventActionDto> payloads) {
         if (payloads.size() > MAX_TWITCHAT_PAYLOADS) {
@@ -2079,13 +2112,13 @@ public class MockApiService implements ApiService {
                 tooBig.add(new TwitchatValidationError(i, "dataJson", "At most " + MAX_TWITCHAT_DATA_JSON + " characters"));
             }
         }
-        return tooBig.isEmpty() ? twitchatValidator.validate(payloads) : tooBig;
+        return tooBig.isEmpty() ? new ArrayList<>(twitchatValidator.validate(payloads)) : tooBig;
     }
 
     @Override
     public List<TwitchatValidationError> saveTwitchatEvent(String username, String eventType, List<TwitchatEventActionDto> payloads) {
         log.trace("saveTwitchatEvent({}, {})", username, eventType);
-        List<TwitchatValidationError> errors = validateTwitchat(payloads);
+        List<TwitchatValidationError> errors = validateTwitchat(eventType, payloads);
         if (errors.isEmpty()) currentData().setTwitchatEvent(eventType, payloads);
         return errors;
     }
@@ -2093,10 +2126,11 @@ public class MockApiService implements ApiService {
     @Override
     public List<TwitchatValidationError> testTwitchatEvent(String username, String eventType, List<TwitchatEventActionDto> payloads) {
         log.trace("testTwitchatEvent({}, {})", username, eventType);
-        List<TwitchatValidationError> errors = validateTwitchat(payloads);
+        List<TwitchatValidationError> errors = validateTwitchat(eventType, payloads);
         if (errors.isEmpty()) {
             // As the API's test: every button shows, its token leading nowhere.
-            publishTwitchat(username, eventType, render(payloads, Map.of("gameName", "Jeu de test", "previousGameName", "Jeu précédent"),
+            publishTwitchat(username, eventType, render(eventType, payloads,
+                    Map.of("GAME_NAME", "Jeu de test", "PREVIOUS_GAME_NAME", "Jeu précédent"),
                     EnumSet.allOf(TwitchatActionType.class)));
         }
         return errors;
@@ -2116,24 +2150,47 @@ public class MockApiService implements ApiService {
                 .toList();
         Set<TwitchatActionType> applicable = EnumSet.noneOf(TwitchatActionType.class);
         applicable.addAll(TwitchatEvents.ACTIONS.getOrDefault(eventType, List.of()));
-        List<TwitchatPayload> rendered = render(enabled, eventVariables, applicable);
+        List<TwitchatPayload> rendered = render(eventType, enabled, eventVariables, applicable);
         publishTwitchat(current.getChannelDto().twitchUsername(), eventType, rendered);
         return rendered.size();
     }
 
-    private List<TwitchatPayload> render(List<TwitchatEventActionDto> payloads, Map<String, String> eventVariables,
-                                         Set<TwitchatActionType> applicable) {
-        Map<String, String> variables = new HashMap<>(eventVariables);
-        variables.put("baseUrl", ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString());
-        MockData current = currentData();
-        variables.put("channel", current == null ? "" : current.getChannelDto().twitchUsername());
-        TwitchatPayloadRenderer renderer = new TwitchatPayloadRenderer(variables, applicable,
+    private List<TwitchatPayload> render(String eventType, List<TwitchatEventActionDto> payloads,
+                                         Map<String, String> eventVariables, Set<TwitchatActionType> applicable) {
+        TwitchatPayloadRenderer renderer = new TwitchatPayloadRenderer(twitchatValues(eventType, eventVariables), applicable,
                 action -> "mock-" + action.name().toLowerCase() + "-" + UUID.randomUUID());
         List<TwitchatPayload> rendered = new ArrayList<>();
         for (TwitchatEventActionDto payload : payloads) {
             renderer.render(payload.action(), twitchatValidator.parse(payload.dataJson())).ifPresent(rendered::add);
         }
         return rendered;
+    }
+
+    /**
+     * The values of {@code eventType}'s messages, as catapult-api builds them: the channel and the site's address
+     * (never an event field's), the event's own, empty for any other variable of the event; the stream is the
+     * event's game, {@code HAS_GAME} with it, every other condition false.
+     */
+    private TemplateValues twitchatValues(String eventType, Map<String, String> eventVariables) {
+        Map<String, String> values = new HashMap<>(eventVariables);
+        values.put("BASE_URL", ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString());
+        MockData current = currentData();
+        values.put("CHANNEL", current == null ? "" : current.getChannelDto().twitchUsername());
+        values.putIfAbsent("GAME_NAME", "");
+        TemplateScope scope = twitchatScope(eventType);
+        return new TemplateValues() {
+            @Override
+            public String value(String name) {
+                String value = values.get(name);
+                return value != null || scope == null || !scope.hasVariable(name) ? value : "";
+            }
+
+            @Override
+            public Boolean condition(String name) {
+                if (TemplateCatalog.STREAM_CONDITIONS.stream().noneMatch(def -> def.name().equals(name))) return null;
+                return "HAS_GAME".equals(name) && !values.get("GAME_NAME").isEmpty();
+            }
+        };
     }
 
     private void publishTwitchat(String username, String eventType, List<TwitchatPayload> payloads) {

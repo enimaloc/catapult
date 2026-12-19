@@ -58,7 +58,8 @@ public sealed interface GameEvent {
 
     /**
      * A live event read from the game while it is played: {@code summary} is its French sentence, {@code detail} its
-     * flat fields (camelCase keys, each a {{variable}}). Its line is the one named after its type.
+     * flat fields (camelCase keys, each a {{VARIABLE}}: {@code roundKill} is {{ROUND_KILL}}). Its line is the one
+     * named after its type.
      */
     record LiveEvent(ProviderKey provider, OutboundEventType type, String summary, Map<String, Object> detail)
             implements GameEvent {

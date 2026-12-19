@@ -893,7 +893,7 @@ class MockApiServiceTest {
     @Test
     void testTwitchatEvent_rendersVariablesAndEveryButton() {
         List<TwitchatEventActionDto> payloads = List.of(new TwitchatEventActionDto("CUSTOM_CHAT_MESSAGE", "RAW",
-                "{\"message\":\"{{channel}} joue à {{gameName}}\",\"actions\":[{\"label\":\"x\",\"url\":\"{{action:REVERT_CATEGORY}}\"}]}", true));
+                "{\"message\":\"{{CHANNEL}} joue à {{GAME_NAME}}\",\"actions\":[{\"label\":\"x\",\"url\":\"{{action:REVERT_CATEGORY}}\"}]}", true));
 
         service.testTwitchatEvent(username, "BOT_ENABLED", payloads);
 
@@ -904,7 +904,7 @@ class MockApiServiceTest {
     @Test
     void dispatchTwitchatEvent_sendsTheEnabledPayloads_withTheEventsActionsOnly() {
         service.saveTwitchatEvent(username, "STREAM_STARTED", List.of(
-                new TwitchatEventActionDto("SEND_MESSAGE", "RAW", "{\"message\":\"{{channel}} is live\"}", true),
+                new TwitchatEventActionDto("SEND_MESSAGE", "RAW", "{\"message\":\"{{CHANNEL}} is live\"}", true),
                 new TwitchatEventActionDto("SEND_MESSAGE", "RAW", "{\"message\":\"off\"}", false),
                 // REVERT_CATEGORY doesn't apply to a stream start: skipped whole, like catapult-api does.
                 new TwitchatEventActionDto("SEND_MESSAGE", "RAW", "{\"message\":\"{{action:REVERT_CATEGORY}}\"}", true)));
@@ -913,6 +913,52 @@ class MockApiServiceTest {
 
         org.mockito.Mockito.verify(hub).publish(org.mockito.ArgumentMatchers.eq(service.currentUserId()), org.mockito.ArgumentMatchers.argThat(json ->
                 json.contains(username + " is live") && !json.contains("off") && json.contains("\"eventType\":\"STREAM_STARTED\"")));
+    }
+
+    @Test
+    void twitchatEvent_withAnUnknownVariable_isRefusedAtItsPath_andNotSaved() {
+        List<TwitchatEventActionDto> bad = List.of(
+                new TwitchatEventActionDto("CUSTOM_CHAT_MESSAGE", "RAW", "{\"message\":\"{{GAME_NAME}}\"}", true),
+                new TwitchatEventActionDto("CUSTOM_CHAT_MESSAGE", "RAW",
+                        "{\"message\":\"hi\",\"actions\":[{\"label\":\"{{NOPE}}\"}]}", true));
+
+        assertThat(service.saveTwitchatEvent(username, "BOT_ENABLED", bad)).containsExactly(
+                new fr.enimaloc.catapult.common.dto.twitchat.TwitchatValidationError(1, "actions[0].label",
+                        "Invalid template: UNKNOWN_VARIABLE NOPE at 0"));
+        assertThat(service.testTwitchatEvent(username, "STREAM_STARTED", List.of(new TwitchatEventActionDto(
+                "CUSTOM_CHAT_MESSAGE", "RAW", "{\"message\":\"{{HAS_GAME ? [[x]]\"}", true))))
+                .extracting(fr.enimaloc.catapult.common.dto.twitchat.TwitchatValidationError::message)
+                .containsExactly("Invalid template: UNCLOSED at 0");
+        assertThat(service.twitchatEvents(username).get("BOT_ENABLED")).isNullOrEmpty();
+    }
+
+    @Test
+    void twitchatEvent_ofAnUnknownEvent_skipsTheTemplateCheck() {
+        assertThat(service.saveTwitchatEvent(username, "NOPE", List.of(new TwitchatEventActionDto(
+                "CUSTOM_CHAT_MESSAGE", "RAW", "{\"message\":\"{{NOPE}}\"}", true)))).isEmpty();
+    }
+
+    @Test
+    void dispatchTwitchatEvent_rendersTheEventsVariables_andConditions() {
+        service.saveTwitchatEvent(username, "KILL_SCORED", List.of(new TwitchatEventActionDto("CUSTOM_CHAT_MESSAGE",
+                "RAW", "{\"message\":\"{{CHANNEL}}: {{WEAPON}}[{{STREAK}}]{{HAS_GAME ? [[ on {{GAME}}]] : [[]]}}"
+                + "{{IS_MATURE ? [[ 18+]] : [[]]}}{{HAS_STREAK ? [[ streak]] : [[]]}} {{nope}}\"}", true)));
+
+        service.dispatchTwitchatEvent("KILL_SCORED", Map.of("GAME_NAME", "CS2", "WEAPON", "ak47", "CHANNEL", "x"));
+
+        org.mockito.Mockito.verify(hub).publish(org.mockito.ArgumentMatchers.eq(service.currentUserId()),
+                org.mockito.ArgumentMatchers.contains(username + ": ak47[] on CS2 {{nope}}"));
+    }
+
+    @Test
+    void dispatchTwitchatEvent_withoutGame_hasNoGame() {
+        service.saveTwitchatEvent(username, "STREAM_STARTED", List.of(new TwitchatEventActionDto("CUSTOM_CHAT_MESSAGE",
+                "RAW", "{\"message\":\"[{{GAME_NAME}}]{{HAS_GAME ? [[game]] : [[none]]}}\"}", true)));
+
+        service.dispatchTwitchatEvent("STREAM_STARTED", Map.of());
+
+        org.mockito.Mockito.verify(hub).publish(org.mockito.ArgumentMatchers.eq(service.currentUserId()),
+                org.mockito.ArgumentMatchers.contains("[]none"));
     }
 
     @Test

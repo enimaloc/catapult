@@ -24,7 +24,7 @@ class TwitchatEventDefaultsTest {
     @Test
     void raidedByMemberChatMessage_listsTheRaidersGames() {
         assertThat(TwitchatEventDefaults.chatMessage(RAIDED_BY_MEMBER)).isEqualTo(Map.of(
-                "message", "Pendant sa session de stream, {{raider}} a joué à :\n{{games}}",
+                "message", "Pendant sa session de stream, {{RAIDER}} a joué à :\n{{GAMES}}",
                 "style", "message",
                 "icon", "raid",
                 "user", Map.of("name", "Catapult"),
@@ -35,7 +35,7 @@ class TwitchatEventDefaultsTest {
     @Test
     void notificationChatMessage_showsTitleBodyAndLink() {
         assertThat(TwitchatEventDefaults.chatMessage(NOTIFICATION)).isEqualTo(Map.of(
-                "message", "[Catapult] {{title}} — {{body}} {{ctaUrl}}",
+                "message", "[Catapult] {{NOTIFICATION_TITLE}} — {{NOTIFICATION_BODY}} {{NOTIFICATION_URL}}",
                 "style", "message",
                 "icon", "info",
                 "user", Map.of("name", "Catapult"),
@@ -45,15 +45,15 @@ class TwitchatEventDefaultsTest {
     @Test
     void defaultChatMessage_matchesTheFormerHardcodedNotification() {
         assertThat(TwitchatEventDefaults.chatMessage(CATEGORY_CHANGED_BY_CATAPULT)).isEqualTo(Map.of(
-                "message", "Catapult a changé la catégorie en {{gameName}}.",
+                "message", "Catapult a changé la catégorie en {{GAME_NAME}}.",
                 "style", "message",
                 "icon", "change",
                 "user", Map.of("name", "Catapult"),
                 "actions", List.of(
                         Map.of("label", "Revert", "actionType", "url", "theme", "secondary",
-                                "url", "{{baseUrl}}/widget/twitchat/action/{{action:REVERT_CATEGORY}}"),
+                                "url", "{{BASE_URL}}/widget/twitchat/action/{{action:REVERT_CATEGORY}}"),
                         Map.of("label", "Désactiver le bot", "actionType", "url", "theme", "alert",
-                                "url", "{{baseUrl}}/widget/twitchat/action/{{action:DISABLE_BOT}}"))));
+                                "url", "{{BASE_URL}}/widget/twitchat/action/{{action:DISABLE_BOT}}"))));
     }
 
     @Test

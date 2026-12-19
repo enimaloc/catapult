@@ -41,7 +41,7 @@ class TwitchatEventFormsTest {
     @Test
     void chatMessageCard_fillsItsFieldsFromTheData() {
         IntegrationNode card = forms.payloadCard("CATEGORY_CHANGED_BY_CATAPULT", new TwitchatEventActionDto("CUSTOM_CHAT_MESSAGE", "FORM",
-                "{\"message\":\"Hi\",\"style\":\"highlight\",\"user\":{\"name\":\"Bot\"},\"actions\":[{\"label\":\"Revert\",\"actionType\":\"url\",\"url\":\"{{baseUrl}}/widget/twitchat/action/{{action:REVERT_CATEGORY}}\"}]}",
+                "{\"message\":\"Hi\",\"style\":\"highlight\",\"user\":{\"name\":\"Bot\"},\"actions\":[{\"label\":\"Revert\",\"actionType\":\"url\",\"url\":\"{{BASE_URL}}/widget/twitchat/action/{{action:REVERT_CATEGORY}}\"}]}",
                 true));
 
         assertThat(((IntegrationNode.TextField) byField(card, "message")).value()).isEqualTo("Hi");

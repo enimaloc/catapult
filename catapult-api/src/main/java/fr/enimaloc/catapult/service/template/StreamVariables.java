@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.template;
 
+import fr.enimaloc.catapult.common.template.TemplateCatalog;
 import fr.enimaloc.catapult.common.template.TemplateValues;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.template.StreamTemplateState;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 
@@ -55,6 +57,20 @@ public class StreamVariables {
     public TemplateValues forEvent(UserAccount user, String eventGameName) {
         Optional<StreamTemplateState> state = states.find(user.getId());
         return new EventValues(user, state.orElse(null), eventGameName);
+    }
+
+    /**
+     * The experiments ({@link TemplateCatalog#DROPS_EXPERIMENT}, {@link TemplateCatalog#GUEST_STARS_EXPERIMENT})
+     * open to {@code user}'s event messages: the ones {@link #forEvent} reads its values under, for a save to accept
+     * their variables. Read-only, never assigns.
+     */
+    public Set<String> openExperiments(UserAccount user) {
+        Set<String> open = new HashSet<>();
+        if (dropsGate.isAvailableReadOnly(user)) open.add(TemplateCatalog.DROPS_EXPERIMENT);
+        if (experimentService.isRolledOut(user, StreamTitleService.GUEST_STARS_KEY)) {
+            open.add(TemplateCatalog.GUEST_STARS_EXPERIMENT);
+        }
+        return Set.copyOf(open);
     }
 
     private final class EventValues implements TemplateValues {

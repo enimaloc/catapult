@@ -241,7 +241,7 @@ public final class TwitchatEventForms {
     }
 
     private static List<String> variables(String event) {
-        List<String> names = new ArrayList<>(List.of("{{baseUrl}}", "{{channel}}"));
+        List<String> names = new ArrayList<>(List.of("{{BASE_URL}}", "{{CHANNEL}}"));
         TwitchatEvents.VARIABLES.getOrDefault(event, List.of()).forEach(name -> names.add("{{" + name + "}}"));
         return names;
     }

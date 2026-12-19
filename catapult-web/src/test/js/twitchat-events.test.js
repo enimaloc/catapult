@@ -117,7 +117,7 @@ describe("editing", () => {
         select.value = "DISABLE_BOT";
         select.dispatchEvent(new Event("change", { bubbles: true }));
         const row = select.closest(".repeater-row");
-        expect(row.querySelector('[data-field="url"]').value).toBe("{{baseUrl}}/widget/twitchat/action/{{action:DISABLE_BOT}}");
+        expect(row.querySelector('[data-field="url"]').value).toBe("{{BASE_URL}}/widget/twitchat/action/{{action:DISABLE_BOT}}");
         expect(row.querySelector('[data-field="actionType"]').value).toBe("url");
     });
 

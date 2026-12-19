@@ -58,21 +58,21 @@ public class MockAdminController {
     private static final String REDIRECT_ADMIN = "redirect:/mock/admin";
     private static final String RAIDED_BY_MEMBER = "RAIDED_BY_MEMBER";
     /** What a raid by a member sent by hand tells: the session of the spec's example. */
-    private static final Map<String, String> SAMPLE_RAID = Map.of("raider", "MockRaider",
-            "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)\n- Games+Demos (MOLTYN) (1h45)",
-            "sessionDuration", "5h15");
+    private static final Map<String, String> SAMPLE_RAID = Map.of("RAIDER", "MockRaider",
+            "GAMES", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)\n- Games+Demos (MOLTYN) (1h45)",
+            "SESSION_DURATION", "5h15");
     /** What an achievement or stat event shows besides the game. */
-    private static final Map<String, String> SAMPLE_GAME_EVENT = Map.ofEntries(Map.entry("provider", "steam"),
-            Map.entry("achievementName", "Lancement"), Map.entry("achievementDescription", "Lancer une fusée"),
-            Map.entry("rarity", "4,2 %"), Map.entry("points", "10"), Map.entry("statName", "Elo"),
-            Map.entry("oldValue", "1990"), Map.entry("newValue", "2010"), Map.entry("threshold", "2000"),
-            Map.entry("result", "win"), Map.entry("summary", "Victoire en 30 min"), Map.entry("champion", "Ahri"),
-            Map.entry("kda", "8/2/11"), Map.entry("lpDelta", "21"));
+    private static final Map<String, String> SAMPLE_GAME_EVENT = Map.ofEntries(Map.entry("PROVIDER", "steam"),
+            Map.entry("ACHIEVEMENT_NAME", "Lancement"), Map.entry("ACHIEVEMENT_DESCRIPTION", "Lancer une fusée"),
+            Map.entry("RARITY", "4,2 %"), Map.entry("POINTS", "10"), Map.entry("STAT_NAME", "Elo"),
+            Map.entry("OLD_VALUE", "1990"), Map.entry("NEW_VALUE", "2010"), Map.entry("THRESHOLD", "2000"),
+            Map.entry("RESULT", "win"), Map.entry("SUMMARY", "Victoire en 30 min"), Map.entry("CHAMPION", "Ahri"),
+            Map.entry("KDA", "8/2/11"), Map.entry("LP_DELTA", "21"));
     private static final Set<String> GAME_EVENTS = Set.of("ACHIEVEMENT_UNLOCKED", "STAT_CHANGED",
             "STAT_THRESHOLD_CROSSED", "MATCH_ENDED");
     /** What a live game event shows besides the game (its summary and a detail field). */
-    private static final Map<String, String> SAMPLE_LIVE_EVENT = Map.of("provider", "gsi",
-            "summary", "Kill à l'AK-47 (headshot)", "weapon", "AK-47", "headshot", "true", "score", "7-5");
+    private static final Map<String, String> SAMPLE_LIVE_EVENT = Map.of("PROVIDER", "gsi",
+            "SUMMARY", "Kill à l'AK-47 (headshot)", "WEAPON", "AK-47", "HEADSHOT", "true", "SCORE", "7-5");
 
     private final MockApiService mockApiService;
     private final ApplicationEventPublisher eventPublisher;
@@ -337,7 +337,7 @@ public class MockAdminController {
             mockApiService.dispatchTwitchatEvent("NO_GAME_DETECTED", Map.of());
         } else if (data.isBotEnabled()) {
             mockApiService.dispatchTwitchatEvent("CATEGORY_CHANGED_BY_CATAPULT", Map.of(
-                    "gameName", categorized.get().twitchGameName(), "previousGameName", Objects.requireNonNullElse(previousGameName, "")));
+                    "GAME_NAME", categorized.get().twitchGameName(), "PREVIOUS_GAME_NAME", Objects.requireNonNullElse(previousGameName, "")));
         }
     }
 
@@ -361,7 +361,7 @@ public class MockAdminController {
             redirect.addFlashAttribute("twitchatResult", "Événement inconnu : " + event);
             return REDIRECT_ADMIN;
         }
-        Map<String, String> variables = new HashMap<>(Map.of("gameName", gameName, "previousGameName", previousGameName));
+        Map<String, String> variables = new HashMap<>(Map.of("GAME_NAME", gameName, "PREVIOUS_GAME_NAME", previousGameName));
         if (RAIDED_BY_MEMBER.equals(event)) {
             variables.putAll(SAMPLE_RAID);
         }

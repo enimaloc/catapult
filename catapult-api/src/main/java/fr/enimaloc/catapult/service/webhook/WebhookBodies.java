@@ -325,11 +325,11 @@ public class WebhookBodies {
                 variables.put("games", raid.recap().gamesText());
                 variables.put("sessionDuration", SessionRecap.format(raid.recap().total()));
             }
-            case OutboundData.AchievementUnlocked unlocked -> variables.putAll(GameEventVariables.of(unlocked));
-            case OutboundData.StatChanged changed -> variables.putAll(GameEventVariables.of(changed));
-            case OutboundData.ThresholdCrossed crossed -> variables.putAll(GameEventVariables.of(crossed));
-            case OutboundData.MatchEnded ended -> variables.putAll(GameEventVariables.of(ended));
-            case OutboundData.LiveGameEvent live -> GameEventVariables.of(live)
+            case OutboundData.AchievementUnlocked unlocked -> variables.putAll(camelCase(GameEventVariables.of(unlocked)));
+            case OutboundData.StatChanged changed -> variables.putAll(camelCase(GameEventVariables.of(changed)));
+            case OutboundData.ThresholdCrossed crossed -> variables.putAll(camelCase(GameEventVariables.of(crossed)));
+            case OutboundData.MatchEnded ended -> variables.putAll(camelCase(GameEventVariables.of(ended)));
+            case OutboundData.LiveGameEvent live -> camelCase(GameEventVariables.of(live))
                     // a detail key never replaces the channel
                     .forEach((key, value) -> {
                         if (!key.equals("channel")) {
@@ -341,6 +341,25 @@ public class WebhookBodies {
             }
         }
         return variables;
+    }
+
+    /** The game event's variables under the names Discord messages still use ({@code LP_DELTA} → {@code lpDelta}). */
+    private static Map<String, String> camelCase(Map<String, String> variables) {
+        Map<String, String> named = new LinkedHashMap<>();
+        variables.forEach((name, value) -> {
+            StringBuilder out = new StringBuilder();
+            boolean upper = false;
+            for (char ch : name.toCharArray()) {
+                if (ch == '_') {
+                    upper = true;
+                } else {
+                    out.append(upper ? ch : Character.toLowerCase(ch));
+                    upper = false;
+                }
+            }
+            named.put(out.toString(), value);
+        });
+        return named;
     }
 
     private static String name(OutboundData.GameRef game) {

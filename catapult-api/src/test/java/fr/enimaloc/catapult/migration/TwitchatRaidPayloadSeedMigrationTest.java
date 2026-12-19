@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.migration;
 
+import fr.enimaloc.catapult.common.template.TemplateCatalog;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType;
 import fr.enimaloc.catapult.service.notification.TwitchatEventDefaults;
 import org.flywaydb.core.Flyway;
@@ -54,10 +55,15 @@ class TwitchatRaidPayloadSeedMigrationTest {
                 + "enabled, created_at, updated_at) VALUES (?, ?, 'RAIDED_BY_MEMBER', 0, 'CUSTOM_CHAT_MESSAGE', "
                 + "'FORM', '{\"message\":\"mine\"}', FALSE, now(), now())", UUID.randomUUID(), alreadySeeded);
 
-        Flyway.configure().dataSource(dataSource).load().migrate();
+        Flyway.configure().dataSource(dataSource).target("122").load().migrate();
 
-        String expected = JsonMapper.builder().build().writeValueAsString(
+        // the default of its time: today's with the variable names it had then
+        String today = JsonMapper.builder().build().writeValueAsString(
                 TwitchatEventDefaults.chatMessage(TwitchatNotificationEventType.RAIDED_BY_MEMBER));
+        for (Map.Entry<String, String> name : TemplateCatalog.LEGACY_EVENT_NAMES.entrySet()) {
+            today = today.replace("{{" + name.getValue() + "}}", "{{" + name.getKey() + "}}");
+        }
+        String expected = today;
         assertThat(raidRows(jdbc, initialized)).singleElement().satisfies(row -> {
             assertThat(row.get("position")).isEqualTo(0);
             assertThat(row.get("action")).isEqualTo("CUSTOM_CHAT_MESSAGE");

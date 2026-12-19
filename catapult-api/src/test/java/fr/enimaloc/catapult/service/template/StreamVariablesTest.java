@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.template;
 
+import fr.enimaloc.catapult.common.template.TemplateCatalog;
 import fr.enimaloc.catapult.common.template.TemplateValues;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.account.UserSettings;
@@ -192,6 +193,20 @@ class StreamVariablesTest {
         assertThat(open.value("GUEST_STARS")).isEqualTo("Ann, Bob");
         assertThat(open.value("@GUEST_STARS")).isEqualTo("@ann, @bob");
         assertThat(open.condition("HAS_GUEST_STARS")).isTrue();
+        verify(dropsGate, never()).isAvailableFor(any());
+        verify(experimentService, never()).evaluateGate(any(), anyString());
+    }
+
+    @Test
+    void openExperiments_areTheOnesTheValuesRead_neverAssigned() {
+        assertThat(variables.openExperiments(user)).isEmpty();
+
+        when(dropsGate.isAvailableReadOnly(user)).thenReturn(true);
+        assertThat(variables.openExperiments(user)).containsExactly(TemplateCatalog.DROPS_EXPERIMENT);
+
+        when(experimentService.isRolledOut(user, "stream.title.guest_stars")).thenReturn(true);
+        assertThat(variables.openExperiments(user)).containsExactlyInAnyOrder(TemplateCatalog.DROPS_EXPERIMENT,
+                TemplateCatalog.GUEST_STARS_EXPERIMENT);
         verify(dropsGate, never()).isAvailableFor(any());
         verify(experimentService, never()).evaluateGate(any(), anyString());
     }
