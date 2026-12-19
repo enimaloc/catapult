@@ -133,6 +133,7 @@ public class ChannelDashboardAssembler {
     private final fr.enimaloc.catapult.service.gueststar.GuestStarConsent guestStarConsent;
     private final fr.enimaloc.catapult.service.webhook.WebhookService webhookService;
     private final fr.enimaloc.catapult.service.gameevents.GameEventsGate gameEventsGate;
+    private final fr.enimaloc.catapult.service.template.StreamVariables streamVariables;
 
     @Value("${xbox.enabled:false}")
     private boolean xboxEnabled;
@@ -397,7 +398,9 @@ public class ChannelDashboardAssembler {
                 streamTitle.previewAvailableFor(channel),
                 titleConditions,
                 titleDrops,
-                titleGuestStars);
+                titleGuestStars,
+                // The event messages' own, as their save is checked and their values read (read-only, never assigns)
+                streamVariables.openExperiments(channel));
     }
 
     // --- DTDD mapping ----------------------------------------------------------------------------

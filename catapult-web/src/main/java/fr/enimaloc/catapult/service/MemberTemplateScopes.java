@@ -11,10 +11,10 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * The template scopes a member writes in, read from what catapult-api tells of their experiments in their settings
- * ({@link UserSettingsDto#titleConditionsAvailable()}, {@link UserSettingsDto#titleDropsAvailable()},
- * {@link UserSettingsDto#titleGuestStars()}): the help under each field and the field's live check use them, the
- * save is checked by catapult-api.
+ * The template scopes a member writes in, read from what catapult-api tells of their experiments in their settings:
+ * the title's ({@link UserSettingsDto#titleConditionsAvailable()}, {@link UserSettingsDto#titleDropsAvailable()},
+ * {@link UserSettingsDto#titleGuestStars()}) and the event messages' ({@link UserSettingsDto#templateEventExperiments()}).
+ * The help under each field and the field's live check use them, the save is checked by catapult-api.
  */
 public final class MemberTemplateScopes {
 
@@ -26,10 +26,13 @@ public final class MemberTemplateScopes {
      * told with the conditions) and the Guest Star guests; none without settings.
      */
     public static Set<String> titleExperiments(UserSettingsDto settings) {
-        Set<String> open = new HashSet<>(eventExperiments(settings));
-        if (settings != null && Boolean.TRUE.equals(settings.titleConditionsAvailable())) {
+        Set<String> open = new HashSet<>();
+        if (settings == null) return Set.of();
+        if (Boolean.TRUE.equals(settings.titleConditionsAvailable())) {
             open.add(TemplateCatalog.TITLE_CONDITIONS_EXPERIMENT);
         }
+        if (Boolean.TRUE.equals(settings.titleDropsAvailable())) open.add(TemplateCatalog.DROPS_EXPERIMENT);
+        if (settings.titleGuestStars() != null) open.add(TemplateCatalog.GUEST_STARS_EXPERIMENT);
         return Set.copyOf(open);
     }
 
@@ -38,13 +41,13 @@ public final class MemberTemplateScopes {
         return TemplateCatalog.title(titleExperiments(settings));
     }
 
-    /** The experiments an event message (Twitchat, Discord) is written under: the drops and the guests. */
+    /**
+     * The experiments an event message (Twitchat, Discord) is written under, as catapult-api tells them (the drops
+     * and the guests, its own and not the title's); none when it told none.
+     */
     public static Set<String> eventExperiments(UserSettingsDto settings) {
-        Set<String> open = new HashSet<>();
-        if (settings == null) return open;
-        if (Boolean.TRUE.equals(settings.titleDropsAvailable())) open.add(TemplateCatalog.DROPS_EXPERIMENT);
-        if (settings.titleGuestStars() != null) open.add(TemplateCatalog.GUEST_STARS_EXPERIMENT);
-        return Set.copyOf(open);
+        if (settings == null || settings.templateEventExperiments() == null) return Set.of();
+        return Set.copyOf(settings.templateEventExperiments());
     }
 
     /** The Twitchat event {@code key}'s scope under {@code open}. */

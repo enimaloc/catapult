@@ -312,7 +312,9 @@ public class MockData {
                 // raid.restore-game and stream.title: the mock has no experiments, the settings are offered
                 null, true, List.of(), List.of(), false, null, true, null, null, true, true, true,
                 // stream.title.guest_stars: offered too, its consent as the config says
-                GUEST_STAR_STATES.contains(config.guestStars) ? config.guestStars : "NEEDS_CONSENT");
+                GUEST_STAR_STATES.contains(config.guestStars) ? config.guestStars : "NEEDS_CONSENT",
+                // the event messages' experiments: every one open, as the mock checks them (MockTemplates)
+                MockTemplates.EVERY_EXPERIMENT);
 
         MockConfig.Steam steam = config.steam;
         MockData data = new MockData(channel, List.of(binding), settings, List.of(),
@@ -1305,7 +1307,7 @@ public class MockData {
                     raidMinutes, from.raidRestoreGameAvailable(), noGameExtensions, fallbackExtensions,
                     titleEnabled, titleTemplate, from.titleAvailable(), noGameTitle, incompleteFallbackTitle,
                     from.titlePreviewAvailable(), from.titleConditionsAvailable(), from.titleDropsAvailable(),
-                    guestStars);
+                    guestStars, from.templateEventExperiments());
         }
     }
 }

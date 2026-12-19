@@ -23,7 +23,8 @@ import java.util.Set;
 final class MockTemplates {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final Set<String> EVERY_EXPERIMENT = Set.of(TemplateCatalog.DROPS_EXPERIMENT,
+    /** The event messages' experiments in mock: every one open (the settings tell the same). */
+    static final Set<String> EVERY_EXPERIMENT = Set.of(TemplateCatalog.DROPS_EXPERIMENT,
             TemplateCatalog.GUEST_STARS_EXPERIMENT);
 
     private MockTemplates() {

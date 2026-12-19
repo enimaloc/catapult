@@ -145,6 +145,12 @@ class ChannelDashboardAssemblerTest {
             mock(fr.enimaloc.catapult.service.drops.DropsGate.class);
     private final fr.enimaloc.catapult.service.drops.DropsCatalog dropsCatalog =
             mock(fr.enimaloc.catapult.service.drops.DropsCatalog.class);
+    private final fr.enimaloc.catapult.service.experiment.ExperimentService experiments =
+            mock(fr.enimaloc.catapult.service.experiment.ExperimentService.class);
+    // The event messages' experiments, by the code that reads their values (drops and guest stars read-only)
+    private final fr.enimaloc.catapult.service.template.StreamVariables streamVariables =
+            new fr.enimaloc.catapult.service.template.StreamVariables(null, null, experiments, dropsGate, dropsCatalog,
+                    null, guestStarConsent);
 
     private UserAccount owner;
     private UserAccount moderator;
@@ -165,7 +171,7 @@ class ChannelDashboardAssemblerTest {
                         org.mockito.Mockito.mock(fr.enimaloc.catapult.service.premium.PremiumService.class)), categoryCache,
                 streamTitle, dropsGate, dropsCatalog, speedrunAccounts, raAccounts, java.util.Optional.of(blizzardAccounts),
                 bungieLinks, riotAccounts, faceitAccounts, chessAccounts, osuLinks, hypixelAccounts,
-                supercellAccounts, guestStarConsent, webhookService, gameEventsGate);
+                supercellAccounts, guestStarConsent, webhookService, gameEventsGate, streamVariables);
         ReflectionTestUtils.setField(assembler, "xboxEnabled", xboxEnabled);
         return assembler;
     }
@@ -1013,6 +1019,32 @@ class ChannelDashboardAssemblerTest {
             assertThat(both.titleDropsAvailable()).isTrue();
             assertThat(noConditions.titleConditionsAvailable()).isFalse();
             assertThat(noConditions.titleDropsAvailable()).isFalse();
+        }
+
+        /**
+         * The event messages (Twitchat, Discord) read the drops and the guests under their own experiments, not the
+         * title's: a member with the drops but neither the title nor its conditions still writes them there.
+         */
+        @Test
+        void templateEventExperiments_areTheEventMessagesOwn_withoutTheTitle() {
+            when(streamTitle.isAvailableFor(owner)).thenReturn(false);
+            when(streamTitle.conditionsAvailableFor(owner)).thenReturn(false);
+            when(dropsGate.isAvailableReadOnly(owner)).thenReturn(true);
+            when(experiments.isRolledOut(owner, fr.enimaloc.catapult.service.title.StreamTitleService.GUEST_STARS_KEY))
+                    .thenReturn(true);
+
+            UserSettingsDto dto = assembler().settings(owner);
+
+            assertThat(dto.titleDropsAvailable()).isFalse();
+            assertThat(dto.templateEventExperiments()).isEqualTo(streamVariables.openExperiments(owner))
+                    .containsExactlyInAnyOrder(fr.enimaloc.catapult.common.template.TemplateCatalog.DROPS_EXPERIMENT,
+                            fr.enimaloc.catapult.common.template.TemplateCatalog.GUEST_STARS_EXPERIMENT);
+            verify(dropsGate, never()).isAvailableFor(owner);
+
+            when(dropsGate.isAvailableReadOnly(owner)).thenReturn(false);
+            when(experiments.isRolledOut(owner, fr.enimaloc.catapult.service.title.StreamTitleService.GUEST_STARS_KEY))
+                    .thenReturn(false);
+            assertThat(assembler().settings(owner).templateEventExperiments()).isEmpty();
         }
 
         @Test

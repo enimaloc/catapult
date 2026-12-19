@@ -370,8 +370,9 @@ class MockDataTest {
                     "2", "Other", Set.of("Gambling"),
                     MockPresets.AVAILABLE_CCLS, true, Set.of("spiders"), MockPresets.AVAILABLE_TWS, null, true,
                     java.util.List.of(), java.util.List.of(), true, "Playing {{GAME}}", true, null, null, true, true, true,
-                    // Guest Star's consent: none of these cards changes it
-                    "NEEDS_CONSENT"));
+                    // Guest Star's consent and the event messages' experiments: none of these cards changes them
+                    "NEEDS_CONSENT", Set.of(fr.enimaloc.catapult.common.template.TemplateCatalog.DROPS_EXPERIMENT,
+                            fr.enimaloc.catapult.common.template.TemplateCatalog.GUEST_STARS_EXPERIMENT)));
         }
     }
 
