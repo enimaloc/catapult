@@ -86,7 +86,8 @@ class SimulationActionsTest {
     StreamSessionService sessions = mock(StreamSessionService.class);
     SessionTimelineService timeline = mock(SessionTimelineService.class);
     SimulationJournal journal = new SimulationJournal();
-    SimulatedExternalStreamsClient externalStreams = new SimulatedExternalStreamsClient();
+    SimulatedExternalStreamsClient externalStreams = new SimulatedExternalStreamsClient(
+            org.mockito.Mockito.mock(fr.enimaloc.catapult.service.stream.external.HelixExternalStreamsClient.class));
 
     SimulationRegistry registry;
     TwitchEventSubService eventSub;
