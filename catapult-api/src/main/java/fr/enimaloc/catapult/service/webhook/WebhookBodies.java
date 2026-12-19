@@ -343,7 +343,10 @@ public class WebhookBodies {
         return variables;
     }
 
-    /** The game event's variables under the names Discord messages still use ({@code LP_DELTA} → {@code lpDelta}). */
+    /**
+     * The game event's variables under the names Discord messages still use ({@code LP_DELTA} → {@code lpDelta}).
+     * Bridge for legacy camelCase names until Discord messages use the shared template language.
+     */
     private static Map<String, String> camelCase(Map<String, String> variables) {
         Map<String, String> named = new LinkedHashMap<>();
         variables.forEach((name, value) -> {
