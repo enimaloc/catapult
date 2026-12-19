@@ -87,23 +87,18 @@ public class ExternalTimelineService {
     /**
      * The recap of the channel's live, built from what Helix says is live now. {@code full} uses the watched periods
      * of that very stream when there are some; otherwise (and for the preview) the current Helix category stands for
-     * the whole live, as a single line. Offline gives nothing. When Helix cannot be read, {@code full} falls back on
-     * a running period started within {@link #STALE_AFTER}. Empty when there is nothing to say.
+     * the whole live, as a single line. Offline gives nothing. When Helix cannot be read, a running period started
+     * within {@link #STALE_AFTER} stands in (all its stream's periods when {@code full}, one line otherwise). Empty when there is nothing to say.
      */
     public Optional<SessionRecap> recap(String twitchId, boolean full, Instant until) {
         ExternalStream live;
         try {
             live = client.liveStreams(Set.of(twitchId)).get(twitchId);
         } catch (ExternalStreamsUnavailableException e) {
-            if (!full) {
-                return Optional.empty();
-            }
             Instant oldest = clock.instant().minus(STALE_AFTER);
             return segments.findByTwitchIdAndEndedAtIsNull(twitchId)
                     .filter(running -> !running.getStartedAt().isBefore(oldest))
-                    .flatMap(running -> nonEmpty(SessionRecap.of(
-                            segments.findByTwitchIdAndStreamIdOrderByStartedAtAsc(twitchId, running.getStreamId()),
-                            until)));
+                    .flatMap(running -> fromRunning(twitchId, running, full, until));
         }
         if (live == null) {
             return Optional.empty();
@@ -118,6 +113,19 @@ public class ExternalTimelineService {
         return nonEmpty(SessionRecap.of(
                 List.of(new RecapPeriod.SinglePeriod(live.categoryId(), live.categoryName(), live.startedAt())),
                 until));
+    }
+
+    /** Recap from the running period when Helix is down: the full periods, or one line for the preview. */
+    private Optional<SessionRecap> fromRunning(String twitchId, ExternalStreamSegment running, boolean full,
+                                               Instant until) {
+        List<ExternalStreamSegment> periods = segments
+                .findByTwitchIdAndStreamIdOrderByStartedAtAsc(twitchId, running.getStreamId());
+        if (full) {
+            return nonEmpty(SessionRecap.of(periods, until));
+        }
+        Instant streamStart = periods.isEmpty() ? running.getStartedAt() : periods.get(0).getStartedAt();
+        return nonEmpty(SessionRecap.of(List.of(new RecapPeriod.SinglePeriod(
+                running.getCategoryId(), running.getCategoryName(), streamStart)), until));
     }
 
     private static Optional<SessionRecap> nonEmpty(SessionRecap recap) {

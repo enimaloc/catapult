@@ -215,8 +215,26 @@ class ExternalTimelineServiceTest {
     }
 
     @Test
-    void helixUnavailableGivesNoPreview() {
+    void helixUnavailablePreviewUsesRecentOpenPeriod() {
+        ExternalStreamSegment first = segment("s1", "c0", "Go", NOW.minus(Duration.ofHours(5)),
+                NOW.minus(Duration.ofHours(3)));
+        ExternalStreamSegment running = segment("s1", "c1", "Chess", NOW.minus(Duration.ofHours(3)), null);
         when(client.liveStreams(Set.of("t1"))).thenThrow(new ExternalStreamsUnavailableException("down"));
+        when(segments.findByTwitchIdAndEndedAtIsNull("t1")).thenReturn(Optional.of(running));
+        when(segments.findByTwitchIdAndStreamIdOrderByStartedAtAsc("t1", "s1")).thenReturn(List.of(first, running));
+
+        Optional<SessionRecap> recap = service.recap("t1", false, NOW);
+
+        assertThat(recap).isPresent();
+        assertThat(recap.get().lines()).hasSize(1);
+        assertThat(recap.get().lines().get(0).categoryName()).isEqualTo("Chess");
+        assertThat(recap.get().total()).isEqualTo(Duration.ofHours(5));
+    }
+
+    @Test
+    void helixUnavailablePreviewWithoutOpenPeriodIsEmpty() {
+        when(client.liveStreams(Set.of("t1"))).thenThrow(new ExternalStreamsUnavailableException("down"));
+        when(segments.findByTwitchIdAndEndedAtIsNull("t1")).thenReturn(Optional.empty());
 
         assertThat(service.recap("t1", false, NOW)).isEmpty();
     }
