@@ -11,12 +11,16 @@
  * its patch reads (sent by an older catapult-web during a deployment), or one arriving while a
  * re-render is under way. Those come in bursts (a game change and its binding's events), so they are
  * coalesced into one re-render.
+ *
+ * The recap of a raid on the channel (RaidRecapEvent, sent to its owner alone) shows in a card for
+ * RECAP_MS, unless a Twitchat is connected to show it. It is kept here, not in the page, so a
+ * re-render puts it back; a new raid replaces it, and closing it drops it.
  */
 window.CatapultDock = (function () {
     const EVENTS = [
         "GameChangedEvent", "BotStateChangedEvent", "CclStateEvent", "BindingUpdatedEvent",
         "BindingDeletedEvent", "TwUpdatedEvent", "TwResetEvent", "TwEnabledStateEvent",
-        "ChannelSettingsUpdatedEvent",
+        "ChannelSettingsUpdatedEvent", "RaidRecapEvent",
     ];
     // The payload fields each event's patch reads.
     const FIELDS = {
@@ -31,6 +35,10 @@ window.CatapultDock = (function () {
         ChannelSettingsUpdatedEvent: ["settings"],
     };
     const COALESCE_MS = 150;
+    const RECAP_MS = 5 * 60 * 1000;
+    // The recap shown: { data, until }, null for none.
+    let recap = null;
+    let recapTimer = null;
     let pending = null;
     let rendering = false;
 
@@ -115,9 +123,53 @@ window.CatapultDock = (function () {
         return bindingId() === "" && !!game && !game.classList.contains("hidden");
     }
 
+    /** Shows the recap of a raid for RECAP_MS, unless a Twitchat is there to show it. */
+    function showRecap(data) {
+        if (!Array.isArray(data?.lines) || window.CatapultTwitchat?.isTwitchatConnected?.()) return;
+        clearTimeout(recapTimer);
+        recap = { data, until: Date.now() + RECAP_MS };
+        recapTimer = setTimeout(dropRecap, RECAP_MS);
+        renderRecap();
+    }
+
+    function dropRecap() {
+        clearTimeout(recapTimer);
+        recap = null;
+        renderRecap();
+    }
+
+    /** Fills the recap's slot from its template, with text only: names come from Twitch. */
+    function renderRecap() {
+        const slot = byId("obs-dock-raid-slot");
+        const template = byId("obs-dock-raid-template");
+        if (!slot || !template) return;
+        slot.replaceChildren();
+        if (recap === null || Date.now() >= recap.until) return;
+        const { raider, external, lines, total, premiumHint } = recap.data;
+        const card = template.content.firstElementChild.cloneNode(true);
+        card.querySelector(".obs-dock-raid-title").textContent =
+            (template.dataset.title ?? "{0}").replace("{0}", raider ?? "");
+        const list = card.querySelector(".obs-dock-raid-lines");
+        for (const { category, game, duration } of lines) {
+            const item = document.createElement("li");
+            const name = game && game !== category ? `${category} (${game})` : category;
+            item.textContent = `${name} — ${duration}`;
+            list.append(item);
+        }
+        card.querySelector(".obs-dock-raid-total-value").textContent = total ?? "";
+        if (!external) card.querySelector(".obs-dock-raid-approximate")?.remove();
+        if (!premiumHint) card.querySelector(".obs-dock-raid-premium")?.remove();
+        card.querySelector(".obs-dock-raid-close")?.addEventListener("click", dropRecap);
+        slot.append(card);
+    }
+
     /** Brings the dock up to one of its live events: in place when it can, by a re-render otherwise. */
     function apply(eventName, data) {
         if (!EVENTS.includes(eventName) || !active()) return;
+        if (eventName === "RaidRecapEvent") {
+            showRecap(data);
+            return;
+        }
         const known = complete(eventName, data);
         const elsewhere = known && eventName === "GameChangedEvent" && (data.bindingId ?? "") !== bindingId();
         // A binding created (or re-pointed) for the game played now: its event doesn't say which game
@@ -144,6 +196,7 @@ window.CatapultDock = (function () {
         // with the app bar: the class hides it, as the server leaves it out of a dock's own shell.
         document.body.classList.toggle("obs-dock-mode", dock !== null);
         if (!dock) return;
+        renderRecap();
         const { on, postSwitch, checkedValues } = CatapultChannel;
         const base = CatapultChannel.baseUrl();
 

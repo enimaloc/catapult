@@ -2930,6 +2930,22 @@ body.obs-dock-mode .footer {
     font-size: 0.95rem;
 }
 
+.obs-dock-raid-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+}
+
+.obs-dock-raid-lines {
+    margin: 4px 0;
+    padding-left: 18px;
+}
+
+.obs-dock-raid-total {
+    margin: 0;
+}
+
 .obs-dock-global {
     border-bottom: 1px solid var(--catapult-border);
     padding-bottom: 4px;
