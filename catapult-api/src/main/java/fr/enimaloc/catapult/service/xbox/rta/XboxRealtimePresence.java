@@ -73,14 +73,26 @@ public class XboxRealtimePresence {
     });
     private final HttpClient httpClient = HttpClient.newHttpClient();
 
+    private volatile Set<String> excludedTitleIds = Set.of("1626579248");
+
     /** Builds a member's socket; tests swap in mocks. */
     interface ConnectionFactory {
         XboxRtaConnection create(XboxPresenceState state, Consumer<XboxRtaConnection.CloseCause> onClosed,
-                                 XboxRtaConnection.FrameTap tap);
+                                 XboxRtaConnection.FrameTap tap, boolean richPresence);
     }
 
-    ConnectionFactory connectionFactory = (state, onClosed, tap) -> new XboxRtaConnection(state,
-        XboxRtaConnection.Opener.http(httpClient), pings, PING_INTERVAL, onClosed, tap);
+    ConnectionFactory connectionFactory = (state, onClosed, tap, richPresence) -> new XboxRtaConnection(state,
+        XboxRtaConnection.Opener.http(httpClient), pings, PING_INTERVAL, onClosed, tap, richPresence,
+        excludedTitleIds);
+
+    /** The getter's blacklist, also kept out of a {@code richpresence} event. */
+    @org.springframework.beans.factory.annotation.Value("${xbox.title-id-blacklist:1626579248}")
+    void setExcludedTitleIds(String raw) {
+        excludedTitleIds = java.util.Arrays.stream(raw.split(","))
+            .map(String::trim)
+            .filter(id -> !id.isEmpty())
+            .collect(Collectors.toUnmodifiableSet());
+    }
 
     @Autowired
     public XboxRealtimePresence(UserAccountRepository users, OAuthTokenRepository tokens,
@@ -210,7 +222,8 @@ public class XboxRealtimePresence {
         }
         XboxRtaConnection[] self = new XboxRtaConnection[1];
         XboxRtaConnection connection = connectionFactory.create(member.state,
-            cause -> onClosed(member, self[0], cause), debugTap(user.getId()));
+            cause -> onClosed(member, self[0], cause), debugTap(user.getId()),
+            member.variant == XboxPresenceVariant.RICHPRESENCE);
         self[0] = connection;
         member.connection = connection;
         member.clearRetry();

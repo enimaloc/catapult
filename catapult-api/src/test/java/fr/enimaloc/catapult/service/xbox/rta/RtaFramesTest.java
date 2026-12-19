@@ -2,6 +2,8 @@ package fr.enimaloc.catapult.service.xbox.rta;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class RtaFramesTest {
@@ -19,18 +21,48 @@ class RtaFramesTest {
 
     @Test
     void parsesAck() {
-        assertThat(RtaFrames.parse("[1,1,0,42,{\"devices\":[]}]")).isEqualTo(new RtaFrames.SubscribeAck(1, 0, 42));
+        assertThat(RtaFrames.parse("[1,1,0,42,{\"devices\":[]}]")).isInstanceOfSatisfying(RtaFrames.SubscribeAck.class,
+            ack -> assertThat(List.of(ack.sequence(), ack.status(), (int) ack.subscriptionId())).containsExactly(1, 0, 42));
     }
 
     @Test
     void parsesErrorAckWithoutSubscriptionId() {
         assertThat(RtaFrames.parse("[1,2,1,\"The specified resource name is not available through RTA.\"]"))
-            .isEqualTo(new RtaFrames.SubscribeAck(2, 1, -1));
+            .isInstanceOfSatisfying(RtaFrames.SubscribeAck.class, ack -> {
+                assertThat(List.of(ack.sequence(), ack.status(), (int) ack.subscriptionId())).containsExactly(2, 1, -1);
+                assertThat(ack.data().isMissingNode()).isTrue();
+            });
     }
 
     @Test
     void parsesEvent() {
-        assertThat(RtaFrames.parse("[3,0,\"Scarlett:true\"]")).isEqualTo(new RtaFrames.Event(0));
+        assertThat(RtaFrames.parse("[3,0,\"Scarlett:true\"]")).isInstanceOfSatisfying(RtaFrames.Event.class,
+            event -> assertThat(event.subscriptionId()).isZero());
+    }
+
+    @Test
+    void richPresenceResource() {
+        assertThat(RtaFrames.richPresenceResource("2535"))
+            .isEqualTo("https://userpresence.xboxlive.com/users/xuid(2535)/richpresence");
+    }
+
+    @Test
+    void eventCarriesItsData() {
+        RtaFrames.Frame frame = RtaFrames.parse("[3,7,{\"presenceState\":\"Online\",\"presenceDetails\":[]}]");
+
+        assertThat(frame).isInstanceOfSatisfying(RtaFrames.Event.class, event -> {
+            assertThat(event.subscriptionId()).isEqualTo(7);
+            assertThat(event.data().get("presenceState").asString()).isEqualTo("Online");
+        });
+        assertThat(((RtaFrames.Event) RtaFrames.parse("[3,7]")).data().isMissingNode()).isTrue();
+    }
+
+    @Test
+    void ackCarriesItsData() {
+        RtaFrames.Frame frame = RtaFrames.parse("[1,2,0,9,{\"presenceDetails\":[{\"titleId\":\"1\"}]}]");
+
+        assertThat(frame).isInstanceOfSatisfying(RtaFrames.SubscribeAck.class,
+            ack -> assertThat(ack.data().get("presenceDetails").isArray()).isTrue());
     }
 
     @Test

@@ -55,6 +55,7 @@ class XboxRealtimePresenceTest {
     /** Every connection the manager built, with the onClosed it was given. */
     private final List<Built> built = new ArrayList<>();
     private final Map<UUID, UserAccount> eligible = new HashMap<>();
+    private final List<Boolean> richPresences = new ArrayList<>();
 
     private XboxRealtimePresence manager;
 
@@ -68,9 +69,10 @@ class XboxRealtimePresenceTest {
         when(tokenService.expiryOf(any())).thenReturn(Optional.empty());
         manager = new XboxRealtimePresence(users, tokens, tokenService, gate, siteRole, simulation,
             new SimpleMeterRegistry(), debugMembers, debugRecorder, clock);
-        manager.connectionFactory = (state, onClosed, tap) -> {
+        manager.connectionFactory = (state, onClosed, tap, richPresence) -> {
             XboxRtaConnection connection = mock(XboxRtaConnection.class);
             built.add(new Built(state, connection, onClosed, tap));
+            richPresences.add(richPresence);
             return connection;
         };
     }
@@ -118,6 +120,18 @@ class XboxRealtimePresenceTest {
         assertThat(built).hasSize(2);
         verify(built.get(0).connection()).close();
         assertThat(manager.variantFor(a.getId())).isEqualTo(XboxPresenceVariant.RICHPRESENCE);
+    }
+
+    @Test
+    void onlyTheRichpresenceVariantFollowsRichpresenceOnItsSocket() {
+        UserAccount a = member("1");
+        when(gate.variantOf(a)).thenReturn(XboxPresenceVariant.RICHPRESENCE);
+        UserAccount b = member("2");
+        when(gate.variantOf(b)).thenReturn(XboxPresenceVariant.FRIEND);
+
+        manager.reconcile();
+
+        assertThat(richPresences).containsExactlyInAnyOrder(true, false);
     }
 
     @Test

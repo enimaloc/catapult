@@ -85,6 +85,111 @@ class XboxRtaConnectionTest {
         verify(socket).sendText(RtaFrames.subscribe(1, RtaFrames.presenceResource("123")), true);
     }
 
+    private XboxRtaConnection richConnection() {
+        XboxRtaConnection.Opener opener = (uri, auth, l) -> {
+            listener = l;
+            return CompletableFuture.completedFuture(socket);
+        };
+        return new XboxRtaConnection(state, opener, scheduler, Duration.ofSeconds(60), closes::add,
+            XboxRtaConnection.FrameTap.NONE, true, java.util.Set.of("1626579248"));
+    }
+
+    private static final String HALO_DETAILS =
+        "{\"presenceState\":\"Online\",\"presenceDetails\":[{\"titleId\":\"1234\",\"presenceText\":\"Halo\","
+            + "\"state\":\"Active\",\"isGame\":true,\"isPrimary\":true}]}";
+
+    private void openRich() {
+        connection = richConnection();
+        connection.start(SESSION);
+        listener.onOpen(socket);
+        receive("[1,1,0,5,{\"devices\":[]}]");
+    }
+
+    @Test
+    void richPresence_subscribesBothResources() {
+        openRich();
+
+        verify(socket).sendText(RtaFrames.subscribe(1, RtaFrames.presenceResource("123")), true);
+        verify(socket).sendText(RtaFrames.subscribe(2, RtaFrames.richPresenceResource("123")), true);
+    }
+
+    @Test
+    void withoutRichPresence_onlyDevicesIsSubscribed() {
+        startAndOpen();
+
+        verify(socket, never()).sendText(org.mockito.ArgumentMatchers.contains("richpresence"), anyBoolean());
+    }
+
+    @Test
+    void richPresenceAck_storesItsPresence() {
+        openRich();
+
+        receive("[1,2,0,6," + HALO_DETAILS + "]");
+
+        assertThat(state.cleanPresence()).contains(List.of(new XboxActiveTitle("1234", "Halo")));
+        assertThat(state.origin()).isEqualTo("rta-richpresence");
+    }
+
+    @Test
+    void richPresenceEvent_storesTitles_withOriginRtaRichpresence() {
+        openRich();
+        receive("[1,2,0,6,{}]");
+
+        receive("[3,6," + HALO_DETAILS + "]");
+        assertThat(state.cleanPresence()).contains(List.of(new XboxActiveTitle("1234", "Halo")));
+
+        receive("[3,6,{\"presenceState\":\"Offline\"}]");
+        assertThat(state.cleanPresence()).contains(List.of());
+        assertThat(state.origin()).isEqualTo("rta-richpresence");
+    }
+
+    @Test
+    void richPresenceEventWithoutReadablePresence_onlyMarksDirty() {
+        openRich();
+        receive("[1,2,0,6," + HALO_DETAILS + "]");
+
+        receive("[3,6,\"Scarlett:true\"]");
+
+        assertThat(state.cleanPresence()).isEmpty();
+    }
+
+    @Test
+    void richPresenceRefusedStatus3_keepsTheSocket_andResubscribesOnNextDevicesEvent() {
+        openRich();
+
+        receive("[1,2,3,\"No data associated with the resource.\"]");
+        assertThat(closes).isEmpty();
+        assertThat(state.healthy()).isTrue();
+
+        receive("[3,5,\"Scarlett:true\"]");
+
+        verify(socket).sendText(RtaFrames.subscribe(3, RtaFrames.richPresenceResource("123")), true);
+        receive("[1,3,0,8," + HALO_DETAILS + "]");
+        assertThat(state.cleanPresence()).contains(List.of(new XboxActiveTitle("1234", "Halo")));
+    }
+
+    @Test
+    void devicesEventDoesNotDirtyWhileRichPresenceIsSubscribed() {
+        openRich();
+        receive("[1,2,0,6," + HALO_DETAILS + "]");
+
+        receive("[3,5,\"Scarlett:false\"]");
+
+        assertThat(state.cleanPresence()).contains(List.of(new XboxActiveTitle("1234", "Halo")));
+    }
+
+    @Test
+    void richPresenceRefusedOtherStatus_keepsDevicesOnly() {
+        openRich();
+
+        receive("[1,2,1,\"The specified resource name is not available through RTA.\"]");
+        receive("[3,5,\"Scarlett:true\"]");
+
+        assertThat(closes).isEmpty();
+        verify(socket, never()).sendText(RtaFrames.subscribe(3, RtaFrames.richPresenceResource("123")), true);
+        assertThat(state.cleanPresence()).isEmpty();
+    }
+
     @Test
     void okAckMakesHealthyAndDirty() {
         startAndOpen();
