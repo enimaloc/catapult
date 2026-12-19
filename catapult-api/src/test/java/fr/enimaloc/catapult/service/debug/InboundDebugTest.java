@@ -115,7 +115,8 @@ class InboundDebugTest {
                 RestClient.create(), new ObjectMapper(), mock(OutboundEventPublisher.class),
                 mock(CatapultCategoryChangeStateService.class), new DebugRecording(registry, recorder),
                 SimulationGates.none(), SiteRoles.active(),
-                mock(StreamSessionService.class), mock(fr.enimaloc.catapult.service.stream.StreamCatchUp.class), null);
+                mock(StreamSessionService.class), mock(fr.enimaloc.catapult.service.stream.StreamCatchUp.class), null,
+                org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class));
         return eventSub;
     }
 

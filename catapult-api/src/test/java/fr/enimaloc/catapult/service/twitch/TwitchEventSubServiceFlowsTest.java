@@ -94,7 +94,7 @@ class TwitchEventSubServiceFlowsTest {
                 new ObjectMapper(), twitchat, selfChanges, DebugRecording.OFF, SimulationGates.none(), SiteRoles.active(),
                 streamSessions, new fr.enimaloc.catapult.service.stream.StreamCatchUp(streamSessions, streamState,
                     mock(fr.enimaloc.catapult.service.binding.GameStateService.class), publisher),
-                guestStarEventSub);
+                guestStarEventSub, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class));
         ReflectionTestUtils.setField(service, "twitchClientId", "client-id");
         ReflectionTestUtils.setField(ReflectionTestUtils.getField(service, "connections"), "httpClient", httpClient);
 

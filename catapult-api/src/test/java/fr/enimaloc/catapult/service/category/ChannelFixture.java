@@ -232,11 +232,11 @@ public class ChannelFixture {
                         streamStateService, experimentService, publisher);
         categoryChain = new CategoryChain(activations, streamStateService, settingsRepository,
                 raidRestoreHold, gameStateService, accountRepository,
-                new CategoryApplier(twitch, streamStateService), new RaidRestoreGateService(experimentService), lookup, mock(ExtensionLayoutApplier.class));
+                new CategoryApplier(twitch, streamStateService, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)), new RaidRestoreGateService(experimentService), lookup, mock(ExtensionLayoutApplier.class));
         bindingService = new BindingService(bindingRepository, igdbService, mock(IgdbGameDetailsService.class),
                 twitch, mock(TwResolverService.class), mappingRepository, lookup, categoryChain,
                 mock(ExtensionLayoutApplier.class), org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class));
-        raidRestoreGameService = new RaidRestoreGameService(categoryChain, new CategoryApplier(twitch, streamStateService),
+        raidRestoreGameService = new RaidRestoreGameService(categoryChain, new CategoryApplier(twitch, streamStateService, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)),
                 raidRestoreHold);
         listener = new GameEventListener(bindingService, streamStateService, publisher,
                 raidRestoreHold, activations, categoryChain);

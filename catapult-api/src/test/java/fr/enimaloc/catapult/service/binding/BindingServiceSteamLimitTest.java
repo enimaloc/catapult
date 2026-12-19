@@ -50,7 +50,7 @@ class BindingServiceSteamLimitTest {
             new GameBindingLookup(bindings), new CategoryChain(mock(CustomBindingActivations.class),
             mock(StreamStateService.class), mock(UserSettingsRepository.class), new RaidRestoreHold(),
             mock(GameStateService.class), mock(UserAccountRepository.class),
-            new CategoryApplier(twitch, mock(StreamStateService.class)), mock(RaidRestoreGateService.class),
+            new CategoryApplier(twitch, mock(StreamStateService.class), org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)), mock(RaidRestoreGateService.class),
             mock(GameBindingLookup.class), mock(ExtensionLayoutApplier.class)), mock(ExtensionLayoutApplier.class), events);
 
     private final UserAccount user = new UserAccount();

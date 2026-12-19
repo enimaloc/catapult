@@ -5,7 +5,9 @@ import fr.enimaloc.catapult.chat.command.registry.catapult.CatapultSetGameFuncti
 import fr.enimaloc.catapult.event.listener.GameEventListener;
 import fr.enimaloc.catapult.service.account.BotToggleService;
 import fr.enimaloc.catapult.service.binding.schedule.CustomBindingScheduler;
+import fr.enimaloc.catapult.repository.template.StreamTemplateStateRepository;
 import fr.enimaloc.catapult.service.category.CategoryApplier;
+import fr.enimaloc.catapult.service.template.StreamTemplateStates;
 import fr.enimaloc.catapult.service.category.ExtensionLayoutApplier;
 import fr.enimaloc.catapult.service.category.CategoryChain;
 import fr.enimaloc.catapult.service.notification.TwitchatActionExecutor;
@@ -68,6 +70,8 @@ class CustomBindingWiringTest {
             .withBean(CategoryChain.class)
             .withBean(DryRunHeldDecisions.class)
             .withBean(CategoryApplier.class)
+            .withBean(StreamTemplateStates.class)
+            .withBean(StreamTemplateStateRepository.class, () -> mock(StreamTemplateStateRepository.class))
             .withBean(ExtensionLayoutApplier.class, () -> mock(ExtensionLayoutApplier.class))
             .withBean(RaidRestoreGateService.class, () -> mock(RaidRestoreGateService.class))
             .withBean(GameMappingRepository.class, () -> mock(GameMappingRepository.class))

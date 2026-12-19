@@ -113,6 +113,7 @@ class TwitchatRevertTokenFailureTest {
     @Autowired MockRestServiceServer twitch;
 
     @MockitoBean TwitchTokenService twitchTokenService;
+    @MockitoBean fr.enimaloc.catapult.service.template.StreamTemplateStates streamTemplateStates;
     @MockitoBean TwitchCategoryService twitchCategoryService;
     @MockitoBean CatapultCategoryChangeStateService categoryChangeStateService;
     @MockitoBean TwitchChatService twitchChatService;

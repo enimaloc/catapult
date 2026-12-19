@@ -23,6 +23,7 @@ import fr.enimaloc.catapult.service.binding.RaidRestoreGateService;
 import fr.enimaloc.catapult.service.binding.RaidRestoreHold;
 import fr.enimaloc.catapult.service.binding.SchedulerService;
 import fr.enimaloc.catapult.service.binding.StreamStateService;
+import fr.enimaloc.catapult.service.template.StreamTemplateStates;
 import fr.enimaloc.catapult.service.category.CategoryApplier;
 import fr.enimaloc.catapult.service.category.CategoryChain;
 import fr.enimaloc.catapult.service.category.ExtensionLayoutApplier;
@@ -75,6 +76,7 @@ abstract class ApiChannelActionsTestSupport {
     @MockitoBean TwitchService twitchService;
     @MockitoBean GameStateService gameStateService;
     @MockitoBean StreamStateService streamStateService;
+    @MockitoBean StreamTemplateStates streamTemplateStates;
     @MockitoBean AccountService accountService;
     @MockitoBean TokenEncryptionService tokenEncryptionService;
     @MockitoBean SteamApiKeyRepository steamApiKeyRepository;

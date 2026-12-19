@@ -97,7 +97,8 @@ class SimulatedTwitchServiceTest {
                 mock(StreamStateService.class), mock(ApplicationEventPublisher.class), RestClient.create(),
                 new ObjectMapper(), twitchat, categoryChangeState, DebugRecording.OFF,
                 beans.getBeanProvider(SimulationGate.class), SiteRoles.active(),
-                mock(StreamSessionService.class), mock(fr.enimaloc.catapult.service.stream.StreamCatchUp.class), null);
+                mock(StreamSessionService.class), mock(fr.enimaloc.catapult.service.stream.StreamCatchUp.class), null,
+                org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class));
     }
 
     @Test

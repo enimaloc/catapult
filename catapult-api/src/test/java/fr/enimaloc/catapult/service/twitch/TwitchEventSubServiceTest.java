@@ -63,6 +63,7 @@ class TwitchEventSubServiceTest {
     @Mock private UserAccountRepository userAccountRepository;
     @Mock private TwitchTokenService twitchTokenService;
     @Mock private StreamStateService streamStateService;
+    @Mock private fr.enimaloc.catapult.service.template.StreamTemplateStates templateStates;
     @Mock private StreamSessionService streamSessionService;
     @Mock private fr.enimaloc.catapult.service.stream.StreamCatchUp streamCatchUp;
     @Mock private ApplicationEventPublisher eventPublisher;
@@ -213,6 +214,44 @@ class TwitchEventSubServiceTest {
 
         verify(streamSessionService).recordEnd(eq(user), any(Instant.class));
         verify(eventPublisher).publishEvent(any(StreamOfflineEvent.class));
+    }
+
+    @Test
+    void channelUpdate_recordsTitleCategoryAndMature() {
+        service.handleMessage(user, token, """
+            {
+              "metadata": { "message_type": "notification", "subscription_type": "channel.update" },
+              "payload": { "event": { "title": "Playing now", "category_id": "33214", "category_name": "Factorio",
+                "content_classification_labels": ["MatureGame"] } }
+            }
+            """, false);
+
+        verify(templateStates).recordChannelUpdate(user, "Playing now", "33214", "Factorio", true);
+    }
+
+    @Test
+    void channelUpdate_withoutLabels_isNotMature() {
+        service.handleMessage(user, token, """
+            {
+              "metadata": { "message_type": "notification", "subscription_type": "channel.update" },
+              "payload": { "event": { "title": "Chill", "category_id": "509658", "category_name": "Just Chatting",
+                "content_classification_labels": [] } }
+            }
+            """, false);
+
+        verify(templateStates).recordChannelUpdate(user, "Chill", "509658", "Just Chatting", false);
+    }
+
+    @Test
+    void streamOffline_clearsState() {
+        service.handleMessage(user, token, """
+            {
+              "metadata": { "message_type": "notification", "subscription_type": "stream.offline" },
+              "payload": { "event": {} }
+            }
+            """, false);
+
+        verify(templateStates).clear(user);
     }
 
     @Test

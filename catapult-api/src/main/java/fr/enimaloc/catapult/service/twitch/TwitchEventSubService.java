@@ -13,6 +13,7 @@ import fr.enimaloc.catapult.event.ChannelStateResyncedEvent;
 import fr.enimaloc.catapult.event.ChannelCclChangedEvent;
 import fr.enimaloc.catapult.event.ChannelRaidedOutEvent;
 import fr.enimaloc.catapult.event.StreamOfflineEvent;
+import fr.enimaloc.catapult.service.template.StreamTemplateStates;
 import fr.enimaloc.catapult.event.StreamOnlineEvent;
 import fr.enimaloc.catapult.repository.account.OAuthTokenRepository;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
@@ -82,6 +83,7 @@ public class TwitchEventSubService implements EventSubService {
     private final StreamCatchUp streamCatchUp;
     /** The Guest Star subscriptions and notifications, through a provider: it depends back on the title services. */
     private final ObjectProvider<GuestStarEventSub> guestStarEventSub;
+    private final StreamTemplateStates templateStates;
 
     public TwitchEventSubService(OAuthTokenRepository oAuthTokenRepository,
                                  UserAccountRepository userAccountRepository,
@@ -97,7 +99,8 @@ public class TwitchEventSubService implements EventSubService {
                                  SiteRole siteRole,
                                  StreamSessionService streamSessionService,
                                  StreamCatchUp streamCatchUp,
-                                 ObjectProvider<GuestStarEventSub> guestStarEventSub) {
+                                 ObjectProvider<GuestStarEventSub> guestStarEventSub,
+                                 StreamTemplateStates templateStates) {
         this.oAuthTokenRepository = oAuthTokenRepository;
         this.userAccountRepository = userAccountRepository;
         this.twitchTokenService = twitchTokenService;
@@ -113,6 +116,7 @@ public class TwitchEventSubService implements EventSubService {
         this.streamSessionService = streamSessionService;
         this.streamCatchUp = streamCatchUp;
         this.guestStarEventSub = guestStarEventSub;
+        this.templateStates = templateStates;
         this.connections = new EventSubConnections(
             "[EventSub]", "twitch-eventsub-watchdog", oAuthTokenRepository, this::handleMessage);
     }
@@ -350,6 +354,7 @@ public class TwitchEventSubService implements EventSubService {
                         case "stream.offline" -> {
                             streamStateService.setLive(user, false);
                             recordStreamEnd(user);
+                            templateStates.clear(user);
                             eventPublisher.publishEvent(new StreamOfflineEvent(this, user));
                         }
                         case "channel.update" -> handleChannelUpdate(user, root.path("payload").path("event"));
@@ -555,6 +560,8 @@ public class TwitchEventSubService implements EventSubService {
         String newCategoryName = event.path("category_name").asText();
         Set<String> newCcls = new HashSet<>();
         event.path("content_classification_labels").forEach(l -> newCcls.add(l.asText()));
+        templateStates.recordChannelUpdate(user, event.path("title").asText(null), newCategoryId, newCategoryName,
+            !newCcls.isEmpty());
 
         ChannelState previous = channelStates.put(user.getId(), new ChannelState(newCategoryId, newCategoryName, newCcls));
         if (previous == null) return;

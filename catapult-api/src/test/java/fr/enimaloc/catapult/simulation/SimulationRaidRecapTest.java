@@ -115,7 +115,7 @@ class SimulationRaidRecapTest {
         TwitchEventSubService eventSub = new TwitchEventSubService(tokens, accounts, mock(TwitchTokenService.class),
                 streamState, publisher, RestClient.create(), new ObjectMapper(), twitchat, selfChanges,
                 DebugRecording.OFF, beans.getBeanProvider(SimulationGate.class), active, sessions,
-                mock(StreamCatchUp.class), null);
+                mock(StreamCatchUp.class), null, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class));
         beans.addBean("twitchEventSubService", eventSub);
         timelineListener[0] = new SessionTimelineListener(timeline, eventSub, gameState, active);
         // As the connection does: the channel's category is known before it goes live, so no Helix read runs aside.

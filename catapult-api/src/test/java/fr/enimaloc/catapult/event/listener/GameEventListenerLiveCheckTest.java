@@ -54,7 +54,7 @@ class GameEventListenerLiveCheckTest {
     @BeforeEach
     void setUp() {
         CategoryChain chain = new CategoryChain(customBindingActivations, streamStateService, userSettingsRepository,
-                raidRestoreHold, mock(GameStateService.class), mock(UserAccountRepository.class), new CategoryApplier(twitchService, streamStateService), mock(RaidRestoreGateService.class), mock(GameBindingLookup.class), mock(ExtensionLayoutApplier.class));
+                raidRestoreHold, mock(GameStateService.class), mock(UserAccountRepository.class), new CategoryApplier(twitchService, streamStateService, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)), mock(RaidRestoreGateService.class), mock(GameBindingLookup.class), mock(ExtensionLayoutApplier.class));
         listener = new GameEventListener(bindingService, streamStateService, channelEventPublisher,
                 raidRestoreHold, customBindingActivations, chain);
         user = new UserAccount();
