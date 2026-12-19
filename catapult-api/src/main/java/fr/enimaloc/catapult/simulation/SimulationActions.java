@@ -178,6 +178,24 @@ public class SimulationActions {
     }
 
     /**
+     * A channel outside Catapult raids the streamer: an incoming {@code channel.raid} notification from a raider whose
+     * id is {@code sim-ext-} and the lower-cased login.
+     *
+     * @throws IllegalStateException when {@code channel.raid} (incoming) is {@code REAL} for the account
+     */
+    public void raidIn(UserAccount user, String fromLogin) {
+        ObjectNode event = JsonNodeFactory.instance.objectNode()
+                .put("from_broadcaster_user_id", "sim-ext-" + fromLogin.toLowerCase(Locale.ROOT))
+                .put("from_broadcaster_user_login", fromLogin)
+                .put("from_broadcaster_user_name", fromLogin)
+                .put("to_broadcaster_user_id", user.getTwitchId())
+                .put("to_broadcaster_user_login", InjectedEvents.login(user))
+                .put("to_broadcaster_user_name", InjectedEvents.login(user))
+                .put("viewers", 0);
+        inject(user, "channel.raid", SimulatedCalls.TWITCH_EVENTSUB_CHANNEL_RAID_IN, event, "raid from " + fromLogin);
+    }
+
+    /**
      * Adds a closed period of {@code duration} just before the running period (after the last closed one when none
      * runs), the earlier periods and the session start moved back as much ({@link SessionTimelineService#addPast}):
      * a long session is built without waiting.

@@ -286,6 +286,16 @@ class MockPanelApiControllerTest {
     }
 
     @Test
+    void raidInGoesToSimulationActionsAndRefusesABlankLogin() throws Exception {
+        mvc.perform(write(post(API + "/accounts/{id}/raid-in", alice.getId()), "{\"fromLogin\":\" foo \"}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(write(post(API + "/accounts/{id}/raid-in", alice.getId()), "{\"fromLogin\":\" \"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(actions).raidIn(alice, "foo");
+    }
+
+    @Test
     void guestStarsEndpointsGoToSimulationActions() throws Exception {
         mvc.perform(write(post(API + "/accounts/{id}/guest-stars", alice.getId()),
                         "{\"names\":[\" Carol \",\"\",\"Dave\",\"Carol\"]}"))

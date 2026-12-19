@@ -11,6 +11,7 @@ import fr.enimaloc.catapult.event.AccountCreatedEvent;
 import fr.enimaloc.catapult.event.ChannelCategoryChangedEvent;
 import fr.enimaloc.catapult.event.ChannelStateResyncedEvent;
 import fr.enimaloc.catapult.event.ChannelCclChangedEvent;
+import fr.enimaloc.catapult.event.ChannelRaidedInEvent;
 import fr.enimaloc.catapult.event.ChannelRaidedOutEvent;
 import fr.enimaloc.catapult.event.StreamOfflineEvent;
 import fr.enimaloc.catapult.event.StreamOnlineEvent;
@@ -207,7 +208,7 @@ public class TwitchEventSubService implements EventSubService {
             return;
         }
         disconnect(user);
-        if (simulatedEvents(user).size() == SUBSCRIPTIONS.size()) {
+        if (simulatedSubscriptions(user).size() == SUBSCRIPTIONS.size()) {
             log.debug("Every EventSub event of user {} is simulated — no real connection", user.getId());
             seedSimulatedState(user, true, true);
             return;
@@ -329,7 +330,7 @@ public class TwitchEventSubService implements EventSubService {
                 }
                 case "notification" -> {
                     String subscriptionType = root.path("metadata").path("subscription_type").asText();
-                    if (!injected && simulated(user, subscriptionType)) {
+                    if (!injected && simulatedNotification(user, subscriptionType, root.path("payload").path("event"))) {
                         log.debug("EventSub {} for user {} dropped — simulated", subscriptionType, user.getId());
                         return;
                     }
@@ -429,7 +430,9 @@ public class TwitchEventSubService implements EventSubService {
         new Subscription("stream.offline", "1", "broadcaster_user_id", SimulatedCalls.TWITCH_EVENTSUB_STREAM_OFFLINE),
         new Subscription("channel.update", "2", "broadcaster_user_id", SimulatedCalls.TWITCH_EVENTSUB_CHANNEL_UPDATE),
         // The streamer's outgoing raids only (no scope needed)
-        new Subscription("channel.raid", "1", "from_broadcaster_user_id", SimulatedCalls.TWITCH_EVENTSUB_CHANNEL_RAID)
+        new Subscription("channel.raid", "1", "from_broadcaster_user_id", SimulatedCalls.TWITCH_EVENTSUB_CHANNEL_RAID),
+        // Incoming raids (no scope needed)
+        new Subscription("channel.raid", "1", "to_broadcaster_user_id", SimulatedCalls.TWITCH_EVENTSUB_CHANNEL_RAID_IN)
     );
 
     /** Guest Star's types, each with the simulation key that keeps its real events out. */
@@ -447,15 +450,28 @@ public class TwitchEventSubService implements EventSubService {
             .anyMatch(sub -> SimulationGate.blocks(simulationGate, user.getId(), sub.simulationKey()));
     }
 
-    /** The types the simulation keeps out for the user: none without it. */
-    private Set<String> simulatedEvents(UserAccount user) {
-        Set<String> types = new HashSet<>();
+    /**
+     * Whether a real notification is kept out by the simulation. {@code channel.raid} has two subscriptions (outgoing
+     * and incoming): the one the raid's direction belongs to decides.
+     */
+    private boolean simulatedNotification(UserAccount user, String subscriptionType, JsonNode event) {
+        if ("channel.raid".equals(subscriptionType)) {
+            boolean outgoing = event.path("from_broadcaster_user_id").asText().equals(user.getTwitchId());
+            return SimulationGate.blocks(simulationGate, user.getId(), outgoing
+                ? SimulatedCalls.TWITCH_EVENTSUB_CHANNEL_RAID : SimulatedCalls.TWITCH_EVENTSUB_CHANNEL_RAID_IN);
+        }
+        return simulated(user, subscriptionType);
+    }
+
+    /** The subscriptions the simulation keeps out for the user: none without it. */
+    private Set<Subscription> simulatedSubscriptions(UserAccount user) {
+        Set<Subscription> kept = new HashSet<>();
         for (Subscription sub : SUBSCRIPTIONS) {
             if (SimulationGate.blocks(simulationGate, user.getId(), sub.simulationKey())) {
-                types.add(sub.type());
+                kept.add(sub);
             }
         }
-        return types;
+        return kept;
     }
 
     /**
@@ -489,10 +505,10 @@ public class TwitchEventSubService implements EventSubService {
     }
 
     private void subscribe(UserAccount user, OAuthToken token, String sessionId) {
-        Set<String> simulated = simulatedEvents(user);
+        Set<Subscription> simulated = simulatedSubscriptions(user);
         String accessToken = twitchTokenService.resolveAccessToken(token, user);
         for (Subscription sub : SUBSCRIPTIONS) {
-            if (simulated.contains(sub.type())) {
+            if (simulated.contains(sub)) {
                 continue;
             }
             String eventType = sub.type();
@@ -582,11 +598,20 @@ public class TwitchEventSubService implements EventSubService {
     }
 
     /**
-     * An outgoing raid (the subscription only asks for those; an incoming one is ignored all the same),
-     * dated by its EventSub message, else by its reception.
+     * A raid on or from the streamer's channel, dated by its EventSub message, else by its reception: an outgoing
+     * one becomes a {@link ChannelRaidedOutEvent}, an incoming one a {@link ChannelRaidedInEvent}; any other is
+     * ignored.
      */
     private void handleRaid(UserAccount user, JsonNode event, String messageTimestamp) {
-        if (!event.path("from_broadcaster_user_id").asText().equals(user.getTwitchId())) return;
+        if (!event.path("from_broadcaster_user_id").asText().equals(user.getTwitchId())) {
+            if (event.path("to_broadcaster_user_id").asText().equals(user.getTwitchId())) {
+                eventPublisher.publishEvent(new ChannelRaidedInEvent(this, user,
+                    event.path("from_broadcaster_user_id").asText(""),
+                    event.path("from_broadcaster_user_login").asText(""),
+                    event.path("from_broadcaster_user_name").asText(""), messageInstant(messageTimestamp)));
+            }
+            return;
+        }
         ChannelState state = channelStates.get(user.getId());
         eventPublisher.publishEvent(new ChannelRaidedOutEvent(this, user, state == null ? null : state.categoryId(),
             event.path("from_broadcaster_user_name").asText(""), event.path("to_broadcaster_user_id").asText(""),

@@ -416,6 +416,13 @@ $('raid-form').addEventListener('submit', (event) => {
   }));
 });
 
+$('raid-in-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  act('Incoming raid sent', () => call('POST', '/accounts/' + state.selected + '/raid-in', {
+    fromLogin: $('raid-in-login').value.trim(),
+  }));
+});
+
 $('past-search-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const q = $('past-search').value.trim();

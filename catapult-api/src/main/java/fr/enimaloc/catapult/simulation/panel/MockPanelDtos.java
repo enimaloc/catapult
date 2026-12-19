@@ -65,6 +65,9 @@ public final class MockPanelDtos {
 
     public record RaidRequest(@Nullable String toLogin) {}
 
+    /** An incoming raid from a channel outside Catapult. */
+    public record RaidInRequest(@Nullable String fromLogin) {}
+
     /** The Guest Star guests to have on air, by name, in the order they come. */
     public record GuestStarsRequest(@Nullable List<String> names) {}
 

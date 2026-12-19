@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import fr.enimaloc.catapult.domain.account.OAuthToken;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GetterConfig;
+import fr.enimaloc.catapult.event.ChannelRaidedInEvent;
 import fr.enimaloc.catapult.event.ChannelRaidedOutEvent;
 import fr.enimaloc.catapult.event.StreamOfflineEvent;
 import fr.enimaloc.catapult.event.StreamOnlineEvent;
@@ -303,6 +304,19 @@ class SimulationActionsTest {
 
         assertThat(raid().getToBroadcasterId()).isEqualTo("mock-bob");
         assertThat(raid().getFromBroadcasterName()).isEqualTo("alice");
+    }
+
+    @Test
+    void raidInInjectsIncomingRaid() {
+        actions.raidIn(user, "Foo");
+
+        assertThat(published()).filteredOn(ChannelRaidedInEvent.class::isInstance).singleElement()
+                .satisfies(e -> {
+                    ChannelRaidedInEvent raid = (ChannelRaidedInEvent) e;
+                    assertThat(raid.getUser()).isEqualTo(user);
+                    assertThat(raid.getFromBroadcasterId()).isEqualTo("sim-ext-foo");
+                    assertThat(raid.getFromBroadcasterLogin()).isEqualTo("Foo");
+                });
     }
 
     @Test
