@@ -4,6 +4,24 @@ Toutes les versions publiées de Catapult, la plus récente en premier.
 
 Ce fichier est régénéré par le bot à chaque release à partir des notes des [GitHub Releases](https://github.com/enimaloc/catapult/releases) : pour corriger une entrée, modifie les notes de la release (ou le changelog de la PR de release avant sa publication), pas ce fichier.
 
+## [v1.13.0](https://github.com/enimaloc/catapult/releases/tag/v1.13.0) - 2026-12-19
+
+### Features
+- **raid:** publish the raid recap as a channel event (1283237)
+- **dock:** relay the raid recap to the channel owner's pages (749f713)
+- **dock:** show the raid recap when no Twitchat is connected (716086b)
+- **mock:** send a sample raid recap to the dock with a raid (6a20139)
+- **dock:** merge raid recap on the OBS dock into dev (1142206)
+
+### Fixes
+- **xbox:** read a presence without any game again on every cycle (7d7a9f6)
+- **xbox:** merge empty presence re-read into dev (5c1d982)
+- **raid:** show the recap on the dock even when the other sends fail (41f42d5)
+- **dock:** drop a stale raid recap and never let one stop the switches (bc295d1)
+
+### Other
+- **dock:** check the dock renders the raid recap's slot and title (e6da766)
+
 ## [v1.12.0](https://github.com/enimaloc/catapult/releases/tag/v1.12.0) - 2026-12-19
 
 ### Features
