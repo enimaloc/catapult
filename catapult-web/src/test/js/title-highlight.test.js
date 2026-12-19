@@ -1,6 +1,9 @@
 /*
- * title-highlight.js: the stream title fields' variables, colored by a copy of the text laid over the input.
+ * title-highlight.js: the stream title fields' text, colored as the template language reads it against the field's
+ * scope by a copy of the text laid over the input, its problems as the field's error.
  */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { flush, html, load } from "./helpers.js";
 
@@ -22,15 +25,25 @@ beforeAll(() => {
 
 beforeEach(async () => {
     html("");
-    await load("title-highlight");
+    await load("template-language", "title-highlight");
 });
 
-const mirror = field => field.shadowRoot.querySelector(".title-highlight");
-const variables = field => [...mirror(field).querySelectorAll(".title-highlight-variable")].map(v => v.textContent);
+// The member's title as the Java side writes it, and one without the drops nor conditions
+const TITLE = JSON.parse(readFileSync(resolve(process.cwd(), "src/test/resources/template-scopes.json"), "utf8"))
+    .find(scope => scope.id === "title");
+const CLOSED = { ...TITLE, variables: TITLE.variables.filter(v => v.experiment !== "drops"),
+    conditions: TITLE.conditions.filter(c => c.experiment !== "drops"), conditionsAllowed: false };
 
-async function field(value, highlighted = true) {
+const mirror = field => field.shadowRoot.querySelector(".title-highlight");
+const variables = field => [...mirror(field).querySelectorAll(".template-highlight-variable:not(.template-highlight-problem)")]
+    .map(v => v.textContent);
+const problems = field => [...mirror(field).querySelectorAll(".template-highlight-problem")]
+    .map(p => [p.textContent, p.dataset.problem]);
+
+async function field(value, highlighted = true, scope = TITLE) {
     const el = document.createElement("mdui-text-field");
     if (highlighted) el.setAttribute("data-title-highlight", "");
+    if (scope) el.dataset.templateScope = JSON.stringify(scope);
     el.value = value;
     document.body.append(el);
     await flush();
@@ -38,111 +51,15 @@ async function field(value, highlighted = true) {
     return el;
 }
 
-describe("segments", () => {
-    it("cuts a title into its plain and variable parts", () => {
-        expect(window.CatapultTitleHighlight.segments("Live {{GAME}} | {{CATEGORY}} | {{ORIGINAL_TITLE}}{{TITLE}}!")).toEqual([
-            { text: "Live ", variable: false },
-            { text: "{{GAME}}", variable: true },
-            { text: " | ", variable: false },
-            { text: "{{CATEGORY}}", variable: true },
-            { text: " | ", variable: false },
-            { text: "{{ORIGINAL_TITLE}}", variable: true },
-            { text: "{{TITLE}}", variable: true },
-            { text: "!", variable: false }]);
-    });
-
-    it("leaves anything not written exactly as plain text", () => {
-        expect(window.CatapultTitleHighlight.segments("{{game}} {{ GAME }} {GAME} {{STREAMER}}")).toEqual([
-            { text: "{{game}} {{ GAME }} {GAME} {{STREAMER}}", variable: false }]);
-        expect(window.CatapultTitleHighlight.segments("")).toEqual([]);
-        expect(window.CatapultTitleHighlight.segments(null)).toEqual([]);
-    });
-
-    it("colors the drop variables too", () => {
-        expect(window.CatapultTitleHighlight.segments("{{DROP_NAME}} until {{DROP_END}}")).toEqual([
-            { text: "{{DROP_NAME}}", variable: true },
-            { text: " until ", variable: false },
-            { text: "{{DROP_END}}", variable: true }]);
-    });
-
-    it("marks a ternary's syntax, its branches' variables colored as anywhere", () => {
-        expect(window.CatapultTitleHighlight.segments("{{DROP_ENABLED ? [[[Drop]]] : [[]]}} {{GAME}} | !catapult")).toEqual([
-            { text: "{{DROP_ENABLED ? [[", variable: false, syntax: true },
-            { text: "[Drop]", variable: false },
-            { text: "]] : [[", variable: false, syntax: true },
-            { text: "]]}}", variable: false, syntax: true },
-            { text: " ", variable: false },
-            { text: "{{GAME}}", variable: true },
-            { text: " | !catapult", variable: false }]);
-    });
-
-    it("reads the operators and a ternary nested in a branch", () => {
-        expect(window.CatapultTitleHighlight.segments("{{!HAS_GAME || (IS_CUSTOM && HAS_TW) ? [[{{IS_MATURE ? [[18+ ]] : [[]]}}{{GAME}}]] : [[x]]}}")).toEqual([
-            { text: "{{!HAS_GAME || (IS_CUSTOM && HAS_TW) ? [[", variable: false, syntax: true },
-            { text: "{{IS_MATURE ? [[", variable: false, syntax: true },
-            { text: "18+ ", variable: false },
-            { text: "]] : [[", variable: false, syntax: true },
-            { text: "]]}}", variable: false, syntax: true },
-            { text: "{{GAME}}", variable: true },
-            { text: "]] : [[", variable: false, syntax: true },
-            { text: "x", variable: false },
-            { text: "]]}}", variable: false, syntax: true }]);
-    });
-
-    it("leaves a ternary the server won't read as plain text, as it will be sent", () => {
-        for (const raw of ["{{DROPS ? [[a]] : [[b]]}}", "{{DROP_ENABLED ? [[a]]}}", "{{DROP_ENABLED ? [[a]] : [[b]]",
-            "{{DROP_ENABLED && ? [[a]] : [[b]]}}"]) {
-            expect(window.CatapultTitleHighlight.segments(raw)).toEqual([{ text: raw, variable: false }]);
-        }
-        expect(window.CatapultTitleHighlight.segments("{{HAS_GAME ? [[a]] : [[b]]}} {{GAME}}").at(-1))
-            .toEqual({ text: "{{GAME}}", variable: true });
-    });
-});
-
-describe("the guest stars", () => {
-    it("colors {{GUEST_STARS}} and reads HAS_GUEST_STARS", () => {
-        expect(window.CatapultTitleHighlight.segments("{{HAS_GUEST_STARS ? [[avec {{GUEST_STARS}}]] : [[solo]]}}"))
-            .toEqual([
-                { text: "{{HAS_GUEST_STARS ? [[", variable: false, syntax: true },
-                { text: "avec ", variable: false },
-                { text: "{{GUEST_STARS}}", variable: true },
-                { text: "]] : [[", variable: false, syntax: true },
-                { text: "solo", variable: false },
-                { text: "]]}}", variable: false, syntax: true }]);
-    });
-});
-
-describe("the guest star mentions", () => {
-    it("colors {{@GUEST_STARS}} and leaves it out of the length", () => {
-        expect(window.CatapultTitleHighlight.segments("Avec {{@GUEST_STARS}}")).toEqual([
-            { text: "Avec ", variable: false },
-            { text: "{{@GUEST_STARS}}", variable: true }]);
-        expect(window.CatapultTitleHighlight.literalLength("{{@GUEST_STARS}} ok")).toBe(3);
-    });
-});
-
-describe("literalLength", () => {
-    const length = text => window.CatapultTitleHighlight.literalLength(text);
-
-    it("leaves the variables out, as catapult-api counts", () => {
-        expect(length("{{GAME}} avec {{GUEST_STARS}}")).toBe(6);
-        expect(length("{{game}} ok")).toBe(11);
-        expect(length("🎮 {{TITLE}}")).toBe(2);
-        expect(length("")).toBe(0);
-    });
-
-    it("counts a ternary by its longer branch, one sent as typed as typed", () => {
-        expect(length("{{HAS_GUEST_STARS ? [[avec {{GUEST_STARS}}]] : [[solo]]}} !")).toBe(7);
-        expect(length("{{HAS_GAME ? [[a]] : [[{{IS_MATURE ? [[bbb]] : [[]]}}]]}}")).toBe(3);
-        expect(length("{{NOPE ? [[a]] : [[b]]}}")).toBe(24);
-        expect(length("{{{GAME}}}")).toBe(2);
-    });
-});
-
 describe("the field's counter", () => {
     it("shows the text's own length out of 140", async () => {
         const el = await field("{{GAME}} avec {{GUEST_STARS}}");
         expect(el.suffix).toBe("6/140");
+    });
+
+    it("counts as typed what the member's title doesn't know, as catapult-api does", async () => {
+        expect((await field("{{NOPE ? [[a]] : [[b]]}} {{GAME}}")).suffix).toBe("25/140");
+        expect((await field("{{NOPE ? [[a]] : [[b]]}}", true, null)).suffix).toBe("1/140");
     });
 
     it("marks the field invalid past 140, its variables left out", async () => {
@@ -161,6 +78,8 @@ describe("the field's counter", () => {
 describe("the field's copy", () => {
     it("lays the text over the input, only its variables colored, once in place", async () => {
         const el = await field("Live {{GAME}} {{game}}");
+        expect(mirror(el).querySelector(".template-highlight-variable").style.color)
+            .toBe("rgb(var(--mdui-color-primary))");
 
         expect(mirror(el).textContent).toBe("Live {{GAME}} {{game}}");
         expect(variables(el)).toEqual(["{{GAME}}"]);
@@ -173,7 +92,7 @@ describe("the field's copy", () => {
         const el = await field("{{DROP_ENABLED ? [[[Drop]]] : [[]]}} {{GAME}}");
 
         expect(mirror(el).textContent).toBe("{{DROP_ENABLED ? [[[Drop]]] : [[]]}} {{GAME}}");
-        expect([...mirror(el).querySelectorAll(".title-highlight-syntax")].map(s => s.textContent))
+        expect([...mirror(el).querySelectorAll(".template-highlight-syntax")].map(s => s.textContent))
             .toEqual(["{{DROP_ENABLED ? [[", "]] : [[", "]]}}"]);
         expect(variables(el)).toEqual(["{{GAME}}"]);
     });
@@ -200,6 +119,39 @@ describe("the field's copy", () => {
         await flush();
 
         expect(mirror(el).style.opacity).toBe("0.38");
+    });
+
+    it("marks what the member's title refuses, its first problem as the field's error", async () => {
+        const el = await field("{{DROP_NAME}} {{ GAME }} {{HAS_GAME ? [[a]] : [[b]]}}", true, CLOSED);
+        el.dataset.templateProblemUnknownVariable = "Variable inconnue {0} (position {1})";
+        el.value = el.value;
+        await flush();
+
+        expect(problems(el)).toEqual([["{{DROP_NAME}}", "UNKNOWN_VARIABLE"],
+            ["{{HAS_GAME ? [[", "CONDITIONS_DISABLED"], ["a", "CONDITIONS_DISABLED"],
+            ["]] : [[", "CONDITIONS_DISABLED"], ["b", "CONDITIONS_DISABLED"], ["]]}}", "CONDITIONS_DISABLED"]]);
+        expect(variables(el)).toEqual(["{{ GAME }}"]);
+        expect(el.customValidity).toBe("Variable inconnue DROP_NAME (position 1)");
+        expect(mirror(el).querySelector(".template-highlight-problem").style.color)
+            .toBe("rgb(var(--mdui-color-error))");
+
+        el.value = "{{GAME}} {{GAME";
+        await flush();
+        expect(problems(el)).toEqual([["{{", "UNCLOSED"]]);
+        expect(el.customValidity).toBe("UNCLOSED (10)");
+
+        el.value = "{{GAME}}";
+        await flush();
+        expect(problems(el)).toEqual([]);
+        expect(el.customValidity).toBe("");
+    });
+
+    it("refuses only what no scope accepts on a field without its scope", async () => {
+        const el = await field("{{NOPE}} {{HAS_GAME ? [[a]]}}", true, null);
+
+        expect(problems(el)).toEqual([["{{HAS_GAME ? [[a]]}}", "BAD_CONDITION"]]);
+        expect(variables(el)).toEqual(["{{NOPE}}"]);
+        expect(el.customValidity).toBe("BAD_CONDITION (10)");
     });
 
     it("leaves the other text fields alone", async () => {

@@ -44,7 +44,9 @@ function page() {
                 <label><input type="checkbox" name="all-events" checked></label>
                 <label><input type="checkbox" name="event" value="stream.started"> <span>Début du stream</span></label>
                 <label><input type="checkbox" name="event" value="bot.enabled"> <span>Catapult activé</span></label>
-                <div class="webhook-discord-only"><textarea name="discordContent"></textarea></div>
+                <div class="webhook-discord-only"><label><span>Message</span><textarea name="discordContent"
+                    data-template-scope='{"id":"event:stream.started","variables":[{"name":"GAME_NAME","experiment":null}],"conditions":[{"name":"HAS_GAME","experiment":null}],"conditionsAllowed":true}'
+                    data-template-problem-unknown-variable="Variable inconnue {0}"></textarea></label></div>
                 <mdui-button id="webhook-save"></mdui-button>
                 <mdui-button id="webhook-cancel"></mdui-button>
             </form>
@@ -60,7 +62,7 @@ beforeEach(async () => {
     fetchMock = vi.fn(async () => response(200, STATE));
     globalThis.fetch = fetchMock;
     postJson = vi.fn(async () => response(204));
-    await load("channel-webhooks");
+    await load("template-language", "channel-webhooks");
     window.CatapultChannel = { baseUrl: () => "/channel/me", showError, refresh: vi.fn() };
     window.CatapultCsrf = { postJson };
 });
@@ -93,8 +95,8 @@ describe("buildRequest", () => {
     it("keeps the Discord message for Discord", () => {
         page();
         form().elements.format.value = "DISCORD";
-        form().elements.discordContent.value = "On passe sur {{gameName}}";
-        expect(CatapultWebhooks.buildRequest(form(), false).discordContent).toBe("On passe sur {{gameName}}");
+        form().elements.discordContent.value = "On passe sur {{GAME_NAME}}";
+        expect(CatapultWebhooks.buildRequest(form(), false).discordContent).toBe("On passe sur {{GAME_NAME}}");
     });
 });
 
@@ -264,5 +266,52 @@ describe("channel-webhooks", () => {
         expect(deliveries.classList.contains("hidden")).toBe(false);
         expect(deliveries.textContent).toContain("Échec (500)");
         expect(deliveries.textContent).toContain("stream.started");
+    });
+
+    it("highlights the Discord message as typed, its unknown variables marked and listed", async () => {
+        page();
+        await flush();
+        document.getElementById("webhook-add").click();
+        const content = form().elements.discordContent;
+        const problems = () => [...form().querySelectorAll(".template-problem")].map(p => p.textContent);
+        const marked = () => [...form().querySelectorAll(".template-highlight-problem")]
+            .map(p => [p.textContent, p.dataset.problem]);
+
+        content.value = "Live {{GAME_NAME}} {{NOPE}} {{HAS_GAME ? [[a]] : [[b]]}}";
+        content.dispatchEvent(new Event("input"));
+
+        const mirror = form().querySelector(".template-highlight-textarea");
+        expect(mirror.textContent).toBe(content.value);
+        expect(mirror.getAttribute("aria-hidden")).toBe("true");
+        expect([...mirror.querySelectorAll(".template-highlight-variable")].map(v => v.textContent))
+            .toEqual(["{{GAME_NAME}}", "{{NOPE}}"]);
+        expect(marked()).toEqual([["{{NOPE}}", "UNKNOWN_VARIABLE"]]);
+        expect(problems()).toEqual(["Variable inconnue NOPE"]);
+        expect(form().querySelector(".template-problems").hidden).toBe(false);
+        expect(content.validationMessage).toBe("Variable inconnue NOPE");
+        expect(content.style.color).toBe("transparent");
+
+        // a webhook opened for an edit: its saved message is checked at once
+        CatapultWebhooks.attach(document.getElementById("channel-webhooks"));
+        document.querySelector(".webhook-edit").click();
+        expect(content.value).toBe("");
+        expect(problems()).toEqual([]);
+        expect(form().querySelector(".template-problems").hidden).toBe(true);
+        expect(content.validationMessage).toBe("");
+        expect(form().querySelectorAll(".template-highlight-textarea")).toHaveLength(1);
+    });
+
+    it("shows an edited webhook's saved message highlighted", async () => {
+        fetchMock = vi.fn(async () => response(200, { ...STATE, webhooks: [{ ...STATE.webhooks[0],
+            discordContent: "{{GAME_NAME}} {{ROUND}}" }] }));
+        globalThis.fetch = fetchMock;
+        page();
+        await flush();
+
+        document.querySelector(".webhook-edit").click();
+
+        expect([...form().querySelectorAll(".template-problem")].map(p => p.textContent))
+            .toEqual(["Variable inconnue ROUND"]);
+        expect(form().querySelector(".template-highlight-textarea").textContent).toBe("{{GAME_NAME}} {{ROUND}}");
     });
 });

@@ -3207,6 +3207,14 @@ mdui-text-field[data-title-highlight].title-highlighted::part(input) {
 .webhook-events { border: 1px solid rgb(var(--mdui-color-outline-variant)); border-radius: 8px; }
 .webhook-form-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .webhook-help { font-size: 0.8125rem; color: rgb(var(--mdui-color-on-surface-variant)); margin: 0; }
+/* A template textarea (template-language.js): its colored copy under it, the textarea's own text transparent */
+.template-highlight-wrap { position: relative; display: block; }
+.template-highlight-textarea { position: absolute; inset: 0; display: block; box-sizing: border-box; overflow: hidden;
+    border: 0 solid transparent; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; }
+textarea.template-highlighted { position: relative; display: block; }
+.template-problems { display: flex; flex-direction: column; gap: 2px; font-size: 0.8125rem;
+    color: rgb(var(--mdui-color-error)); }
+.template-problems[hidden] { display: none; }
 .webhook-secret { padding: 12px; border-radius: 12px; background: rgb(var(--mdui-color-tertiary-container)); }
 .webhook-secret code { display: block; overflow-wrap: anywhere; margin: 8px 0; }
 .webhook-deliveries { display: flex; flex-direction: column; gap: 4px; font-size: 0.8125rem; }

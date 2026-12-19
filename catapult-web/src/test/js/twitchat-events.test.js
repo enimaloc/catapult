@@ -19,7 +19,7 @@ const CARD = (action = "CUSTOM_CHAT_MESSAGE", names = '{"stable":"CUSTOM_CHAT_ME
   </div>
   <p class="twitchat-payload-unavailable hidden"></p>
   <div class="twitchat-payload-form">
-    <input data-field="message" value="Hi {{gameName}}">
+    <input data-field="message" value="Hi {{GAME_NAME}}">
     <input data-field="user.name" value="Bot">
     <input data-field="col" type="number" value="2">
     <textarea data-field="extra" class="json-field">{"a":1}</textarea>
@@ -73,7 +73,7 @@ describe("reading payloads back", () => {
         expect(CatapultTwitchatEvents.payloadOf(card)).toEqual({
             action: "CUSTOM_CHAT_MESSAGE", mode: "FORM", enabled: true,
             dataJson: JSON.stringify({
-                message: "Hi {{gameName}}", user: { name: "Bot" }, col: 2, extra: { a: 1 },
+                message: "Hi {{GAME_NAME}}", user: { name: "Bot" }, col: 2, extra: { a: 1 },
                 actions: [{ label: "Stop", actionType: "url" }],
             }),
         });

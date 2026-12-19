@@ -4,7 +4,8 @@
  * an empty URL on an edit keeps the saved one, never shown again; its switch turns it on or off, back on after
  * Catapult disabled it). A creation or a new secret shows the secret once.
  * Refusals come back as a problem whose code is translated from the card's data-label-* attributes. The card sits
- * in the tab's lazy template: it is bound once, on the render or lazy build that brings it.
+ * in the tab's lazy template: it is bound once, on the render or lazy build that brings it. The Discord message is
+ * highlighted as typed (template-language.js), its problems listed under it, against its data-template-scope.
  */
 window.CatapultWebhooks = (function () {
     const ALL = "*";
@@ -72,6 +73,7 @@ window.CatapultWebhooks = (function () {
         const deliveriesBox = card.querySelector("#webhook-deliveries");
         let state = null;
         let editing = null;
+        const highlightContent = CatapultTemplate.attachTextarea(form.elements.discordContent);
 
         /** An event's name as the form's checkbox shows it, else its public name. */
         function eventLabel(type) {
@@ -180,6 +182,7 @@ window.CatapultWebhooks = (function () {
             f["all-events"].checked = events.includes(ALL);
             form.querySelectorAll('input[name="event"]').forEach(box => { box.checked = events.includes(box.value); });
             f.discordContent.value = webhook?.discordContent ?? "";
+            highlightContent();
             secretBox.classList.add("hidden");
             form.classList.remove("hidden");
             syncForm();
