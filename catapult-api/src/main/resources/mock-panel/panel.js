@@ -425,6 +425,14 @@ $('raid-in-form').addEventListener('submit', (event) => {
   }));
 });
 
+$('external-live-btn').addEventListener('click', () => {
+  act('Outside channel updated', () => call('POST', '/accounts/' + state.selected + '/external-live', {
+    fromLogin: $('raid-in-login').value.trim(),
+    categoryId: $('raid-in-category-id').value.trim(),
+    categoryName: $('raid-in-category-name').value.trim(),
+  }));
+});
+
 $('past-search-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const q = $('past-search').value.trim();

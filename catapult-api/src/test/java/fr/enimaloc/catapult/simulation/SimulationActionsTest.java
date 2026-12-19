@@ -337,6 +337,37 @@ class SimulationActionsTest {
     }
 
     @Test
+    void raidInGivesANewStreamWhenTheRaiderWasNotLiveAndKeepsItWhileLive() {
+        actions.raidIn(user, "Foo", "509658", "Just Chatting");
+        ExternalStream first = externalStreams.find("sim-ext-foo").orElseThrow();
+        actions.raidIn(user, "Foo", "33214", "Fortnite");
+        ExternalStream second = externalStreams.find("sim-ext-foo").orElseThrow();
+        actions.raidIn(user, "Foo", "", "");
+        actions.raidIn(user, "Foo", "509658", "Just Chatting");
+        ExternalStream third = externalStreams.find("sim-ext-foo").orElseThrow();
+
+        assertThat(first.streamId()).startsWith("sim-stream-sim-ext-foo-");
+        assertThat(second.streamId()).isEqualTo(first.streamId());
+        assertThat(third.streamId()).startsWith("sim-stream-sim-ext-foo-");
+        assertThat(third.startedAt()).isAfterOrEqualTo(first.startedAt());
+    }
+
+    @Test
+    void setExternalLiveMovesTheChannelWithoutRaiding() {
+        actions.setExternalLive("Foo", "509658", "Just Chatting");
+
+        assertThat(externalStreams.find("sim-ext-foo")).get().satisfies(s -> {
+            assertThat(s.categoryId()).isEqualTo("509658");
+            assertThat(s.streamId()).startsWith("sim-stream-sim-ext-foo-");
+        });
+        org.mockito.Mockito.verifyNoInteractions(publisher);
+
+        actions.setExternalLive("Foo", " ", null);
+
+        assertThat(externalStreams.find("sim-ext-foo")).isEmpty();
+    }
+
+    @Test
     void raidInWithoutACategoryTakesTheRaiderOffline() {
         actions.raidIn(user, "Foo", "509658", "Just Chatting");
         actions.raidIn(user, "Foo", " ", null);

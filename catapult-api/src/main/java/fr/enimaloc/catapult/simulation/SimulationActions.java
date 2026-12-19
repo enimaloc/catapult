@@ -191,14 +191,7 @@ public class SimulationActions {
      * @throws IllegalStateException when {@code channel.raid} (incoming) is {@code REAL} for the account
      */
     public void raidIn(UserAccount user, String fromLogin, String categoryId, String categoryName) {
-        String raiderId = "sim-ext-" + fromLogin.toLowerCase(Locale.ROOT);
-        if (categoryId == null || categoryId.isBlank()) {
-            externalStreams.setOffline(raiderId);
-        } else {
-            Instant startedAt = externalStreams.find(raiderId).map(ExternalStream::startedAt).orElseGet(Instant::now);
-            externalStreams.setLive(new ExternalStream(raiderId, "sim-stream-" + raiderId, categoryId.trim(),
-                    categoryName == null ? "" : categoryName.trim(), startedAt));
-        }
+        String raiderId = applyExternalLive(fromLogin, categoryId, categoryName);
         ObjectNode event = JsonNodeFactory.instance.objectNode()
                 .put("from_broadcaster_user_id", raiderId)
                 .put("from_broadcaster_user_login", fromLogin)
@@ -208,6 +201,31 @@ public class SimulationActions {
                 .put("to_broadcaster_user_name", InjectedEvents.login(user))
                 .put("viewers", 0);
         inject(user, "channel.raid", SimulatedCalls.TWITCH_EVENTSUB_CHANNEL_RAID_IN, event, "raid from " + fromLogin);
+    }
+
+    /**
+     * Moves a simulated channel outside Catapult live or offline without any raid: live in the given category, or
+     * offline when {@code categoryId} is blank. A channel already live keeps its stream and start instant; one that
+     * was not gets a new stream.
+     */
+    public void setExternalLive(String fromLogin, String categoryId, String categoryName) {
+        applyExternalLive(fromLogin, categoryId, categoryName);
+    }
+
+    /** Sets the live state of the simulated outside channel and returns its id. */
+    private String applyExternalLive(String fromLogin, String categoryId, String categoryName) {
+        String raiderId = SimulatedExternalStreamsClient.SIM_PREFIX + fromLogin.toLowerCase(Locale.ROOT);
+        if (categoryId == null || categoryId.isBlank()) {
+            externalStreams.setOffline(raiderId);
+            return raiderId;
+        }
+        Optional<ExternalStream> running = externalStreams.find(raiderId);
+        Instant startedAt = running.map(ExternalStream::startedAt).orElseGet(Instant::now);
+        String streamId = running.map(ExternalStream::streamId)
+                .orElseGet(() -> "sim-stream-" + raiderId + "-" + startedAt.getEpochSecond());
+        externalStreams.setLive(new ExternalStream(raiderId, streamId, categoryId.trim(),
+                categoryName == null ? "" : categoryName.trim(), startedAt));
+        return raiderId;
     }
 
     /**

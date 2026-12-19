@@ -69,6 +69,10 @@ public final class MockPanelDtos {
     public record RaidInRequest(@Nullable String fromLogin, @Nullable String categoryId,
                                 @Nullable String categoryName) {}
 
+    /** A simulated channel outside Catapult goes live in a category, or offline when the category is blank. */
+    public record ExternalLiveRequest(@Nullable String fromLogin, @Nullable String categoryId,
+                                      @Nullable String categoryName) {}
+
     /** The Guest Star guests to have on air, by name, in the order they come. */
     public record GuestStarsRequest(@Nullable List<String> names) {}
 

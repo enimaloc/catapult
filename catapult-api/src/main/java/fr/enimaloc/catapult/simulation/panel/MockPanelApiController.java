@@ -39,6 +39,7 @@ import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.LiveRequest;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.ManualCategoryRequest;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.PastSegmentRequest;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.PlayRequest;
+import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.ExternalLiveRequest;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.RaidInRequest;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.RaidRequest;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.SegmentView;
@@ -317,6 +318,18 @@ public class MockPanelApiController {
             throw new ApiProblem(ErrorCode.INVALID, "The raiding channel's login is needed");
         }
         actions.raidIn(account, body.fromLogin().trim(), blank(body.categoryId()) ? "" : body.categoryId().trim(),
+                blank(body.categoryName()) ? "" : body.categoryName().trim());
+    }
+
+    /** Moves a simulated outside channel live (or offline when the category is blank) without raiding. */
+    @PostMapping("/accounts/{id}/external-live")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void externalLive(@PathVariable UUID id, @RequestBody ExternalLiveRequest body) {
+        account(id);
+        if (blank(body.fromLogin())) {
+            throw new ApiProblem(ErrorCode.INVALID, "The outside channel's login is needed");
+        }
+        actions.setExternalLive(body.fromLogin().trim(), blank(body.categoryId()) ? "" : body.categoryId().trim(),
                 blank(body.categoryName()) ? "" : body.categoryName().trim());
     }
 
