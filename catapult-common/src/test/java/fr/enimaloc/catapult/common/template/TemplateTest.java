@@ -81,6 +81,30 @@ class TemplateTest {
         assertThat(template.literalLength()).isEqualTo(rendered.length());
     }
 
+    /** A member's own 32 KB text, written to cost the most, reads in near-linear time (parse, render, check). */
+    @Test
+    void adversarialTexts_parseRenderAndCheck_inNearLinearTime() {
+        Map<String, String> texts = new java.util.LinkedHashMap<>();
+        texts.put("16k {{", "{{".repeat(16_384));
+        texts.put("16k {{A ? [[", "{{A ? [[".repeat(4_096));
+        texts.put("10k {{ then one }}", "{{".repeat(10_000) + "a".repeat(12_000) + "}}");
+        texts.put("nested [[", "{{A ? [[ [[".repeat(2_978));
+        texts.put("quotes", "{{A==\"".repeat(5_461));
+        texts.put("brace runs", "{".repeat(16_000) + "?[[" + "}".repeat(16_000));
+        texts.put("spaces", "{{ ".repeat(10_922));
+        // warm up on a short text so the bound measures the algorithm, not the first JIT compile
+        Template.check(Template.parse("{{A ? [[x]] : [[y]]}}", true).render(VALUES), TemplateCatalog.TITLE);
+        texts.forEach((name, text) -> {
+            long start = System.nanoTime();
+            Template template = Template.parse(text, true);
+            template.render(VALUES);
+            Template.check(text, TemplateCatalog.TITLE);
+            long millis = (System.nanoTime() - start) / 1_000_000;
+            System.out.println("adversarial " + name + ": " + millis + " ms");
+            assertThat(millis).as(name).isLessThan(500);
+        });
+    }
+
     @Test
     void nodes_carryTheirPositions() {
         Template template = Template.parse("Hi {{ GAME }} {{HAS_GAME ? [[a]] : [[b]]}}", true);

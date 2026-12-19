@@ -2,7 +2,10 @@ package fr.enimaloc.catapult.common.template;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -293,7 +296,12 @@ public final class Template {
         return NUMBER.matcher(number).matches() ? new BigDecimal(number) : null;
     }
 
-    /** Reads a text, or a branch of it, into nodes; every search bounded by the end of what it reads. */
+    /**
+     * Reads a text, or a branch of it, into nodes; every search bounded by the end of what it reads. Each search a
+     * {@code {{} needs (the next {@code }}}, its matching {@code }}}, a branch's matching {@code ]]}) is answered from
+     * tables built once per text, so that a text of many {@code {{} that don't read through costs about its length,
+     * not its length squared.
+     */
     private static final class Parser {
         private final String text;
         private final boolean conditions;
@@ -301,6 +309,20 @@ public final class Template {
         private List<TemplateProblem> problems;
         /** Whether a condition is itself the problem (a title without its experiment). */
         private final boolean disabled;
+        /** From each position, where the next {@code }}}, {@code {{}, {@code ?} and {@code [[} start; -1 when none. */
+        private final int[] nextClose;
+        private final int[] nextOpen;
+        private final int[] nextQuestion;
+        private final int[] nextBranch;
+        /** From each position, the end of the run of {@code {} and of {@code ]} starting there (itself when none). */
+        private final int[] braceRunEnd;
+        private final int[] bracketRunEnd;
+        /** Read from the start as {@code [[}/{@code ]]} pairs: for a {@code [[} there, its {@code ]]}; -1 otherwise. */
+        private final int[] branchClose;
+        /** Read from the start as {@code {{}/{@code }}} pairs: the depth before each pair boundary. */
+        private final int[] braceDepth;
+        /** The {@code }}} of that reading, by the depth after them, in order. */
+        private final Map<Integer, List<Integer>> closesByDepth = new HashMap<>();
 
         Parser(String text, boolean conditions) {
             this(text, conditions, null, false);
@@ -311,6 +333,60 @@ public final class Template {
             this.conditions = conditions;
             this.problems = problems;
             this.disabled = disabled;
+            int n = text.length();
+            nextClose = new int[n + 1];
+            nextOpen = new int[n + 1];
+            nextQuestion = new int[n + 1];
+            nextBranch = new int[n + 1];
+            braceRunEnd = new int[n + 1];
+            bracketRunEnd = new int[n + 1];
+            nextClose[n] = nextOpen[n] = nextQuestion[n] = nextBranch[n] = -1;
+            braceRunEnd[n] = bracketRunEnd[n] = n;
+            for (int i = n - 1; i >= 0; i--) {
+                char ch = text.charAt(i);
+                boolean pair = i + 1 < n && text.charAt(i + 1) == ch;
+                nextClose[i] = ch == '}' && pair ? i : nextClose[i + 1];
+                nextOpen[i] = ch == '{' && pair ? i : nextOpen[i + 1];
+                nextBranch[i] = ch == '[' && pair ? i : nextBranch[i + 1];
+                nextQuestion[i] = ch == '?' ? i : nextQuestion[i + 1];
+                braceRunEnd[i] = ch == '{' ? braceRunEnd[i + 1] : i;
+                bracketRunEnd[i] = ch == ']' ? bracketRunEnd[i + 1] : i;
+            }
+            branchClose = new int[n];
+            Arrays.fill(branchClose, -1);
+            braceDepth = new int[n + 1];
+            int[] stack = new int[n / 2 + 1];
+            int top = 0;
+            int depth = 0;
+            int i = 0;
+            int bracket = 0;
+            while (i < n) {
+                // the {{ }} reading: braceDepth is only read where a pair or a single character starts
+                braceDepth[i] = depth;
+                if (text.startsWith("{{", i)) {
+                    depth++;
+                    i += 2;
+                } else if (text.startsWith("}}", i)) {
+                    depth--;
+                    closesByDepth.computeIfAbsent(depth, key -> new ArrayList<>()).add(i);
+                    i += 2;
+                } else {
+                    i++;
+                }
+            }
+            braceDepth[n] = depth;
+            // the [[ ]] reading, apart: its pairs don't line up with the braces'
+            while (bracket < n) {
+                if (text.startsWith("[[", bracket)) {
+                    stack[top++] = bracket;
+                    bracket += 2;
+                } else if (text.startsWith("]]", bracket)) {
+                    if (top > 0) branchClose[stack[--top]] = bracket;
+                    bracket += 2;
+                } else {
+                    bracket++;
+                }
+            }
         }
 
         private void report(TemplateProblem.Code code, int start, int length) {
@@ -378,10 +454,21 @@ public final class Template {
 
         /** {@code {{NAME}}} at {@code open}, spaces tolerated around the name; null otherwise. */
         private TemplateNode.Variable variable(int open, int to) {
-            int close = find("}}", open + 2, to);
+            int close = find(nextClose, open + 2, to);
             if (close < 0) return null;
-            String name = stripSpaces(text.substring(open + 2, close));
-            return NAME.matcher(name).matches() ? new TemplateNode.Variable(name, open, close + 2 - open) : null;
+            // read in place: a name, spaces around it, nothing else before the }}
+            int i = skipSpaces(open + 2, close);
+            int start = i;
+            if (text.startsWith("@GUEST_STARS", i) && i + 12 <= close) {
+                i += 12;
+            } else if (i < close && text.charAt(i) >= 'A' && text.charAt(i) <= 'Z') {
+                while (i < close && ConditionParser.isNameChar(text.charAt(i))) i++;
+            } else {
+                return null;
+            }
+            int end = i;
+            if (skipSpaces(i, close) != close) return null;
+            return new TemplateNode.Variable(text.substring(start, end), open, close + 2 - open);
         }
 
         /** {@code {{COND ? [[a]] : [[b]]}}} at {@code open}, its condition one that reads through; null otherwise. */
@@ -455,12 +542,15 @@ public final class Template {
             if (at >= to || !(text.charAt(at) >= 'A' && text.charAt(at) <= 'Z' || text.charAt(at) == '@')) {
                 return false;
             }
-            int close = find("}}", open + 2, to);
-            int next = find("{{", open + 2, to);
+            int close = find(nextClose, open + 2, to);
+            int next = find(nextOpen, open + 2, to);
             return close < 0 || next >= 0 && next < close;
         }
 
-        /** The first {@code ?} from {@code from} outside a quoted text; -1 when none. */
+        /**
+         * The first {@code ?} from {@code from} outside a quoted text; -1 when none, or when a character no condition
+         * can hold comes first outside a quoted text (what is before the {@code ?} would never read as a condition).
+         */
         private int question(int from, int to) {
             boolean quoted = false;
             for (int i = from; i < to; i++) {
@@ -471,9 +561,16 @@ public final class Template {
                     quoted = !quoted;
                 } else if (!quoted && ch == '?') {
                     return i;
+                } else if (!quoted && !inCondition(ch)) {
+                    return -1;
                 }
             }
             return -1;
+        }
+
+        /** Whether {@code ch} can be part of a condition outside its quoted texts. */
+        private static boolean inCondition(char ch) {
+            return ConditionParser.isNameChar(ch) || " @!()&|=<>-.".indexOf(ch) >= 0;
         }
 
         /**
@@ -482,6 +579,12 @@ public final class Template {
          */
         private int[] branch(int at, int to) {
             if (!startsWith("[[", at, to)) return null;
+            // A [[ the reading from the start sees as one (after a space, ? or :, always): its ]] is known
+            if (nextBranch[at] == at && (at == 0 || text.charAt(at - 1) != '[')) {
+                int close = branchClose[at];
+                if (close < 0 || close + 2 > to) return null;
+                return new int[]{at + 2, Math.min(bracketRunEnd[close + 2], to)};
+            }
             int depth = 1;
             int i = at + 2;
             while (i < to) {
@@ -510,36 +613,36 @@ public final class Template {
         private int failedConditionalEnd(int open, int to) {
             int end = matchingClose(open, to);
             if (end < 0) return -1;
-            String span = text.substring(open, end);
-            return span.indexOf('?') > 0 && span.contains("[[") ? end : -1;
+            int question = nextQuestion[open + 1];
+            int branch = nextBranch[open];
+            return question >= 0 && question < end && branch >= 0 && branch + 2 <= end ? end : -1;
         }
 
         /** The end (exclusive) of the {@code {{…}}} opened at {@code open}, nested pairs counted; -1 when unbalanced. */
         private int matchingClose(int open, int to) {
-            int depth = 0;
-            int i = open;
-            while (i < to - 1) {
-                if (startsWith("{{", i, to)) {
-                    depth++;
-                    i += 2;
-                } else if (startsWith("}}", i, to)) {
-                    depth--;
-                    i += 2;
-                    if (depth == 0) return i;
-                } else {
-                    i++;
-                }
-            }
-            return -1;
+            // The run of { it opens is read in pairs from open; after it, the reading from the start lines up again
+            // (its depth then is the depth the reading from the start has there, plus the pairs of the run)
+            int run = braceRunEnd[open];
+            // nothing but { up to the end: no }} at all
+            if (run >= to) return -1;
+            // the first }} after the run bringing the depth back to what it was before the run's pairs
+            List<Integer> closes = closesByDepth.get(braceDepth[run] - (run - open) / 2);
+            if (closes == null) return -1;
+            int first = Collections.binarySearch(closes, run);
+            if (first < 0) first = -first - 1;
+            if (first == closes.size()) return -1;
+            int close = closes.get(first);
+            return close + 2 <= to ? close + 2 : -1;
         }
 
         private boolean startsWith(String token, int at, int to) {
             return at + token.length() <= to && text.startsWith(token, at);
         }
 
-        private int find(String token, int from, int to) {
-            int at = text.indexOf(token, from);
-            return at >= 0 && at + token.length() <= to ? at : -1;
+        /** The next pair from {@code from} in {@code next}, ending by {@code to}; -1 otherwise. */
+        private static int find(int[] next, int from, int to) {
+            int at = from < next.length ? next[from] : -1;
+            return at >= 0 && at + 2 <= to ? at : -1;
         }
 
         private int skipSpaces(int i, int to) {
@@ -548,13 +651,6 @@ public final class Template {
         }
     }
 
-    private static String stripSpaces(String s) {
-        int start = 0;
-        int end = s.length();
-        while (start < end && s.charAt(start) == ' ') start++;
-        while (end > start && s.charAt(end - 1) == ' ') end--;
-        return s.substring(start, end);
-    }
 
     /** Reads a condition's text into its tree; {@link #parse()} is null when it doesn't read through. */
     private static final class ConditionParser {
@@ -663,7 +759,7 @@ public final class Template {
             return null;
         }
 
-        private static boolean isNameChar(char ch) {
+        static boolean isNameChar(char ch) {
             return ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '_';
         }
 
