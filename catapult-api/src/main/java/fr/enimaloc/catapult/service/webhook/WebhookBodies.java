@@ -40,6 +40,21 @@ public class WebhookBodies {
     private static final int DISCORD_FIELD_NAME_MAX = 256;
     private static final int DISCORD_FIELD_VALUE_MAX = 1024;
     private static final String TEST_MARK = "[test] ";
+    /** The French names of the detail fields the live events and the matches fill (see GameEventVariables). */
+    private static final Map<String, String> DETAIL_FIELD_NAMES = Map.ofEntries(
+            Map.entry("weapon", "Arme"), Map.entry("headshot", "Headshot"),
+            Map.entry("roundKill", "Kill de la manche"), Map.entry("streak", "Série"), Map.entry("kills", "Kills"),
+            Map.entry("deaths", "Morts"), Map.entry("assists", "Assists"), Map.entry("round", "Manche"),
+            Map.entry("score", "Score"), Map.entry("side", "Camp"), Map.entry("team", "Équipe"),
+            Map.entry("teammate", "Coéquipier"), Map.entry("against", "Contre"), Map.entry("by", "Par"),
+            Map.entry("byMember", "Par un membre"), Map.entry("hero", "Héros"), Map.entry("item", "Objet"),
+            Map.entry("level", "Niveau"), Map.entry("building", "Bâtiment"), Map.entry("reason", "Raison"),
+            Map.entry("snatched", "Volée"), Map.entry("ultimate", "Ultime"), Map.entry("label", "Libellé"),
+            Map.entry("champion", "Champion"), Map.entry("kda", "KDA"), Map.entry("lpDelta", "LP"),
+            Map.entry("eloDelta", "Elo"), Map.entry("ratingDelta", "Cote"), Map.entry("rank", "Rang"),
+            Map.entry("map", "Carte"), Map.entry("mode", "Mode"), Map.entry("placement", "Place"),
+            Map.entry("opponent", "Adversaire"), Map.entry("accuracy", "Précision"), Map.entry("pp", "pp"),
+            Map.entry("mvps", "MVP"), Map.entry("passed", "Réussi"));
 
     private final JsonMapper json = JsonMapper.builder().build();
     private final StreamVariables streamVariables;
@@ -188,8 +203,8 @@ public class WebhookBodies {
                 // Discord rejects the whole embed on an empty value or an oversized name or value
                 if (value != null && !value.toString().isBlank() && fields.size() < DISCORD_FIELDS_MAX) {
                     ObjectNode field = fields.addObject();
-                    field.put("name", truncate(key, DISCORD_FIELD_NAME_MAX));
-                    field.put("value", truncate(value.toString(), DISCORD_FIELD_VALUE_MAX));
+                    field.put("name", truncate(fieldName(key), DISCORD_FIELD_NAME_MAX));
+                    field.put("value", truncate(fieldValue(value), DISCORD_FIELD_VALUE_MAX));
                     field.put("inline", true);
                 }
             });
@@ -209,6 +224,26 @@ public class WebhookBodies {
         embed.put("timestamp", event.occurredAt().toString());
         body.putObject("allowed_mentions").putArray("parse");
         return body;
+    }
+
+    /**
+     * A detail field's name as an embed shows it, in French like the rest of the embed: the known keys of the live
+     * events and the matches, else the camelCase key spelled out ({@code opponentRating} → {@code Opponent rating}).
+     */
+    static String fieldName(String key) {
+        String known = DETAIL_FIELD_NAMES.get(key);
+        if (known != null) {
+            return known;
+        }
+        String spelled = key.replaceAll("([a-z0-9])([A-Z])", "$1 $2").toLowerCase(Locale.ROOT);
+        return spelled.isEmpty() ? key : Character.toUpperCase(spelled.charAt(0)) + spelled.substring(1);
+    }
+
+    private static String fieldValue(Object value) {
+        if (value instanceof Boolean yes) {
+            return yes ? "Oui" : "Non";
+        }
+        return value.toString();
     }
 
     private static String truncate(String text, int max) {
