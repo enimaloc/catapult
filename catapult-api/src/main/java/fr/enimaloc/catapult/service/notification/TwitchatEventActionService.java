@@ -3,6 +3,7 @@ package fr.enimaloc.catapult.service.notification;
 import fr.enimaloc.catapult.api.error.TemplateInvalidException;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatEventActionDto;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatValidationError;
+import fr.enimaloc.catapult.common.template.LegacyTemplates;
 import fr.enimaloc.catapult.common.template.PathProblem;
 import fr.enimaloc.catapult.common.template.TemplateCatalog;
 import fr.enimaloc.catapult.common.template.TemplateScope;
@@ -178,7 +179,7 @@ public class TwitchatEventActionService {
             Instant now = Instant.now();
             for (TwitchatNotificationEventType type : TwitchatEventDefaults.SEEDED) {
                 Map<String, Object> data = presets.containsKey(type)
-                        ? TwitchatEventDefaults.fromLegacyPreset(type, legacy(presets.get(type)))
+                        ? TwitchatEventDefaults.fromLegacyPreset(type, converted(user, type, legacy(presets.get(type))))
                         : TwitchatEventDefaults.chatMessage(type);
                 repository.save(newAction(user, type, 0, TwitchatPayloadRenderer.CHAT_MESSAGE, TwitchatPayloadMode.FORM,
                         JSON.writeValueAsString(data), true, now));
@@ -248,6 +249,21 @@ public class TwitchatEventActionService {
         } catch (IllegalArgumentException e) {
             return Map.of();
         }
+    }
+
+    /**
+     * A legacy preset's texts in the template language: written with the old event names, they render as they did
+     * (V146 converted the stored payloads, the presets of accounts not initialized yet are converted here).
+     */
+    private static Map<String, Object> converted(UserAccount user, TwitchatNotificationEventType type,
+                                                 Map<String, Object> preset) {
+        LegacyTemplates.DataConversion conversion =
+                LegacyTemplates.convertData(preset, LegacyTemplates.twitchatNames(type.name()));
+        if (conversion.unconvertible() > 0) {
+            log.warn("{} string(s) of the legacy {} Twitchat preset of {} left as they were (their render couldn't "
+                    + "be kept)", conversion.unconvertible(), type, user.getId());
+        }
+        return conversion.data();
     }
 
     private static TwitchatEventAction newAction(UserAccount user, TwitchatNotificationEventType type, int position,

@@ -8,6 +8,7 @@ import fr.enimaloc.catapult.common.twitchat.TwitchatCatalog;
 import fr.enimaloc.catapult.common.twitchat.TwitchatPayloadValidator;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatEventAction;
+import fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatPayloadMode;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatWidgetSettings;
 import fr.enimaloc.catapult.repository.twitchat.TwitchatEventActionRepository;
@@ -219,6 +220,35 @@ class TwitchatEventActionServiceTest {
                 .singleElement().satisfies(a -> assertThat(a.getDataJson()).contains("Custom live"));
         assertThat(settings.isEventActionsInitialized()).isTrue();
         verify(widgetSettingsRepository).save(settings);
+    }
+
+    @Test
+    void ensureInitialized_convertsALegacyPresetsTexts_toTheTemplateLanguage() {
+        when(widgetSettingsRepository.findById(user.getId())).thenReturn(Optional.of(settings));
+        when(repository.existsByUser(user)).thenReturn(false);
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class))).thenReturn(true);
+        doAnswer(invocation -> {
+            RowCallbackHandler handler = invocation.getArgument(1);
+            java.sql.ResultSet rs = org.mockito.Mockito.mock(java.sql.ResultSet.class);
+            when(rs.getString("event_type")).thenReturn("CATEGORY_CHANGED_MANUALLY");
+            when(rs.getString("payload_json")).thenReturn("{\"message\":\"Now {{gameName}} on {{ channel }} "
+                    + "{{HAS_GAME ? [[a]] : [[b]]}}\",\"actions\":[{\"label\":\"{{previousGameName}}\","
+                    + "\"url\":\"{{baseUrl}}/a/{{action:BIND_GAME_CATEGORY}}\"}]}");
+            handler.processRow(rs);
+            return null;
+        }).when(jdbc).query(anyString(), any(RowCallbackHandler.class), eq(user.getId()));
+
+        service.ensureInitialized(user);
+
+        ArgumentCaptor<TwitchatEventAction> saved = ArgumentCaptor.forClass(TwitchatEventAction.class);
+        verify(repository, atLeastOnce()).save(saved.capture());
+        assertThat(saved.getAllValues())
+                .filteredOn(a -> a.getEventType() == TwitchatNotificationEventType.CATEGORY_CHANGED_MANUALLY)
+                .singleElement().satisfies(a -> assertThat(a.getDataJson())
+                        .contains("Now {{GAME_NAME}} on {{ CHANNEL }} \\\\{{HAS_GAME ? [[a]] : [[b]]}}")
+                        .contains("\"label\":\"{{PREVIOUS_GAME_NAME}}\"")
+                        .contains("{{BASE_URL}}/a/{{action:BIND_GAME_CATEGORY}}")
+                        .doesNotContain("gameName", "channel", "baseUrl"));
     }
 
     @Test
