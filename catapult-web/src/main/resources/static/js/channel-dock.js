@@ -125,7 +125,12 @@ window.CatapultDock = (function () {
 
     /** Shows the recap of a raid for RECAP_MS, unless a Twitchat is there to show it. */
     function showRecap(data) {
-        if (!Array.isArray(data?.lines) || window.CatapultTwitchat?.isTwitchatConnected?.()) return;
+        if (!Array.isArray(data?.lines)) return;
+        // Twitchat shows this one: a recap of an earlier raid would now be out of date
+        if (window.CatapultTwitchat?.isTwitchatConnected?.()) {
+            dropRecap();
+            return;
+        }
         clearTimeout(recapTimer);
         recap = { data, until: Date.now() + RECAP_MS };
         recapTimer = setTimeout(dropRecap, RECAP_MS);
@@ -138,8 +143,23 @@ window.CatapultDock = (function () {
         renderRecap();
     }
 
-    /** Fills the recap's slot from its template, with text only: names come from Twitch. */
+    /**
+     * Fills the recap's slot; a recap it can't show is dropped rather than thrown, so it never stops
+     * wire() from wiring the dock's switches.
+     */
     function renderRecap() {
+        try {
+            fillRecap();
+        } catch (error) {
+            console.warn("[dock] raid recap not shown:", error);
+            recap = null;
+            clearTimeout(recapTimer);
+            byId("obs-dock-raid-slot")?.replaceChildren();
+        }
+    }
+
+    /** Fills the recap's slot from its template, with text only: names come from Twitch. */
+    function fillRecap() {
         const slot = byId("obs-dock-raid-slot");
         const template = byId("obs-dock-raid-template");
         if (!slot || !template) return;

@@ -473,6 +473,25 @@ describe("the recap of a raid on the channel", () => {
         expect(slot().children).toHaveLength(0);
     });
 
+    it("drops the shown recap when the next raid comes while Twitchat is connected", () => {
+        dock();
+        CatapultDock.apply("RaidRecapEvent", RECAP);
+        twitchat = true;
+        CatapultDock.apply("RaidRecapEvent", { ...RECAP, raider: "Alice" });
+
+        expect(slot().children).toHaveLength(0);
+    });
+
+    it("never stops the switches being wired over a malformed recap", async () => {
+        dock();
+        CatapultDock.apply("RaidRecapEvent", { ...RECAP, lines: [null] });
+        dock();
+        flip(byId("obs-dock-tw-enabled"));
+        await vi.runAllTimersAsync();
+
+        expect(postJson).toHaveBeenCalledWith("/channel/enimaloc/settings/tws", { enabled: true, blockedTws: [] });
+    });
+
     it("hides it after 5 minutes", () => {
         dock();
         CatapultDock.apply("RaidRecapEvent", RECAP);
