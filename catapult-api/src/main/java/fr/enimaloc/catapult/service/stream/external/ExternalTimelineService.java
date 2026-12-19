@@ -28,6 +28,9 @@ public class ExternalTimelineService {
     /** How long a raider stays under watch after a raid. */
     static final Duration WATCH = Duration.ofDays(30);
 
+    /** A running period older than this is not trusted when Helix cannot confirm it. */
+    static final Duration STALE_AFTER = Duration.ofHours(48);
+
     private final WatchedRaiderRepository watched;
     private final ExternalStreamSegmentRepository segments;
     private final ExternalStreamsClient client;
@@ -82,28 +85,36 @@ public class ExternalTimelineService {
     }
 
     /**
-     * The recap of the channel's live. {@code full} uses the watched periods of the running stream when there are
-     * some; otherwise (and for the preview) the current Helix category stands for the whole live, as a single line.
-     * Empty when the channel is offline, when Helix cannot be read, or when there is nothing to say.
+     * The recap of the channel's live, built from what Helix says is live now. {@code full} uses the watched periods
+     * of that very stream when there are some; otherwise (and for the preview) the current Helix category stands for
+     * the whole live, as a single line. Offline gives nothing. When Helix cannot be read, {@code full} falls back on
+     * a running period started within {@link #STALE_AFTER}. Empty when there is nothing to say.
      */
     @Transactional(readOnly = true)
     public Optional<SessionRecap> recap(String twitchId, boolean full, Instant until) {
-        if (full) {
-            Optional<ExternalStreamSegment> running = segments.findByTwitchIdAndEndedAtIsNull(twitchId);
-            if (running.isPresent()) {
-                List<ExternalStreamSegment> periods = segments
-                        .findByTwitchIdAndStreamIdOrderByStartedAtAsc(twitchId, running.get().getStreamId());
-                return nonEmpty(SessionRecap.of(periods, until));
-            }
-        }
         ExternalStream live;
         try {
             live = client.liveStreams(Set.of(twitchId)).get(twitchId);
         } catch (ExternalStreamsUnavailableException e) {
-            return Optional.empty();
+            if (!full) {
+                return Optional.empty();
+            }
+            Instant oldest = clock.instant().minus(STALE_AFTER);
+            return segments.findByTwitchIdAndEndedAtIsNull(twitchId)
+                    .filter(running -> !running.getStartedAt().isBefore(oldest))
+                    .flatMap(running -> nonEmpty(SessionRecap.of(
+                            segments.findByTwitchIdAndStreamIdOrderByStartedAtAsc(twitchId, running.getStreamId()),
+                            until)));
         }
         if (live == null) {
             return Optional.empty();
+        }
+        if (full) {
+            List<ExternalStreamSegment> periods = segments
+                    .findByTwitchIdAndStreamIdOrderByStartedAtAsc(twitchId, live.streamId());
+            if (!periods.isEmpty()) {
+                return nonEmpty(SessionRecap.of(periods, until));
+            }
         }
         return nonEmpty(SessionRecap.of(
                 List.of(new RecapPeriod.SinglePeriod(live.categoryId(), live.categoryName(), live.startedAt())),

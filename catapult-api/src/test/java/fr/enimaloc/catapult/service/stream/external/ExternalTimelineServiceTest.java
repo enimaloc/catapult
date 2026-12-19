@@ -138,19 +138,33 @@ class ExternalTimelineServiceTest {
         ExternalStreamSegment first = segment("s1", "c1", "Chess", NOW.minus(Duration.ofHours(2)),
                 NOW.minus(Duration.ofHours(1)));
         ExternalStreamSegment second = segment("s1", "c2", "Doom", NOW.minus(Duration.ofHours(1)), null);
-        when(segments.findByTwitchIdAndEndedAtIsNull("t1")).thenReturn(Optional.of(second));
+        when(client.liveStreams(Set.of("t1"))).thenReturn(Map.of("t1", live("s1", "c2", "Doom")));
         when(segments.findByTwitchIdAndStreamIdOrderByStartedAtAsc("t1", "s1")).thenReturn(List.of(first, second));
 
         Optional<SessionRecap> recap = service.recap("t1", true, NOW);
 
         assertThat(recap).isPresent();
         assertThat(recap.get().lines()).hasSize(2);
-        verify(client, never()).liveStreams(any());
+    }
+
+    @Test
+    void fullRecapIgnoresPeriodsOfAnotherStream() {
+        ExternalStreamSegment old = segment("A", "c1", "Chess", NOW.minus(Duration.ofHours(5)), null);
+        when(segments.findByTwitchIdAndEndedAtIsNull("t1")).thenReturn(Optional.of(old));
+        when(segments.findByTwitchIdAndStreamIdOrderByStartedAtAsc("t1", "A")).thenReturn(List.of(old));
+        when(segments.findByTwitchIdAndStreamIdOrderByStartedAtAsc("t1", "B")).thenReturn(List.of());
+        when(client.liveStreams(Set.of("t1"))).thenReturn(Map.of("t1", live("B", "c2", "Doom")));
+
+        Optional<SessionRecap> recap = service.recap("t1", true, NOW);
+
+        assertThat(recap).isPresent();
+        assertThat(recap.get().lines()).hasSize(1);
+        assertThat(recap.get().lines().get(0).categoryName()).isEqualTo("Doom");
     }
 
     @Test
     void fullRecapFallsBackToHelixWithoutPeriods() {
-        when(segments.findByTwitchIdAndEndedAtIsNull("t1")).thenReturn(Optional.empty());
+        when(segments.findByTwitchIdAndStreamIdOrderByStartedAtAsc("t1", "s1")).thenReturn(List.of());
         when(client.liveStreams(Set.of("t1"))).thenReturn(Map.of("t1", live("s1", "c1", "Chess")));
 
         Optional<SessionRecap> recap = service.recap("t1", true, NOW);
@@ -173,17 +187,37 @@ class ExternalTimelineServiceTest {
 
     @Test
     void offlineRaiderGivesNoRecap() {
-        when(segments.findByTwitchIdAndEndedAtIsNull("t1")).thenReturn(Optional.empty());
         when(client.liveStreams(Set.of("t1"))).thenReturn(Map.of());
 
         assertThat(service.recap("t1", true, NOW)).isEmpty();
     }
 
     @Test
-    void helixUnavailableGivesNoRecap() {
-        when(segments.findByTwitchIdAndEndedAtIsNull("t1")).thenReturn(Optional.empty());
+    void helixUnavailableUsesRecentOpenPeriod() {
+        ExternalStreamSegment running = segment("s1", "c1", "Chess", NOW.minus(Duration.ofHours(3)), null);
         when(client.liveStreams(Set.of("t1"))).thenThrow(new ExternalStreamsUnavailableException("down"));
+        when(segments.findByTwitchIdAndEndedAtIsNull("t1")).thenReturn(Optional.of(running));
+        when(segments.findByTwitchIdAndStreamIdOrderByStartedAtAsc("t1", "s1")).thenReturn(List.of(running));
+
+        Optional<SessionRecap> recap = service.recap("t1", true, NOW);
+
+        assertThat(recap).isPresent();
+        assertThat(recap.get().lines()).hasSize(1);
+    }
+
+    @Test
+    void helixUnavailableIgnoresOldOpenPeriod() {
+        ExternalStreamSegment running = segment("s1", "c1", "Chess", NOW.minus(Duration.ofHours(49)), null);
+        when(client.liveStreams(Set.of("t1"))).thenThrow(new ExternalStreamsUnavailableException("down"));
+        when(segments.findByTwitchIdAndEndedAtIsNull("t1")).thenReturn(Optional.of(running));
 
         assertThat(service.recap("t1", true, NOW)).isEmpty();
+    }
+
+    @Test
+    void helixUnavailableGivesNoPreview() {
+        when(client.liveStreams(Set.of("t1"))).thenThrow(new ExternalStreamsUnavailableException("down"));
+
+        assertThat(service.recap("t1", false, NOW)).isEmpty();
     }
 }
