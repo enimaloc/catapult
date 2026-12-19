@@ -562,6 +562,18 @@ class XboxGameGetterTest {
     }
 
     @Test
+    void friendVariantWithoutFriendAccountSaysSo() {
+        when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
+        when(realtime.variantFor(user.getId())).thenReturn(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.FRIEND);
+        when(realtime.friendAccountConfigured()).thenReturn(false);
+        doReturn(presence(HALO), titlehub("Game", "9NP1P1WFS0LB")).when(responseSpec).body(Map.class);
+
+        JsonNode entry = TraceProbe.entryAfter(user, () -> getter.getCurrentGame(user));
+
+        assertThat(entry.at("/details/friendAccount").asString()).isEqualTo("missing");
+    }
+
+    @Test
     void noRealtimeStateUsesRestEveryCycle() {
         when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
         doReturn(presence(HALO), titlehub("Game", "9NP1P1WFS0LB"), presence(HALO)).when(responseSpec).body(Map.class);

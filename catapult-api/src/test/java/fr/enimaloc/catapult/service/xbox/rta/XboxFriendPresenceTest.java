@@ -1,0 +1,98 @@
+package fr.enimaloc.catapult.service.xbox.rta;
+
+import fr.enimaloc.catapult.domain.account.UserAccount;
+import fr.enimaloc.catapult.repository.account.UserAccountRepository;
+import fr.enimaloc.catapult.service.xbox.XboxUserTokenService;
+import fr.enimaloc.catapult.site.SiteRole;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class XboxFriendPresenceTest {
+
+    private final XboxRealtimePresence realtime = mock(XboxRealtimePresence.class);
+    private final UserAccountRepository users = mock(UserAccountRepository.class);
+    private final XboxUserTokenService tokenService = mock(XboxUserTokenService.class);
+    private final SiteRole siteRole = mock(SiteRole.class);
+    private final List<XboxFriendConnection> built = new ArrayList<>();
+    private final Set<UUID> followed = new HashSet<>();
+
+    private final UserAccount friend = new UserAccount();
+    private final UUID a = UUID.randomUUID();
+    private final UUID b = UUID.randomUUID();
+
+    @BeforeEach
+    void setup() {
+        friend.setId(UUID.randomUUID());
+        when(siteRole.isActive()).thenReturn(true);
+        when(users.findById(friend.getId())).thenReturn(Optional.of(friend));
+        when(tokenService.getToken(friend)).thenReturn(Optional.of(new XboxUserTokenService.XstsSession("t", "h", "999")));
+    }
+
+    private XboxFriendPresence presence(String friendAccountId) {
+        XboxFriendPresence presence = new XboxFriendPresence(realtime, users, tokenService, siteRole, friendAccountId);
+        presence.connectionFactory = (onClosed, tap) -> {
+            XboxFriendConnection connection = mock(XboxFriendConnection.class);
+            when(connection.followed()).thenAnswer(i -> Set.copyOf(followed));
+            org.mockito.Mockito.doAnswer(i -> followed.add(i.getArgument(0))).when(connection).follow(any(), any());
+            org.mockito.Mockito.doAnswer(i -> followed.remove(i.getArgument(0))).when(connection).unfollow(any());
+            built.add(connection);
+            return connection;
+        };
+        return presence;
+    }
+
+    @Test
+    void noFriendAccount_opensNothing() {
+        when(realtime.membersIn(XboxPresenceVariant.FRIEND)).thenReturn(Map.of(a, "111"));
+        XboxFriendPresence presence = presence("");
+
+        presence.reconcile();
+
+        assertThat(presence.configured()).isFalse();
+        assertThat(built).isEmpty();
+    }
+
+    @Test
+    void subscribesEachFriendMember() {
+        when(realtime.membersIn(XboxPresenceVariant.FRIEND)).thenReturn(Map.of(a, "111", b, "222"));
+        XboxFriendPresence presence = presence(friend.getId().toString());
+
+        presence.reconcile();
+
+        assertThat(built).hasSize(1);
+        verify(built.getFirst()).start(any());
+        verify(built.getFirst()).follow(a, "111");
+        verify(built.getFirst()).follow(b, "222");
+    }
+
+    @Test
+    void memberLeavingIsUnsubscribed_andNoMemberClosesTheSocket() {
+        when(realtime.membersIn(XboxPresenceVariant.FRIEND)).thenReturn(Map.of(a, "111", b, "222"));
+        XboxFriendPresence presence = presence(friend.getId().toString());
+        presence.reconcile();
+
+        when(realtime.membersIn(XboxPresenceVariant.FRIEND)).thenReturn(Map.of(a, "111"));
+        presence.reconcile();
+        verify(built.getFirst()).unfollow(b);
+        verify(built.getFirst(), never()).unfollow(a);
+
+        when(realtime.membersIn(XboxPresenceVariant.FRIEND)).thenReturn(Map.of());
+        presence.reconcile();
+        verify(built.getFirst()).close();
+    }
+}

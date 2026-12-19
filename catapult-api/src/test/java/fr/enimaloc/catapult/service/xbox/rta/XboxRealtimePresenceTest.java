@@ -135,6 +135,18 @@ class XboxRealtimePresenceTest {
     }
 
     @Test
+    void membersInGivesEachMembersXuid() {
+        UserAccount a = member("1");
+        when(gate.variantOf(a)).thenReturn(XboxPresenceVariant.FRIEND);
+        UserAccount b = member("2");
+
+        manager.reconcile();
+
+        assertThat(manager.membersIn(XboxPresenceVariant.FRIEND)).isEqualTo(Map.of(a.getId(), "1"));
+        assertThat(manager.membersIn(XboxPresenceVariant.DEVICES)).containsOnlyKeys(b.getId());
+    }
+
+    @Test
     void keepsAnOpenConnection() {
         member("1");
 

@@ -139,6 +139,9 @@ public class XboxGameGetter implements GameGetter {
      */
     private List<XboxActiveTitle> activeTitles(UserAccount user, XboxUserTokenService.XstsSession session) {
         XboxPresenceVariant variant = variantOf(user);
+        if (variant == XboxPresenceVariant.FRIEND && realtimePresence.map(r -> !r.friendAccountConfigured()).orElse(true)) {
+            DetectionTrace.detail("friendAccount", "missing");
+        }
         Optional<XboxPresenceState> state = realtimePresence.flatMap(realtime -> realtime.stateFor(user.getId()));
         // Debug mode only watches: it reads the presence the same way as without it
         boolean fresh = FreshDetection.required() || (dryRuns != null && dryRuns.isActive(user.getId()));

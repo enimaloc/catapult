@@ -1,6 +1,5 @@
 package fr.enimaloc.catapult.service.xbox.rta;
 
-import fr.enimaloc.catapult.service.xbox.XboxPresenceDetails;
 import fr.enimaloc.catapult.service.xbox.XboxUserTokenService;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
@@ -261,14 +260,8 @@ public class XboxRtaConnection {
         }
     }
 
-    /** Stores the titles a {@code richpresence} payload carries; one this cannot read only marks a change. */
     private void storeRichPresence(JsonNode data) {
-        if (data == null || !data.isObject() || !(data.has("presenceDetails") || data.has("presenceState"))) {
-            state.markDirty();
-            return;
-        }
-        state.storeRealtime(XboxPresenceDetails.activeTitles(data.get("presenceDetails"), excludedTitleIds),
-            "rta-richpresence");
+        RichPresencePayload.store(state, data, excludedTitleIds, "rta-richpresence");
     }
 
     /** The debug log never holds up nor breaks the socket. */

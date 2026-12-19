@@ -123,6 +123,34 @@ public class XboxRealtimePresence {
             .register(meterRegistry);
     }
 
+    /** Whether the Catapult friend account is set ({@code xbox.friend-account-id}), read by the getter's trace. */
+    @org.springframework.beans.factory.annotation.Value("${xbox.friend-account-id:}")
+    void setFriendAccountId(String id) {
+        friendAccountConfigured = id != null && !id.isBlank();
+    }
+
+    private volatile boolean friendAccountConfigured;
+
+    public boolean friendAccountConfigured() {
+        return friendAccountConfigured;
+    }
+
+    /** The titles never counted as a game (the getter's blacklist). */
+    public Set<String> excludedTitleIds() {
+        return excludedTitleIds;
+    }
+
+    /** The members of {@code variant} whose socket opened, with their xuid. */
+    public Map<UUID, String> membersIn(XboxPresenceVariant variant) {
+        Map<UUID, String> result = new java.util.HashMap<>();
+        members.forEach((id, member) -> {
+            if (member.variant == variant && member.xuid != null) {
+                result.put(id, member.xuid);
+            }
+        });
+        return Map.copyOf(result);
+    }
+
     /** The member's variant as of the last reconcile; {@link XboxPresenceVariant#CONTROL} without a socket. */
     public XboxPresenceVariant variantFor(UUID userId) {
         Member member = members.get(userId);
@@ -226,6 +254,7 @@ public class XboxRealtimePresence {
             member.variant == XboxPresenceVariant.RICHPRESENCE);
         self[0] = connection;
         member.connection = connection;
+        member.xuid = session.get().xuid();
         member.clearRetry();
         member.renewAt = tokenService.expiryOf(user.getId())
             .map(expiry -> expiry.minus(XboxUserTokenService.RENEW_BEFORE_EXPIRY))
@@ -289,6 +318,8 @@ public class XboxRealtimePresence {
         private final XboxPresenceState state = new XboxPresenceState();
         /** Only touched by reconcile, which holds the manager's lock; read by the getter. */
         private volatile XboxPresenceVariant variant;
+        /** The member's xuid, known once a socket opened for them. */
+        private volatile String xuid;
         private volatile XboxRtaConnection connection;
         /** Only touched by reconcile, which holds the manager's lock. */
         private Instant renewAt;
