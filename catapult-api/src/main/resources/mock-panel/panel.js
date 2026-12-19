@@ -688,14 +688,15 @@ function renderXboxTimelines(comparison, from, to) {
       const start = new Date(sample.at).getTime();
       const next = samples[i + 1];
       const end = next ? new Date(next.at).getTime() : Math.min(to.getTime(), start + 60000);
-      if (!sample.gameId && sample.source !== 'unavailable') return;
-      const block = el('span', {class: sample.source === 'unavailable' ? 'unavailable' : null});
+      const skipped = sample.source === 'unavailable' || sample.source === 'unidentified';
+      if (!sample.gameId && !skipped) return;
+      const block = el('span', {class: skipped ? 'unavailable' : null});
       block.style.left = ((start - from.getTime()) / span * 100) + '%';
       block.style.width = (Math.max(0, end - start) / span * 100) + '%';
       if (sample.gameId) block.style.background = gameColour(sample.gameId);
       // Game names come from Xbox: text only
       block.title = new Date(sample.at).toLocaleTimeString() + ' — '
-        + (sample.source === 'unavailable' ? 'skipped' : (sample.gameName || sample.gameId)) + ' (' + sample.source + ')';
+        + (skipped ? 'skipped' : (sample.gameName || sample.gameId)) + ' (' + sample.source + ')';
       track.append(block);
     });
     return el('div', {class: 'xbox-line'},

@@ -90,4 +90,36 @@ class XboxComparisonReportTest {
         assertThat(report.byVariant().get("enabled").unavailable()).isEqualTo(1);
         assertThat(report.referenceVariant()).isEqualTo("enabled");
     }
+
+    @Test
+    void aVariantThatMissesAWholeSession_isNullThere_andOnTimeOnTheNextOne() {
+        cycle(0, null, null, null);
+        cycle(1, "halo", null, "halo");
+        cycle(4, null, null, null);
+        cycle(20, null, "halo", null);
+        cycle(21, "halo", "halo", "halo");
+
+        XboxComparisonReport.Report report = XboxComparisonReport.of(samples, "enabled");
+
+        assertThat(report.transitions()).hasSize(3);
+        assertThat(report.transitions().get(0).lagSecondsByVariant()).containsEntry("richpresence", null);
+        assertThat(report.transitions().get(1).lagSecondsByVariant()).containsEntry("richpresence", null);
+        assertThat(report.transitions().get(2).firstSeen()).isEqualTo(T0.plusSeconds(20 * 60));
+        assertThat(report.transitions().get(2).lagSecondsByVariant())
+            .containsEntry("richpresence", 0L).containsEntry("enabled", 60L).containsEntry("peoplehub", 60L);
+        // It never showed the game, so it never showed it too long
+        assertThat(report.byVariant().get("richpresence").overhangSeconds()).isZero();
+    }
+
+    @Test
+    void unidentifiedCyclesAreSkippedNotEnds() {
+        cycle(0, "halo", "halo", "halo");
+        samples.add(new XboxComparisonSamples.Sample(T0.plusSeconds(60), devices, "enabled", null, null, "unidentified"));
+        cycle(2, "halo", "halo", "halo");
+
+        XboxComparisonReport.Report report = XboxComparisonReport.of(samples, "enabled");
+
+        assertThat(report.transitions()).isEmpty();
+        assertThat(report.byVariant().get("enabled").unavailable()).isEqualTo(1);
+    }
 }

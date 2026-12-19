@@ -41,6 +41,9 @@ public final class XboxComparisonReport {
      */
     public record VariantStats(int flaps, long overhangSeconds, int unavailable) {}
 
+    /** Cycles that read nothing: Xbox unreachable, or a title it could not name. */
+    private static final java.util.Set<String> SKIPPED = java.util.Set.of("unavailable", "unidentified");
+
     public record Report(String referenceVariant, Map<String, VariantStats> byVariant, List<Transition> transitions) {}
 
     private record Change(Instant at, String variant, String kind, String gameId) {}
@@ -64,7 +67,7 @@ public final class XboxComparisonReport {
         Map<String, Integer> unavailable = new HashMap<>();
         for (XboxComparisonSamples.Sample sample : samples) {
             byVariant.computeIfAbsent(sample.variant(), v -> new ArrayList<>());
-            if ("unavailable".equals(sample.source())) {
+            if (SKIPPED.contains(sample.source())) {
                 unavailable.merge(sample.variant(), 1, Integer::sum);
             } else {
                 byVariant.get(sample.variant()).add(sample);
@@ -100,16 +103,23 @@ public final class XboxComparisonReport {
         });
         changes.sort(Comparator.comparing(Change::at));
 
-        // Each variant's change joins the earliest same change it has not joined yet, else opens a new one
+        // Each variant's change joins the latest same change it has not joined yet, unless a different change came
+        // after it: then the variant missed that one (a whole short session, say) and this change opens a new one
         List<Open> open = new ArrayList<>();
         Map<String, Instant> lastChangeOf = new HashMap<>();
         for (Change change : changes) {
             Instant since = lastChangeOf.getOrDefault(change.variant(), Instant.MIN);
-            Open joined = open.stream()
-                .filter(t -> t.kind.equals(change.kind()) && t.gameId.equals(change.gameId()))
-                .filter(t -> !t.lags.containsKey(change.variant()) && !t.firstSeen.isBefore(since))
-                .findFirst()
-                .orElse(null);
+            Open joined = null;
+            for (int i = open.size() - 1; i >= 0; i--) {
+                Open t = open.get(i);
+                if (!t.kind.equals(change.kind()) || !t.gameId.equals(change.gameId())) {
+                    break;
+                }
+                if (!t.lags.containsKey(change.variant()) && !t.firstSeen.isBefore(since)) {
+                    joined = t;
+                    break;
+                }
+            }
             if (joined == null) {
                 joined = new Open(change.at(), change.kind(), change.gameId());
                 open.add(joined);
@@ -127,7 +137,8 @@ public final class XboxComparisonReport {
                 Long lag = t.lags.get(variant);
                 boolean inTime = lag != null && lag <= WINDOW.toSeconds();
                 lags.put(variant, inTime ? lag : null);
-                if (t.kind.equals("end")) {
+                // Only a variant still showing the game when it first ended showed it too long
+                if (t.kind.equals("end") && (lag != null || t.gameId.equals(gameAt(byVariant.get(variant), t.firstSeen)))) {
                     overhang.merge(variant, inTime ? lag : WINDOW.toSeconds(), Long::sum);
                 }
             }
@@ -142,5 +153,17 @@ public final class XboxComparisonReport {
                 unavailable.getOrDefault(variant, 0)));
         }
         return new Report(referenceVariant, stats, transitions);
+    }
+
+    /** The game {@code samples} (oldest first) showed at {@code at}; null for none or before the first sample. */
+    private static String gameAt(List<XboxComparisonSamples.Sample> samples, Instant at) {
+        String game = null;
+        for (XboxComparisonSamples.Sample sample : samples) {
+            if (sample.at().isAfter(at)) {
+                break;
+            }
+            game = sample.gameId();
+        }
+        return game;
     }
 }
