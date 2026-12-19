@@ -74,6 +74,17 @@ class ExternalRaidRecapListenerTest {
     }
 
     @Test
+    void theDockGetsTheRecapEvenWhenTwitchatFails() {
+        when(premium.isPremium(target)).thenReturn(true);
+        org.mockito.Mockito.doThrow(new IllegalStateException("twitchat down"))
+                .when(dispatcher).onRaidedByExternal(any(), any(), any(), any());
+
+        listener.onRaid(raid());
+
+        verify(channelEvents).raidRecapReceived(target.getId(), "RaiderA", true, recap, false);
+    }
+
+    @Test
     void freeMemberGetsPreviewWithoutWatching() {
         when(premium.isPremium(target)).thenReturn(false);
         when(premiumUiGate.isRolledOutFor(target)).thenReturn(true);

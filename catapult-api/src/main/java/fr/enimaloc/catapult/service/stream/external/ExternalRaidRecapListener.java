@@ -63,8 +63,9 @@ public class ExternalRaidRecapListener {
                 return;
             }
             String hint = !premium && premiumUiGate.isRolledOutFor(target) ? PREMIUM_HINT : "";
-            dispatcher.onRaidedByExternal(target, name, recap.get(), hint);
+            // The dock first: it stands in for Twitchat, so a failure of the Twitchat dispatch must not cost it
             channelEvents.raidRecapReceived(target.getId(), name, true, recap.get(), !hint.isEmpty());
+            dispatcher.onRaidedByExternal(target, name, recap.get(), hint);
         } catch (RuntimeException e) {
             log.warn("Could not send the recap of the external raider {} to user {}", event.getFromBroadcasterId(),
                     target.getId(), e);

@@ -57,8 +57,9 @@ public class RaidRecapListener {
             }
             String raiderName = event.getFromBroadcasterName();
             String shownName = raiderName == null || raiderName.isBlank() ? raider.getTwitchUsername() : raiderName;
-            outboundEvents.raidedByMember(target.get(), raider.getTwitchUsername(), shownName, recap);
+            // The dock first: it stands in for Twitchat, so a failure of the outbound events must not cost it
             channelEvents.raidRecapReceived(target.get().getId(), shownName, false, recap, false);
+            outboundEvents.raidedByMember(target.get(), raider.getTwitchUsername(), shownName, recap);
         } catch (RuntimeException e) {
             log.warn("Could not send the session recap of user {} to the raided channel {}", raider.getId(),
                     event.getToBroadcasterId(), e);

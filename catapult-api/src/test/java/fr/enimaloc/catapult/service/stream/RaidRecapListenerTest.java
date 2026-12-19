@@ -109,6 +109,19 @@ class RaidRecapListenerTest {
     }
 
     @Test
+    void theDockGetsTheRecapEvenWhenTheOutboundEventFails() {
+        when(timeline.currentSession(raider)).thenReturn(List.of(
+                segment("1", "Factorio", "Factorio", RAID.minus(Duration.ofMinutes(45)), null)));
+        org.mockito.Mockito.doThrow(new IllegalStateException("webhook queue down"))
+                .when(dispatcher).raidedByMember(any(), any(), any(), any());
+
+        listener.onRaid(raid("target-id"));
+
+        verify(channelEvents).raidRecapReceived(eq(target.getId()), eq("RaiderA"), eq(false), any(SessionRecap.class),
+                eq(false));
+    }
+
+    @Test
     void recapStopsAtTheRaidInstant() {
         when(timeline.currentSession(raider)).thenReturn(List.of(
                 segment("1", "Factorio", "Factorio", RAID.minus(Duration.ofMinutes(45)), null)));
