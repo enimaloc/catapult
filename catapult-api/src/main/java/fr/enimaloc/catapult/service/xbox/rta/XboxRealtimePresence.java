@@ -8,6 +8,7 @@ import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.service.debug.DebugExchangeRecorder;
 import fr.enimaloc.catapult.service.debug.DebugMemberRegistry;
 import fr.enimaloc.catapult.service.debug.RawExchange;
+import fr.enimaloc.catapult.service.xbox.XboxLinkHolder;
 import fr.enimaloc.catapult.service.xbox.XboxUserTokenService;
 import fr.enimaloc.catapult.simulation.SimulatedCalls;
 import fr.enimaloc.catapult.simulation.SimulationGate;
@@ -223,10 +224,24 @@ public class XboxRealtimePresence {
         pings.shutdownNow();
     }
 
+    /**
+     * A real member, or a fictitious account that borrows another's Xbox link (the simulation's comparison), whose
+     * presence call is real and whose link holder has an Xbox token.
+     */
     private boolean eligible(UserAccount user) {
-        return !SimulationGate.isFictitious(user)
+        UserAccount holder = linkHolder.holderOf(user);
+        boolean borrows = !holder.getId().equals(user.getId());
+        return (borrows || !SimulationGate.isFictitious(user))
             && !SimulationGate.blocks(simulationGate, user.getId(), SimulatedCalls.XBOX_PRESENCE)
-            && tokens.findByUserAndProvider(user, OAuthToken.Provider.XBOX).isPresent();
+            && tokens.findByUserAndProvider(holder, OAuthToken.Provider.XBOX).isPresent();
+    }
+
+    /** Whose link serves a member: their own outside the simulation. */
+    private XboxLinkHolder linkHolder = XboxLinkHolder.SELF;
+
+    @Autowired(required = false)
+    public void setLinkHolder(XboxLinkHolder linkHolder) {
+        this.linkHolder = linkHolder;
     }
 
     private void keepOpen(UserAccount user, Member member, Instant now) {
@@ -243,7 +258,8 @@ public class XboxRealtimePresence {
             return;
         }
 
-        Optional<XboxUserTokenService.XstsSession> session = tokenService.getToken(user);
+        UserAccount holder = linkHolder.holderOf(user);
+        Optional<XboxUserTokenService.XstsSession> session = tokenService.getToken(holder);
         if (session.isEmpty()) {
             member.scheduleRetry(now);
             return;
@@ -256,7 +272,7 @@ public class XboxRealtimePresence {
         member.connection = connection;
         member.xuid = session.get().xuid();
         member.clearRetry();
-        member.renewAt = tokenService.expiryOf(user.getId())
+        member.renewAt = tokenService.expiryOf(holder.getId())
             .map(expiry -> expiry.minus(XboxUserTokenService.RENEW_BEFORE_EXPIRY))
             .orElse(null);
         connection.start(session.get());

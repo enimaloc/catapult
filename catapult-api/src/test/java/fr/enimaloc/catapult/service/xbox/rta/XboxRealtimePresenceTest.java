@@ -147,6 +147,30 @@ class XboxRealtimePresenceTest {
     }
 
     @Test
+    void borrowerUsesTheSourceToken_butItsOwnState_andTwoBorrowersShareOneSource() {
+        UserAccount source = new UserAccount();
+        source.setId(UUID.randomUUID());
+        source.setTwitchId("m900");
+        when(tokens.findByUserAndProvider(source, OAuthToken.Provider.XBOX)).thenReturn(Optional.of(new OAuthToken()));
+        when(tokenService.getToken(source)).thenReturn(Optional.of(new XboxUserTokenService.XstsSession("t", "h", "777")));
+        UserAccount a = member("m1");
+        UserAccount b = member("m2");
+        when(tokens.findByUserAndProvider(a, OAuthToken.Provider.XBOX)).thenReturn(Optional.empty());
+        when(tokens.findByUserAndProvider(b, OAuthToken.Provider.XBOX)).thenReturn(Optional.empty());
+        when(simulation.getIfAvailable()).thenReturn(null);
+        manager.setLinkHolder(user -> user.getTwitchId().startsWith("m") && !user.equals(source) ? source : user);
+
+        manager.reconcile();
+
+        assertThat(built).hasSize(2);
+        verify(tokenService, times(2)).getToken(source);
+        verify(tokenService, never()).getToken(a);
+        assertThat(manager.stateFor(a.getId())).isPresent();
+        assertThat(manager.stateFor(a.getId()).get()).isNotSameAs(manager.stateFor(b.getId()).get());
+        assertThat(manager.membersIn(XboxPresenceVariant.DEVICES)).containsEntry(a.getId(), "777");
+    }
+
+    @Test
     void keepsAnOpenConnection() {
         member("1");
 

@@ -58,6 +58,40 @@ class SimulationRegistryTest {
     }
 
     @Test
+    void borrowingAccountMayGoReal_whenTheSourceHasAToken() {
+        UUID sourceId = UUID.randomUUID();
+        UserAccount source = account("m99");
+        source.setId(sourceId);
+        when(accounts.findById(sourceId)).thenReturn(Optional.of(source));
+        SimulationRegistry registry = registry();
+
+        assertThat(registry.realAllowed(fictitiousId, SimulatedCalls.XBOX_PRESENCE)).isFalse();
+        registry.setBorrowedXbox(fictitiousId, sourceId);
+        assertThat(registry.borrowedXbox(fictitiousId)).contains(sourceId);
+        assertThat(registry.realAllowed(fictitiousId, SimulatedCalls.XBOX_PRESENCE)).isFalse();
+
+        when(tokens.findByUserAndProvider(source, OAuthToken.Provider.XBOX)).thenReturn(Optional.of(new OAuthToken()));
+        assertThat(registry.realAllowed(fictitiousId, SimulatedCalls.XBOX_PRESENCE)).isTrue();
+        assertThat(registry.realAllowed(fictitiousId, SimulatedCalls.STEAM_PRESENCE)).isFalse();
+        registry.set(fictitiousId, SimulatedCalls.XBOX_PRESENCE, CallSetting.real());
+
+        SimulationRegistry reloaded = registry();
+        assertThat(reloaded.borrowedXbox(fictitiousId)).contains(sourceId);
+        assertThat(reloaded.setting(fictitiousId, SimulatedCalls.XBOX_PRESENCE).mode()).isEqualTo(CallSetting.Mode.REAL);
+
+        reloaded.setBorrowedXbox(fictitiousId, null);
+        assertThat(reloaded.borrowedXbox(fictitiousId)).isEmpty();
+    }
+
+    @Test
+    void oldStateFileWithoutBorrowsLoads() throws Exception {
+        Files.writeString(dir.resolve("simulation.json"),
+                "{\"global\":{},\"accounts\":{},\"data\":{},\"admins\":[],\"converted\":[]}");
+
+        assertThat(registry().borrowedXbox(fictitiousId)).isEmpty();
+    }
+
+    @Test
     void fictitious_account_defaults_to_ok() {
         SimulationRegistry registry = registry();
 

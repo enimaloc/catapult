@@ -8,6 +8,7 @@ import fr.enimaloc.catapult.service.debug.DetectionTrace;
 import fr.enimaloc.catapult.service.metrics.ExternalApiObservations;
 import fr.enimaloc.catapult.service.dryrun.DryRunRegistry;
 import fr.enimaloc.catapult.service.xbox.XboxActiveTitle;
+import fr.enimaloc.catapult.service.xbox.XboxLinkHolder;
 import fr.enimaloc.catapult.service.xbox.XboxPresenceDetails;
 import fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant;
 import fr.enimaloc.catapult.service.xbox.XboxUserTokenService;
@@ -87,6 +88,14 @@ public class XboxGameGetter implements GameGetter {
         }
     }
 
+    /** Whose link serves a member: their own outside the simulation. */
+    private XboxLinkHolder linkHolder = XboxLinkHolder.SELF;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setLinkHolder(XboxLinkHolder linkHolder) {
+        this.linkHolder = linkHolder;
+    }
+
     @Override
     public String name() {
         return "Xbox";
@@ -94,11 +103,12 @@ public class XboxGameGetter implements GameGetter {
 
     @Override
     public Optional<DetectedGame> getCurrentGame(UserAccount user) {
-        if (oAuthTokenRepository.findByUserAndProvider(user, OAuthToken.Provider.XBOX).isEmpty()) {
+        UserAccount holder = linkHolder.holderOf(user);
+        if (oAuthTokenRepository.findByUserAndProvider(holder, OAuthToken.Provider.XBOX).isEmpty()) {
             DetectionTrace.reason("no linked Xbox token");
             return Optional.empty();
         }
-        Optional<XboxUserTokenService.XstsSession> token = tokenService.getToken(user);
+        Optional<XboxUserTokenService.XstsSession> token = tokenService.getToken(holder);
         if (token.isEmpty()) {
             DetectionTrace.reason("token refresh failed");
             return Optional.empty();
