@@ -10,5 +10,7 @@ public enum TwitchatNotificationEventType {
     /** A Catapult notification, for members who opted in to receiving them in Twitchat. */
     NOTIFICATION,
     /** Another Catapult member raided this one: what the raider streamed during their session. */
-    RAIDED_BY_MEMBER
+    RAIDED_BY_MEMBER,
+    /** A channel outside Catapult raided this member: an approximate recap of its session, read from Helix. */
+    RAIDED_BY_EXTERNAL
 }

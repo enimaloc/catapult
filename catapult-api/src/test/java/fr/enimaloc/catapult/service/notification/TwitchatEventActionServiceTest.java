@@ -152,7 +152,7 @@ class TwitchatEventActionServiceTest {
 
         ArgumentCaptor<TwitchatEventAction> saved = ArgumentCaptor.forClass(TwitchatEventAction.class);
         verify(repository, atLeastOnce()).save(saved.capture());
-        assertThat(saved.getAllValues()).hasSize(7)
+        assertThat(saved.getAllValues()).hasSize(8)
                 .allSatisfy(a -> assertThat(a.getAction()).isEqualTo("CUSTOM_CHAT_MESSAGE"));
         assertThat(saved.getAllValues()).filteredOn(a -> a.getEventType() == STREAM_STARTED)
                 .singleElement().satisfies(a -> assertThat(a.getDataJson()).contains("Custom live"));
@@ -168,7 +168,7 @@ class TwitchatEventActionServiceTest {
 
         service.ensureInitialized(user);
 
-        verify(repository, org.mockito.Mockito.times(7)).save(any());
+        verify(repository, org.mockito.Mockito.times(8)).save(any());
         verify(jdbc, never()).query(anyString(), any(RowCallbackHandler.class), eq(user.getId()));
     }
 
@@ -187,7 +187,7 @@ class TwitchatEventActionServiceTest {
 
         service.ensureInitialized(user);
 
-        verify(repository, org.mockito.Mockito.times(7)).save(any());
+        verify(repository, org.mockito.Mockito.times(8)).save(any());
         assertThat(settings.isEventActionsInitialized()).isTrue();
     }
 

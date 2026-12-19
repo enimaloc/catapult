@@ -44,6 +44,7 @@ public final class SimulatedCalls {
     public static final CallKey TWITCH_EVENTSUB_STREAM_OFFLINE = new CallKey(EVENTSUB, "stream-offline", ACCOUNT);
     public static final CallKey TWITCH_EVENTSUB_CHANNEL_UPDATE = new CallKey(EVENTSUB, "channel-update", ACCOUNT);
     public static final CallKey TWITCH_EVENTSUB_CHANNEL_RAID = new CallKey(EVENTSUB, "channel-raid", ACCOUNT);
+    public static final CallKey TWITCH_EVENTSUB_CHANNEL_RAID_IN = new CallKey(EVENTSUB, "channel-raid-in", ACCOUNT);
     /** A chat message the panel writes on the channel; the real chat is read by its own service. */
     public static final CallKey TWITCH_EVENTSUB_CHAT_MESSAGE = new CallKey(EVENTSUB, "chat-message", ACCOUNT);
     /** A Guest Star session beginning or ending ({@code channel.guest_star_session.begin}/{@code .end}). */
@@ -89,7 +90,7 @@ public final class SimulatedCalls {
             TWITCH_CHAT_CONNECT, TWITCH_CHAT_SEND_MESSAGE, TWITCH_CHAT_TIMEOUT, TWITCH_CHAT_BAN, TWITCH_CHAT_UNBAN,
             TWITCH_CHAT_STREAM_INFO, TWITCH_CHAT_USER_PROFILE, TWITCH_CHAT_FOLLOWED_AT, TWITCH_CHAT_SHOUTOUT,
             TWITCH_EVENTSUB_STREAM_ONLINE, TWITCH_EVENTSUB_STREAM_OFFLINE, TWITCH_EVENTSUB_CHANNEL_UPDATE,
-            TWITCH_EVENTSUB_CHANNEL_RAID, TWITCH_EVENTSUB_CHAT_MESSAGE,
+            TWITCH_EVENTSUB_CHANNEL_RAID, TWITCH_EVENTSUB_CHANNEL_RAID_IN, TWITCH_EVENTSUB_CHAT_MESSAGE,
             TWITCH_EVENTSUB_GUEST_STAR_SESSION, TWITCH_EVENTSUB_GUEST_STAR_GUEST,
             TWITCH_APP_CATEGORY_SEARCH, TWITCH_APP_APP_TOKEN, TWITCH_APP_BOT_REFRESH,
             STEAM_PRESENCE, STEAM_PROFILE_STATUS, STEAM_OWNED_GAMES,

@@ -522,6 +522,8 @@ POST,/api/internal/mock/accounts/{id}/play,unmapped,,401,PASS,PASS,PASS,PASS,PAS
 POST,/api/internal/mock/accounts/{id}/stop-playing,unmapped,,401,PASS,PASS,PASS,PASS,PASS,401
 POST,/api/internal/mock/accounts/{id}/manual-category,unmapped,,401,PASS,PASS,PASS,PASS,PASS,401
 POST,/api/internal/mock/accounts/{id}/raid-out,unmapped,,401,PASS,PASS,PASS,PASS,PASS,401
+POST,/api/internal/mock/accounts/{id}/raid-in,unmapped,,401,PASS,PASS,PASS,PASS,PASS,401
+POST,/api/internal/mock/accounts/{id}/external-live,unmapped,,401,PASS,PASS,PASS,PASS,PASS,401
 GET,/api/internal/mock/accounts/{id}/games,unmapped,,401,PASS,PASS,PASS,PASS,PASS,401
 GET,/api/internal/mock/games/resolve,unmapped,,401,PASS,PASS,PASS,PASS,PASS,401
 GET,/api/internal/mock/calls,unmapped,,401,PASS,PASS,PASS,PASS,PASS,401
