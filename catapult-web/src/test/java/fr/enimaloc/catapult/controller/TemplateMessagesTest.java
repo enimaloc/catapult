@@ -42,6 +42,7 @@ class TemplateMessagesTest {
         for (TemplateProblem.Code code : TemplateProblem.Code.values()) {
             keys.add(ApiErrorText.TEMPLATE_PROBLEM_PREFIX + code.name());
         }
+        keys.add(ApiErrorText.TEMPLATE_PROBLEMS_MORE);
         try (InputStream in = TemplateMessagesTest.class.getResourceAsStream("/templates/fragments/template-help.html")) {
             assertThat(in).as("template-help.html").isNotNull();
             Matcher matcher = HELP_KEY.matcher(new String(in.readAllBytes(), StandardCharsets.UTF_8));
@@ -62,6 +63,16 @@ class TemplateMessagesTest {
         assertThat(missing).as("missing in " + bundle).isEmpty();
         assertThat(keys()).contains("template.var.GAME_NAME", "template.var.@GUEST_STARS", "template.cond.HAS_TW",
                 "template.var.ACHIEVEMENT_NAME", "template.problem.UNKNOWN_VARIABLE");
+    }
+
+    /** TITLE is the title before the change in a title, and the one on Twitch now in an event message. */
+    @ParameterizedTest
+    @ValueSource(strings = {"messages.properties", "messages_en.properties", "messages_fr.properties"})
+    void theTitleVariable_isToldForTheTitleAndForTheEvents(String bundle) throws IOException {
+        String title = load(bundle).getProperty("template.var.TITLE");
+
+        assertThat(title).contains("Twitch");
+        assertThat(title.toLowerCase(java.util.Locale.ROOT)).containsAnyOf("before", "avant");
     }
 
     @ParameterizedTest

@@ -21,6 +21,8 @@ public class ApiErrorText {
 
     /** The message of each template problem's code: {@code template.problem.UNKNOWN_VARIABLE}. */
     public static final String TEMPLATE_PROBLEM_PREFIX = "template.problem.";
+    /** The line after the listed problems when catapult-api listed only some: how many more ({@code {0}}). */
+    public static final String TEMPLATE_PROBLEMS_MORE = "template.problems.more";
 
     private final MessageSource messages;
 
@@ -58,7 +60,8 @@ public class ApiErrorText {
     /**
      * The problems a {@link ErrorCode#TEMPLATE_INVALID} lists ({@code problems}: {@code {code, start, length, name,
      * path}}), each in its {@code template.problem.<code>} message with its name and its position from 1; a code
-     * without a message reads as itself. Empty for any other error, or one listing none.
+     * without a message reads as itself, and a last line tells how many more there are when catapult-api listed only
+     * some ({@code moreProblems}). Empty for any other error, or one listing none.
      */
     public List<TemplateProblemText> templateProblems(ApiError error, Locale locale) {
         if (error == null || error.code() != ErrorCode.TEMPLATE_INVALID || error.problem() == null) {
@@ -78,6 +81,12 @@ public class ApiErrorText {
                     new Object[]{name == null ? "" : name, position}, null, locale);
             problems.add(new TemplateProblemText(string(problem.get("path")),
                     text == null ? code + (name == null ? "" : " " + name) + " (" + position + ")" : text));
+        }
+        JsonNode more = error.problem().get("moreProblems");
+        if (!problems.isEmpty() && more != null && more.isNumber() && more.asInt() > 0) {
+            String count = String.valueOf(more.asInt());
+            String text = messages.getMessage(TEMPLATE_PROBLEMS_MORE, new Object[]{count}, null, locale);
+            problems.add(new TemplateProblemText(null, text == null ? "+" + count : text));
         }
         return problems;
     }

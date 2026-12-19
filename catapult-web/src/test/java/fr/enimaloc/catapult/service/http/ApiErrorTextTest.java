@@ -63,6 +63,21 @@ class ApiErrorTextTest {
     }
 
     @Test
+    void templateInvalid_listingOnlySomeProblems_endsWithHowManyMore() {
+        messages.addMessage("template.problem.UNCLOSED", Locale.ENGLISH, "Never closed (position {1})");
+        messages.addMessage(ApiErrorText.TEMPLATE_PROBLEMS_MORE, Locale.ENGLISH, "+{0} more");
+        ApiError error = new ApiError(ErrorCode.TEMPLATE_INVALID, "Invalid template", tools.jackson.databind.json
+                .JsonMapper.builder().build().readTree("{\"code\":\"template_invalid\",\"problems\":[{\"code\":"
+                        + "\"UNCLOSED\",\"start\":0}],\"moreProblems\":12}"));
+
+        assertThat(text.templateProblems(error, Locale.ENGLISH)).containsExactly(
+                new ApiErrorText.TemplateProblemText(null, "Never closed (position 1)"),
+                new ApiErrorText.TemplateProblemText(null, "+12 more"));
+        assertThat(text.templateLines(templateInvalid("[{\"code\":\"UNCLOSED\",\"start\":0}]"), Locale.ENGLISH))
+                .containsExactly("Never closed (position 1)");
+    }
+
+    @Test
     void templateInvalid_listingNothing_isItsCodesMessage_andOtherErrorsListNoProblem() {
         messages.addMessage("api.error.template_invalid", Locale.ENGLISH, "Invalid template");
 

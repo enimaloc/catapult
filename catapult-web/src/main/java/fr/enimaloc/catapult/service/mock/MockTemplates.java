@@ -30,11 +30,15 @@ final class MockTemplates {
     private MockTemplates() {
     }
 
+    /** The most problems a refusal lists. */
+    static final int MAX_LISTED = 50;
+
     /** The refusal listing {@code problems}; null when there are none. */
     static ApiError refusal(List<PathProblem> problems) {
         if (problems.isEmpty()) return null;
         List<Map<String, Object>> listed = new ArrayList<>();
-        for (PathProblem found : problems) {
+        // as catapult-api's TemplateInvalidException: the first MAX_LISTED, then how many more
+        for (PathProblem found : problems.subList(0, Math.min(problems.size(), MAX_LISTED))) {
             TemplateProblem p = found.problem();
             Map<String, Object> problem = new LinkedHashMap<>();
             problem.put("code", p.code().name());
@@ -49,6 +53,7 @@ final class MockTemplates {
         body.put(ErrorCode.PROPERTY, ErrorCode.TEMPLATE_INVALID.code());
         body.put("detail", "Invalid template");
         body.put("problems", listed);
+        if (problems.size() > MAX_LISTED) body.put("moreProblems", problems.size() - MAX_LISTED);
         return new ApiError(ErrorCode.TEMPLATE_INVALID, "Invalid template", JSON.valueToTree(body));
     }
 
