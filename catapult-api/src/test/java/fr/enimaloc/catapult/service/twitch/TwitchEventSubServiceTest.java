@@ -256,8 +256,8 @@ class TwitchEventSubServiceTest {
             """, false);
 
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(streamStateService, templateStates, eventPublisher);
+        order.verify(templateStates).seedGoLive(user, "Going live", "33214", "Factorio", true);
         order.verify(streamStateService).setLive(user, true);
-        order.verify(templateStates).recordChannelUpdate(user, "Going live", "33214", "Factorio", true);
         order.verify(eventPublisher).publishEvent(any(StreamOnlineEvent.class));
     }
 
@@ -275,7 +275,7 @@ class TwitchEventSubServiceTest {
 
         verify(streamStateService).setLive(user, true);
         verify(eventPublisher).publishEvent(any(StreamOnlineEvent.class));
-        verify(templateStates, org.mockito.Mockito.never()).recordChannelUpdate(any(), any(), any(), any(),
+        verify(templateStates, org.mockito.Mockito.never()).seedGoLive(any(), any(), any(), any(),
             org.mockito.ArgumentMatchers.anyBoolean());
     }
 
@@ -490,7 +490,8 @@ class TwitchEventSubServiceTest {
         service.handleMessage(user, token, message, false);
 
         verify(streamCatchUp).reconcile(user, Optional.of(new fr.enimaloc.catapult.service.stream.StreamCatchUp
-            .LiveStream("42", java.time.Instant.parse("2026-11-03T10:00:00Z"))));
+            .LiveStream("42", java.time.Instant.parse("2026-11-03T10:00:00Z"),
+                new fr.enimaloc.catapult.service.stream.StreamCatchUp.GoLive(null, "", "", false))));
     }
 
     @Test

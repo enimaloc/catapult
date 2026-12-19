@@ -86,6 +86,35 @@ class StreamTemplateStatesTest {
     }
 
     @Test
+    void seedGoLive_writesBeforeTheStreamIsMarkedLive() {
+        when(streamStateService.isLive(user)).thenReturn(false);
+
+        states.seedGoLive(user, "Going live", "33214", "Factorio", true);
+
+        verify(repository).upsertChannelUpdate(org.mockito.ArgumentMatchers.eq(user.getId()),
+                org.mockito.ArgumentMatchers.eq("Going live"), org.mockito.ArgumentMatchers.eq("33214"),
+                org.mockito.ArgumentMatchers.eq("Factorio"), org.mockito.ArgumentMatchers.eq(true), any());
+    }
+
+    @Test
+    void seedGoLive_failureIsOnlyLogged() {
+        org.mockito.Mockito.doThrow(new IllegalStateException("db")).when(repository)
+                .upsertChannelUpdate(any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any());
+
+        states.seedGoLive(user, "t", "1", "c", false);
+    }
+
+    @Test
+    void aFailedCategoryWrite_isOnlyLogged_soABindingApplyIsNeverRolledBack() {
+        org.mockito.Mockito.doThrow(new IllegalStateException("db")).when(repository).upsertCategoryApplied(any(),
+                any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anyBoolean(),
+                org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anyBoolean(),
+                org.mockito.ArgumentMatchers.anyBoolean(), any());
+
+        states.recordCategoryApplied(user, binding());
+    }
+
+    @Test
     void channelUpdate_isOneAtomicUpsert() {
         states.recordChannelUpdate(user, "Chat", "509658", "Just Chatting", true);
 

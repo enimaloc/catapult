@@ -341,10 +341,10 @@ public class TwitchEventSubService implements EventSubService {
                         case "stream.online" -> {
                             JsonNode onlineEvent = root.path("payload").path("event");
                             boolean alreadyHandled = alreadyRecordedAsOngoing(user, onlineEvent);
-                            streamStateService.setLive(user, true);
-                            // Before the online event, whose messages read the state: what the streamer set up
-                            // before going live is what the stream starts with
+                            // Before the stream is marked live (which announces it) and the online event: their
+                            // messages read the state, and what the streamer set up beforehand is what it starts with
                             seedStreamState(user);
+                            streamStateService.setLive(user, true);
                             if (alreadyHandled) {
                                 log.debug("EventSub stream.online for user {} already handled — not published again",
                                     user.getId());
@@ -616,7 +616,7 @@ public class TwitchEventSubService implements EventSubService {
         try {
             if (simulated(user, "channel.update")) return;
             oAuthTokenRepository.findByUserAndProvider(user, OAuthToken.Provider.TWITCH)
-                .ifPresent(token -> initChannelState(user, twitchTokenService.resolveAccessToken(token, user)));
+                .ifPresent(token -> initChannelState(user, twitchTokenService.resolveAccessToken(token, user), true));
         } catch (RuntimeException e) {
             log.warn("Could not read the channel of user {} at go-live: {}", user.getId(), e.getMessage());
         }
@@ -624,6 +624,11 @@ public class TwitchEventSubService implements EventSubService {
 
     /** Reads the channel's state from Helix and remembers it; {@code false} when nothing could be read. */
     private boolean initChannelState(UserAccount user, String accessToken) {
+        return initChannelState(user, accessToken, false);
+    }
+
+    /** {@code goingLive}: the stream state is seeded before the stream is marked live, not recorded as an update. */
+    private boolean initChannelState(UserAccount user, String accessToken, boolean goingLive) {
         try {
             String raw = restClient.get()
                 .uri(HELIX_CHANNELS_API + "?broadcaster_id=" + user.getTwitchId())
@@ -644,8 +649,13 @@ public class TwitchEventSubService implements EventSubService {
                 }
             }
             channelStates.put(user.getId(), new ChannelState(categoryId, categoryName, cclIds));
-            templateStates.recordChannelUpdate(user, data.path("title").asText(null), categoryId, categoryName,
-                !cclIds.isEmpty());
+            if (goingLive) {
+                templateStates.seedGoLive(user, data.path("title").asText(null), categoryId, categoryName,
+                    !cclIds.isEmpty());
+            } else {
+                templateStates.recordChannelUpdate(user, data.path("title").asText(null), categoryId, categoryName,
+                    !cclIds.isEmpty());
+            }
             channelStateWarnedUsers.remove(user.getId());
             log.debug("Initialized channel state for user {}: category={}, ccls={}", user.getId(), categoryId, cclIds);
             return true;
@@ -690,7 +700,10 @@ public class TwitchEventSubService implements EventSubService {
         String startedAt = stream.path("started_at").asText("");
         if (id.isBlank() || startedAt.isBlank()) return Optional.empty();
         try {
-            return Optional.of(new StreamCatchUp.LiveStream(id, Instant.parse(startedAt)));
+            StreamCatchUp.GoLive seed = new StreamCatchUp.GoLive(stream.path("title").asText(null),
+                stream.path("game_id").asText(""), stream.path("game_name").asText(""),
+                stream.path("is_mature").asBoolean(false));
+            return Optional.of(new StreamCatchUp.LiveStream(id, Instant.parse(startedAt), seed));
         } catch (java.time.format.DateTimeParseException e) {
             return Optional.empty();
         }

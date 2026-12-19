@@ -69,7 +69,17 @@ public class StreamTemplateStates {
      */
     public void recordChannelUpdate(UserAccount user, String title, String categoryId, String categoryName,
                                     boolean mature) {
-        write(user, () -> repository.upsertChannelUpdate(user.getId(), title, categoryId, categoryName, mature,
+        write(user, true, () -> repository.upsertChannelUpdate(user.getId(), title, categoryId, categoryName, mature,
+                Instant.now()));
+    }
+
+    /**
+     * The stream is about to be announced live: what the channel has now, written before it is marked live (the
+     * messages of the start read it) hence without the live check. A row left by a stream that then never goes live
+     * is removed by the next stream end, or replaced by the next start.
+     */
+    public void seedGoLive(UserAccount user, String title, String categoryId, String categoryName, boolean mature) {
+        write(user, false, () -> repository.upsertChannelUpdate(user.getId(), title, categoryId, categoryName, mature,
                 Instant.now()));
     }
 
@@ -95,7 +105,7 @@ public class StreamTemplateStates {
                 && !binding.getTws().isEmpty();
         boolean custom = source != null && source.startsWith(CustomBinding.SOURCE_NAME_PREFIX);
         boolean incomplete = CategoryChain.INCOMPLETE_FALLBACK_SOURCE.equals(source);
-        write(user, () -> repository.upsertCategoryApplied(user.getId(), game, binding.getTwitchGameId(),
+        write(user, true, () -> repository.upsertCategoryApplied(user.getId(), game, binding.getTwitchGameId(),
                 binding.getTwitchGameName(), cclSent, custom, incomplete, tw, noGame, Instant.now()));
     }
 
@@ -110,8 +120,8 @@ public class StreamTemplateStates {
         }
     }
 
-    private void write(UserAccount user, Runnable upsert) {
-        if (!streamStateService.isLive(user)) return;
+    private void write(UserAccount user, boolean requireLive, Runnable upsert) {
+        if (requireLive && !streamStateService.isLive(user)) return;
         try {
             upsert.run();
         } catch (RuntimeException e) {
