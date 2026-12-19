@@ -57,10 +57,15 @@ public class MockAdminController {
     private static final String REDIRECT_LOGIN = "redirect:/auth/login";
     private static final String REDIRECT_ADMIN = "redirect:/mock/admin";
     private static final String RAIDED_BY_MEMBER = "RAIDED_BY_MEMBER";
+    private static final String RAIDED_BY_EXTERNAL = "RAIDED_BY_EXTERNAL";
     /** What a raid by a member sent by hand tells: the session of the spec's example. */
     private static final Map<String, String> SAMPLE_RAID = Map.of("raider", "MockRaider",
             "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)\n- Games+Demos (MOLTYN) (1h45)",
             "sessionDuration", "5h15");
+    /** The same for a raid by a channel outside Catapult, with the premium hint. */
+    private static final Map<String, String> SAMPLE_EXTERNAL_RAID = Map.of("raider", "MockExternalRaider",
+            "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)", "sessionDuration", "3h30",
+            "premiumHint", "Historique complet avec Catapult Premium.");
 
     private final MockApiService mockApiService;
     private final ApplicationEventPublisher eventPublisher;
@@ -352,6 +357,8 @@ public class MockAdminController {
         Map<String, String> variables = new HashMap<>(Map.of("gameName", gameName, "previousGameName", previousGameName));
         if (RAIDED_BY_MEMBER.equals(event)) {
             variables.putAll(SAMPLE_RAID);
+        } else if (RAIDED_BY_EXTERNAL.equals(event)) {
+            variables.putAll(SAMPLE_EXTERNAL_RAID);
         }
         int sent = mockApiService.dispatchTwitchatEvent(event, variables);
         redirect.addFlashAttribute("twitchatResult", sent == 0

@@ -49,6 +49,10 @@ public final class TwitchatDefaultPayloads {
             // {{games}}: one line per (category, game) of the raider's session, see SessionRecap#gamesText.
             Map.entry(TwitchatNotificationEventType.RAIDED_BY_MEMBER, new TwitchatDefaultPayload(
                     "Pendant sa session de stream, {{raider}} a joué à :\n{{games}}", "message", "raid", "Catapult",
+                    new LinkedHashMap<>())),
+            // Same lines, but approximate (read from Helix): {{premiumHint}} is empty unless a premium upsell applies.
+            Map.entry(TwitchatNotificationEventType.RAIDED_BY_EXTERNAL, new TwitchatDefaultPayload(
+                    "Pendant sa session de stream, {{raider}} a joué à :\n{{games}}\nDonnées approximatives : {{raider}} n'utilise pas Catapult, propose-lui d'essayer ! {{premiumHint}}", "message", "raid", "Catapult",
                     new LinkedHashMap<>()))
     );
 

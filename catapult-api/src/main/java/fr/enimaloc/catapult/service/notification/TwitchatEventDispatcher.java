@@ -40,6 +40,7 @@ import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.CATEGORY_CHANGED_MANUALLY;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.NOTIFICATION;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.NO_GAME_DETECTED;
+import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.RAIDED_BY_EXTERNAL;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.RAIDED_BY_MEMBER;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.STREAM_STARTED;
 
@@ -56,6 +57,10 @@ public class TwitchatEventDispatcher {
     /** What a test of RAIDED_BY_MEMBER shows in place of a real raider's session. */
     private static final Map<String, String> TEST_RAID = Map.of("raider", "Raideur de test",
             "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)", "sessionDuration", "3h30");
+    /** What a test of RAIDED_BY_EXTERNAL shows: the same sample session, with a premium hint. */
+    private static final Map<String, String> TEST_EXTERNAL_RAID = Map.of("raider", "Raideur de test",
+            "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)", "sessionDuration", "3h30",
+            "premiumHint", "Historique complet avec Catapult Premium.");
 
     private static final String DRY_RUN_PREFIX = "[dry run] ";
     private static final String DRY_RUN_MARK = DRY_RUN_PREFIX.stripTrailing();
@@ -155,6 +160,17 @@ public class TwitchatEventDispatcher {
         safely(target, "onRaidedByMember", () -> dispatch(target, RAIDED_BY_MEMBER, Map.of(
                 "raider", nullToEmpty(raider), "games", recap.gamesText(),
                 "sessionDuration", SessionRecap.format(recap.total())), Map.of()));
+    }
+
+    /**
+     * A channel outside Catapult, {@code raider} (its Twitch display name), raided {@code target}: the approximate
+     * games of its session. {@code premiumHint} is appended to the message, null for none.
+     */
+    public void onRaidedByExternal(UserAccount target, String raider, SessionRecap recap, String premiumHint) {
+        safely(target, "onRaidedByExternal", () -> dispatch(target, RAIDED_BY_EXTERNAL, Map.of(
+                "raider", nullToEmpty(raider), "games", recap.gamesText(),
+                "sessionDuration", SessionRecap.format(recap.total()),
+                "premiumHint", nullToEmpty(premiumHint)), Map.of()));
     }
 
     @EventListener
@@ -284,7 +300,11 @@ public class TwitchatEventDispatcher {
     }
 
     private static Map<String, String> testVariables(TwitchatNotificationEventType type) {
-        return type == RAIDED_BY_MEMBER ? TEST_RAID : TEST_GAMES;
+        return switch (type) {
+            case RAIDED_BY_MEMBER -> TEST_RAID;
+            case RAIDED_BY_EXTERNAL -> TEST_EXTERNAL_RAID;
+            default -> TEST_GAMES;
+        };
     }
 
     private static Map<String, String> games(String gameName, String previousGameName) {
