@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -24,12 +25,17 @@ import java.time.Duration;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * The paths of catapult-api a browser reaches itself, relayed from catapult-web's own origin: its Twitch
  * login ({@code /oauth2/}, {@code /login/oauth2/}), Steam's return, the public API by resource ({@code /api/me/**},
  * authenticated by a personal token alone, which a Stream Deck, a script or a chat bot sends; {@code /api/games/**}),
- * the legacy game and user APIs (catapult-api gates them itself), and its OpenAPI spec
+ * the legacy game and user APIs (catapult-api gates them itself), the state CS2 and Dota 2 post
+ * ({@code /api/gsi}, its token in the body), and its OpenAPI spec
  * (its Swagger UI is not: the site serves its own, see ApiDocsController). catapult-web is the site's only entry
  * point: the login keeps its cookies and its callback URLs on the one public host.
  *
@@ -37,7 +43,9 @@ import java.util.Set;
  * the hop-by-hop headers, plus the {@code X-Forwarded-*} catapult-api builds its public URLs from (its
  * Twitch and Steam return addresses): the scheme, host, port and client IP as catapult-web saw them,
  * through its own {@code server.forward-headers-strategy}. The answer comes back as is, redirects
- * included (never followed here). An unreachable catapult-api answers the maintenance page (503).
+ * included (never followed here); an event stream ({@code /api/me/<game>/stream}) event by event, for as long
+ * as it lasts. An unreachable catapult-api, or one whose answer does not start within {@link #READ_TIMEOUT},
+ * answers the maintenance page (503).
  *
  * <p>Not in the mock profile: there is no catapult-api, MockAuthController stands in for its login.
  */
@@ -54,14 +62,17 @@ public class ApiRelayController {
             "/api/me/game", "/api/me/game/**", "/api/me/bindings/**",
             "/api/me/custom-bindings", "/api/me/custom-bindings/**", "/api/me/drops", "/api/me/speedrun",
             "/api/me/stats", "/api/me/stats/**",
-            "/api/games/**",
+            "/api/me/cs2", "/api/me/cs2/stream", "/api/me/dota2", "/api/me/dota2/stream",
+            "/api/games/**", "/api/gsi",
             "/api/v3/api-docs", "/api/v3/api-docs/**",
     };
     private static final String LINK_PREFIX = "/oauth2/authorization/";
     /** A relayed request's body is read whole: these endpoints only take small ones. */
     static final int MAX_BODY_BYTES = 2 * 1024 * 1024;
     static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+    /** How long catapult-api's answer may take to start (its headers); its body is never timed out. */
     static final Duration READ_TIMEOUT = Duration.ofSeconds(60);
+    private static final String EVENT_STREAM = "text/event-stream";
     /** Hop-by-hop headers (RFC 9110 §7.6.1), and those the JDK client sets itself. */
     private static final Set<String> NOT_RELAYED = Set.of("connection", "keep-alive", "proxy-connection",
             "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade",
@@ -72,6 +83,7 @@ public class ApiRelayController {
 
     private final HttpClient http;
     private final String apiUrl;
+    private final Duration answerTimeout;
     private final byte[] maintenancePage;
 
     @Autowired
@@ -84,8 +96,13 @@ public class ApiRelayController {
     }
 
     ApiRelayController(HttpClient http, String apiUrl) {
+        this(http, apiUrl, READ_TIMEOUT);
+    }
+
+    ApiRelayController(HttpClient http, String apiUrl, Duration answerTimeout) {
         this.http = http;
         this.apiUrl = apiUrl.replaceAll("/+$", "");
+        this.answerTimeout = answerTimeout;
         this.maintenancePage = MaintenancePage.bytes();
     }
 
@@ -94,7 +111,8 @@ public class ApiRelayController {
             "/api/me/game", "/api/me/game/**", "/api/me/bindings/**",
             "/api/me/custom-bindings", "/api/me/custom-bindings/**", "/api/me/drops", "/api/me/speedrun",
             "/api/me/stats", "/api/me/stats/**",
-            "/api/games/**",
+            "/api/me/cs2", "/api/me/cs2/stream", "/api/me/dota2", "/api/me/dota2/stream",
+            "/api/games/**", "/api/gsi",
             "/api/v3/api-docs", "/api/v3/api-docs/**",
     })
     public void relay(HttpServletRequest request, HttpServletResponse response) throws IOException {
@@ -104,13 +122,25 @@ public class ApiRelayController {
             return;
         }
         HttpResponse<InputStream> answer;
+        // Bounded until the answer's headers only, whatever the JDK's request timeout covers: an event stream
+        // (/api/me/<game>/stream) stays open as long as its client keeps it
+        CompletableFuture<HttpResponse<InputStream>> pending =
+                http.sendAsync(upstream(request, body), HttpResponse.BodyHandlers.ofInputStream());
         try {
-            answer = http.send(upstream(request, body), HttpResponse.BodyHandlers.ofInputStream());
-        } catch (IOException e) {
-            log.warn("catapult-api unreachable for {} {}: {}", request.getMethod(), request.getRequestURI(), e.toString());
+            answer = pending.get(answerTimeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (ExecutionException | TimeoutException e) {
+            abandon(pending);
+            Throwable cause = e instanceof ExecutionException ? e.getCause() : e;
+            if (cause instanceof RuntimeException failure) {
+                // not a connection problem: a bug, as when send threw it
+                throw failure;
+            }
+            log.warn("catapult-api unreachable for {} {}: {}", request.getMethod(), request.getRequestURI(),
+                    String.valueOf(cause));
             unavailable(response);
             return;
         } catch (InterruptedException e) {
+            abandon(pending);
             Thread.currentThread().interrupt();
             unavailable(response);
             return;
@@ -131,9 +161,48 @@ public class ApiRelayController {
             }
         });
         try (InputStream in = answer.body()) {
-            in.transferTo(response.getOutputStream());
+            if (eventStream(answer)) {
+                stream(in, response.getOutputStream());
+            } else {
+                in.transferTo(response.getOutputStream());
+            }
         } catch (UncheckedIOException e) {
             throw e.getCause();
+        }
+    }
+
+    /**
+     * Gives up on an answer: cancelled while it is still awaited; one that comes all the same (it came as the wait
+     * ended) has its body closed, and so its connection, rather than left open by nobody.
+     */
+    private static void abandon(CompletableFuture<HttpResponse<InputStream>> pending) {
+        pending.cancel(true);
+        pending.thenAccept(late -> {
+            try {
+                late.body().close();
+            } catch (IOException e) {
+                // closing anyway
+            }
+        });
+    }
+
+    private static boolean eventStream(HttpResponse<?> answer) {
+        return answer.headers().firstValue("Content-Type")
+                .map(type -> type.toLowerCase(Locale.ROOT).startsWith(EVENT_STREAM)).orElse(false);
+    }
+
+    /**
+     * An event stream, passed on as it comes: each read flushed to the client at once rather than held in the
+     * response buffer. It ends when catapult-api ends it, or when the client is gone (the write fails, and closing
+     * the answer's body closes the connection to catapult-api, which drops the stream).
+     */
+    private static void stream(InputStream in, OutputStream out) throws IOException {
+        out.flush();
+        byte[] chunk = new byte[8192];
+        int read;
+        while ((read = in.read(chunk)) != -1) {
+            out.write(chunk, 0, read);
+            out.flush();
         }
     }
 
@@ -143,7 +212,6 @@ public class ApiRelayController {
         // The URI as sent (still encoded): Spring Security's firewall has already refused any "..".
         URI uri = URI.create(apiUrl + request.getRequestURI() + (query == null ? "" : "?" + query));
         HttpRequest.Builder upstream = HttpRequest.newBuilder(uri)
-                .timeout(READ_TIMEOUT)
                 .method(request.getMethod(), body.length == 0
                         ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofByteArray(body));

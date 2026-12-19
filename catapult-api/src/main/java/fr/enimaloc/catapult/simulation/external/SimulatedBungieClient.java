@@ -3,10 +3,12 @@ package fr.enimaloc.catapult.simulation.external;
 import fr.enimaloc.catapult.service.enrichment.bungie.BungieClient;
 import fr.enimaloc.catapult.service.enrichment.bungie.BungieData;
 import fr.enimaloc.catapult.service.enrichment.bungie.BungieExceptions;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -16,6 +18,8 @@ import java.util.List;
  * has one Steam Destiny 2 membership ({@link #DESTINY_ID}) with two characters, the Hunter in a strike; the
  * membership {@code 0} does not exist. The season is the 28th. The Bungie source still needs an application set in
  * the admin Keys tab (any well-formed values).
+ * Its triumph score, its Hunter's light and its guardian rank (up to 11) then grow with a simulated activity
+ * every 10 minutes (see {@link SimulatedMatches}).
  */
 @Primary
 @Component
@@ -26,6 +30,17 @@ public class SimulatedBungieClient implements BungieClient {
     public static final String DESTINY_ID = "4611686018467000001";
     private static final Instant WHEN = Instant.parse("2026-11-20T18:00:00Z");
 
+
+    private final SimulatedMatches matches;
+
+    @Autowired
+    public SimulatedBungieClient() {
+        this(Clock.systemUTC());
+    }
+
+    SimulatedBungieClient(Clock clock) {
+        this.matches = new SimulatedMatches(clock);
+    }
     @Override
     public BungieData.TokenGrant refresh(String refreshToken) {
         return new BungieData.TokenGrant("simulated-access", Instant.now().plus(Duration.ofHours(1)),
@@ -43,8 +58,10 @@ public class SimulatedBungieClient implements BungieClient {
         if ("0".equals(membershipId)) {
             throw new BungieExceptions.NotFound();
         }
-        return new BungieData.Profile(WHEN, 7, 2_758_726_560L, List.of(
-                new BungieData.Character("2305843009300000001", 1, 2010, 61_440, WHEN, "/common/emblem/hunter.jpg"),
+        int played = matches.played();
+        return new BungieData.Profile(WHEN, Math.min(11, 7 + played / 6), 2_758_726_560L, List.of(
+                new BungieData.Character("2305843009300000001", 1, 2010 + played / 2, 61_440, WHEN,
+                        "/common/emblem/hunter.jpg"),
                 new BungieData.Character("2305843009300000002", 0, 1990, 12_000, WHEN.minus(Duration.ofDays(3)),
                         null)),
                 new BungieData.Activity("2305843009300000001", 1_111L, 2_222L, WHEN), false, false);
@@ -52,7 +69,7 @@ public class SimulatedBungieClient implements BungieClient {
 
     @Override
     public Integer triumphScore(int membershipType, String membershipId, String accessToken) {
-        return 18_250;
+        return 18_250 + matches.played() * 35;
     }
 
     @Override

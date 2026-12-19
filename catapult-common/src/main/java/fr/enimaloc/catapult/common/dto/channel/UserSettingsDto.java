@@ -45,8 +45,32 @@ public record UserSettingsDto(
         Boolean titleDropsAvailable,
         // The Guest Star guests in the titles (experiment stream.title.guest_stars): null not offered, NEEDS_CONSENT
         // (the Guest Star authorization is still to give) or READY
-        String titleGuestStars
+        String titleGuestStars,
+        // The experiments the event messages (Twitchat, Discord) are written under, as catapult-api checks and fills
+        // them (drops, stream.title.guest_stars), independent of the title's; null: none told
+        Set<String> templateEventExperiments
 ) {
+    /** Settings without the event messages' experiments. */
+    public UserSettingsDto(boolean cclFeatureEnabled, Set<String> blockedCcls, String noGameTwitchGameId,
+                           String noGameTwitchGameName, Set<String> noGameCcls, boolean applyDefaultOnStreamStart,
+                           boolean applyDefaultOnNoGame, boolean applyDefaultOnStreamEnd,
+                           String incompleteFallbackTwitchGameId, String incompleteFallbackTwitchGameName,
+                           Set<String> incompleteFallbackCcls, List<CclDto> availableCcls, boolean twFeatureEnabled,
+                           Set<String> blockedTws, List<TwDto> availableTws, Integer raidRestoreGameMinutes,
+                           boolean raidRestoreGameAvailable, List<ExtensionSlotDto> noGameExtensions,
+                           List<ExtensionSlotDto> incompleteFallbackExtensions, Boolean titleFeatureEnabled,
+                           String titleTemplate, Boolean titleAvailable, String noGameTitle,
+                           String incompleteFallbackTitle, Boolean titlePreviewAvailable,
+                           Boolean titleConditionsAvailable, Boolean titleDropsAvailable, String titleGuestStars) {
+        this(cclFeatureEnabled, blockedCcls, noGameTwitchGameId, noGameTwitchGameName, noGameCcls,
+                applyDefaultOnStreamStart, applyDefaultOnNoGame, applyDefaultOnStreamEnd,
+                incompleteFallbackTwitchGameId, incompleteFallbackTwitchGameName, incompleteFallbackCcls,
+                availableCcls, twFeatureEnabled, blockedTws, availableTws, raidRestoreGameMinutes,
+                raidRestoreGameAvailable, noGameExtensions, incompleteFallbackExtensions, titleFeatureEnabled,
+                titleTemplate, titleAvailable, noGameTitle, incompleteFallbackTitle, titlePreviewAvailable,
+                titleConditionsAvailable, titleDropsAvailable, titleGuestStars, null);
+    }
+
     /** Settings without the Guest Star guests. */
     public UserSettingsDto(boolean cclFeatureEnabled, Set<String> blockedCcls, String noGameTwitchGameId,
                            String noGameTwitchGameName, Set<String> noGameCcls, boolean applyDefaultOnStreamStart,

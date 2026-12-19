@@ -127,7 +127,7 @@ class CustomBindingDetectionTest {
                 streamStateService, experimentService, channelEventPublisher);
         RaidRestoreHold hold = mock(RaidRestoreHold.class);
         chain = new CategoryChain(activations, streamStateService, userSettingsRepository, hold,
-                gameStateService, mock(UserAccountRepository.class), new CategoryApplier(twitchService, streamStateService), mock(RaidRestoreGateService.class), mock(GameBindingLookup.class),
+                gameStateService, mock(UserAccountRepository.class), new CategoryApplier(twitchService, streamStateService, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)), mock(RaidRestoreGateService.class), mock(GameBindingLookup.class),
                 mock(ExtensionLayoutApplier.class));
         listener = new GameEventListener(bindingService, streamStateService, channelEventPublisher, hold,
                 activations, chain);
@@ -206,7 +206,8 @@ class CustomBindingDetectionTest {
                 mock(OAuthTokenRepository.class), listener, channelEventPublisher, chain,
                 mock(ExtensionLayoutApplier.class), mock(PremiumService.class),
                 mock(org.springframework.context.ApplicationEventPublisher.class),
-                new fr.enimaloc.catapult.service.binding.CustomBindingUserLocks());
+                new fr.enimaloc.catapult.service.binding.CustomBindingUserLocks(),
+                mock(fr.enimaloc.catapult.service.title.StreamTitleService.class));
 
         service.deactivate(user);
 
@@ -237,7 +238,8 @@ class CustomBindingDetectionTest {
                 mock(OAuthTokenRepository.class), listener, channelEventPublisher, chain,
                 mock(ExtensionLayoutApplier.class), mock(PremiumService.class),
                 mock(org.springframework.context.ApplicationEventPublisher.class),
-                new fr.enimaloc.catapult.service.binding.CustomBindingUserLocks());
+                new fr.enimaloc.catapult.service.binding.CustomBindingUserLocks(),
+                mock(fr.enimaloc.catapult.service.title.StreamTitleService.class));
 
         service.deactivate(user);
 
@@ -297,7 +299,7 @@ class CustomBindingDetectionTest {
         // The edited binding is the game being played: without an activation it would go to Twitch at once
         when(gameStateService.getLastKnownGame(user)).thenReturn(Optional.of(game));
         CategoryChain realChain = new CategoryChain(activations, streamStateService, userSettingsRepository,
-                mock(RaidRestoreHold.class), gameStateService, mock(UserAccountRepository.class), new CategoryApplier(twitchService, streamStateService), mock(RaidRestoreGateService.class), mock(GameBindingLookup.class),
+                mock(RaidRestoreHold.class), gameStateService, mock(UserAccountRepository.class), new CategoryApplier(twitchService, streamStateService, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)), mock(RaidRestoreGateService.class), mock(GameBindingLookup.class),
                 mock(ExtensionLayoutApplier.class));
         BindingService realBindings = new BindingService(gameBindings, mock(IgdbService.class),
                 mock(IgdbGameDetailsService.class), twitchService, mock(TwResolverService.class),

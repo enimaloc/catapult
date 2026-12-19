@@ -77,7 +77,7 @@ public class RiotRateLimiter {
 
     /** Takes a slot of {@code bucket}, waiting up to {@link #MAX_WAIT}; false when refused. */
     public boolean acquire(String bucket) {
-        Duration wait = reserve(bucket(bucket));
+        Duration wait = reserve(bucket(bucket), MAX_WAIT);
         if (wait == null) {
             return false;
         }
@@ -92,7 +92,12 @@ public class RiotRateLimiter {
         return true;
     }
 
-    private Duration reserve(Bucket b) {
+    /** Takes a slot of {@code bucket} only if it is free now, never waiting; false otherwise (no slot taken). */
+    public boolean tryAcquire(String bucket) {
+        return reserve(bucket(bucket), Duration.ZERO) != null;
+    }
+
+    private Duration reserve(Bucket b, Duration maxWait) {
         synchronized (b) {
             Instant now = clock.instant();
             if (now.isBefore(b.pausedUntil)) {
@@ -107,7 +112,7 @@ public class RiotRateLimiter {
             }
             Instant slot = b.last.plus(b.spacing).isAfter(now) ? b.last.plus(b.spacing) : now;
             Duration wait = Duration.between(now, slot);
-            if (wait.compareTo(MAX_WAIT) > 0) {
+            if (wait.compareTo(maxWait) > 0) {
                 return null;
             }
             b.last = slot;

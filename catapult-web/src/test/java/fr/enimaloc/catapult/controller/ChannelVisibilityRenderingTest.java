@@ -450,9 +450,12 @@ class ChannelVisibilityRenderingTest {
                         "incomplete-fallback-title-input");
     }
 
-    /** The title fields' helper names the conditions and the drops only while their experiments offer them. */
+    /**
+     * Under each title field, the help lists the title's variables and conditions the member's experiments offer,
+     * from the shared catalogue, and the field carries that scope for its live check: never an event's variables.
+     */
     @Test
-    void streamTitle_helperNamesConditionsAndDrops_onlyWhenOffered() throws Exception {
+    void streamTitle_helpListsTheCataloguesTitleScope_asTheExperimentsOfferIt() throws Exception {
         BindingDto binding = new BindingDto("binding-1", "AUTO", "STEAM", "Game A", "123", "Game A",
                 false, true, Set.of(), true, false, Set.of(), null, List.of(), null);
         when(apiService.channelPage(any(), anyInt(), any(), any())).thenReturn(new ChannelPageData(
@@ -463,7 +466,7 @@ class ChannelVisibilityRenderingTest {
                 null, null, null, null, null, null, null, null));
 
         when(apiService.channelSettings(any())).thenReturn(titleSettings(true, true));
-        String both = mvc.perform(get("/spa/channel/enimaloc")).andExpect(status().isOk())
+        String both = mvc.perform(get("/spa/channel/enimaloc").locale(java.util.Locale.ENGLISH)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         when(apiService.channelSettings(any())).thenReturn(titleSettings(true, false));
         String conditions = mvc.perform(get("/spa/channel/enimaloc")).andExpect(status().isOk())
@@ -473,13 +476,31 @@ class ChannelVisibilityRenderingTest {
                 .andReturn().getResponse().getContentAsString();
 
         for (String id : List.of("title-template-input", "no-game-title-input", "incomplete-fallback-title-input")) {
-            assertThat(openingTagForId(both, id)).as(id).contains("{{ORIGINAL_TITLE}}", "IS_NO_GAME", "{{DROP_NAME}}");
-            assertThat(openingTagForId(conditions, id)).as(id).contains("IS_NO_GAME").doesNotContain("DROP_NAME");
-            assertThat(openingTagForId(neither, id)).as(id).contains("{{ORIGINAL_TITLE}}")
-                    .doesNotContain("IS_NO_GAME", "DROP_NAME", "null");
+            assertThat(openingTagForId(both, id)).as(id).contains("data-template-scope=", "&quot;GAME_NAME&quot;",
+                    "&quot;DROP_NAME&quot;", "&quot;conditionsAllowed&quot;:true").doesNotContain("CHANNEL");
+            assertThat(helpAfter(both, id)).as(id).contains("data-template-name=\"GAME_NAME\"", "{{GAME_NAME}}",
+                    "{{ORIGINAL_TITLE}}", "data-template-name=\"IS_NO_GAME\"", "{{DROP_NAME}}")
+                    .doesNotContain("CHANNEL", "BASE_URL", "ACHIEVEMENT_NAME");
+            assertThat(helpAfter(conditions, id)).as(id).contains("data-template-name=\"IS_NO_GAME\"")
+                    .doesNotContain("DROP_NAME");
+            assertThat(openingTagForId(neither, id)).as(id).contains("&quot;conditionsAllowed&quot;:false");
+            assertThat(helpAfter(neither, id)).as(id).contains("{{ORIGINAL_TITLE}}")
+                    .doesNotContain("IS_NO_GAME", "DROP_NAME", "CHANNEL");
         }
-        assertThat(both).contains("IS_INCOMPLETE, HAS_TW");
-        assertThat(neither).doesNotContain("IS_INCOMPLETE, HAS_TW", "{{DROP_END}}");
+        // described and exemplified in the member's language
+        assertThat(helpAfter(both, "title-template-input")).contains("The game detected", "Elden Ring");
+        // the binding row's field too (the custom binding's shows with its list)
+        assertThat(both).contains("class=\"binding-title-input\"");
+        assertThat(countOccurrences(both, "class=\"template-help\"")).isGreaterThanOrEqualTo(4);
+        assertThat(both).doesNotContain("{{CHANNEL}}");
+    }
+
+    /** The help under the field {@code id}: from the end of its opening tag to the end of its help. */
+    private static String helpAfter(String html, String id) {
+        int field = html.indexOf("id=\"" + id + "\"");
+        int from = field < 0 ? -1 : html.indexOf('>', field);
+        int end = html.indexOf("</details>", from);
+        return from < 0 || end < 0 ? "" : html.substring(from, end);
     }
 
     private static UserSettingsDto guestStarSettings(Boolean conditions, String guestStars) {
@@ -522,13 +543,18 @@ class ChannelVisibilityRenderingTest {
                 .doesNotContain("guest-stars-authorize-btn");
     }
 
+    /** The Guest Star guests are listed only with their experiment, their condition with the conditions too. */
     @Test
-    void helperMentionsGuestStars() throws Exception {
+    void helpListsGuestStars_onlyWithTheirExperiment() throws Exception {
         String withConditions = settingsPage(guestStarSettings(true, "READY"));
         String without = settingsPage(guestStarSettings(false, "READY"));
-        assertThat(openingTagForId(withConditions, "title-template-input")).contains("{{GUEST_STARS}}", "HAS_GUEST_STARS");
-        assertThat(openingTagForId(without, "title-template-input")).contains("{{GUEST_STARS}}")
+        String closed = settingsPage(guestStarSettings(true, null));
+        assertThat(helpAfter(withConditions, "title-template-input")).contains("{{GUEST_STARS}}", "{{@GUEST_STARS}}",
+                "HAS_GUEST_STARS");
+        assertThat(helpAfter(without, "title-template-input")).contains("{{GUEST_STARS}}")
                 .doesNotContain("HAS_GUEST_STARS");
+        assertThat(helpAfter(closed, "title-template-input")).contains("{{GAME_NAME}}").doesNotContain("GUEST_STARS");
+        assertThat(openingTagForId(closed, "title-template-input")).doesNotContain("GUEST_STARS");
     }
 
     private static UserSettingsDto titleSettings(Boolean conditions, Boolean drops) {

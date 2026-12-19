@@ -52,6 +52,25 @@ describe("refresh / postJson", () => {
         expect(snackbar.open).toBe(true);
     });
 
+    it("tells each problem of a refused template rather than the status", async () => {
+        postJson.mockResolvedValueOnce(response(400, { code: "template_invalid",
+            messages: ["Unknown variable NOPE (position 1)", "Never closed (position 9)"] }));
+
+        const result = await CatapultChannel.postJson("/x", {});
+
+        expect(result.status).toBe(400);
+        expect(document.querySelector("mdui-snackbar").textContent)
+            .toBe("Unknown variable NOPE (position 1)\nNever closed (position 9)");
+    });
+
+    it("tells the status for a refusal whose body lists no problem", async () => {
+        postJson.mockResolvedValueOnce(response(400, "not json"));
+
+        await CatapultChannel.postJson("/x", {});
+
+        expect(document.querySelector("mdui-snackbar").textContent).toBe("Action failed (400)");
+    });
+
     it("words the failure in the page's language", async () => {
         document.body.dataset.labelActionFailed = "L'action a échoué ({0}).";
         postJson.mockResolvedValueOnce(response(502));

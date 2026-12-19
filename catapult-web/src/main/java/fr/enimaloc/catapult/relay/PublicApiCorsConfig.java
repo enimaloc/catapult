@@ -16,11 +16,15 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Profile("!mock")
 class PublicApiCorsConfig implements WebMvcConfigurer {
 
-    /** The {@code /api/me} paths relayed (see {@link ApiRelayController#PATHS}). */
+    /** The {@code /api/me} paths relayed that a page may write too (see {@link ApiRelayController#PATHS}). */
     static final String[] ME_PATHS = {
             "/api/me/game", "/api/me/game/**", "/api/me/bindings/**",
             "/api/me/custom-bindings", "/api/me/custom-bindings/**", "/api/me/drops", "/api/me/speedrun",
             "/api/me/stats", "/api/me/stats/**",
+    };
+    /** The live game states and their event streams, relayed too: read only. */
+    static final String[] GSI_STATE_PATHS = {
+            "/api/me/cs2", "/api/me/cs2/stream", "/api/me/dota2", "/api/me/dota2/stream",
     };
     static final String GAMES_PATH = "/api/games/**";
     /** The request header choosing the API version, next to the credential and the body's type. */
@@ -32,6 +36,13 @@ class PublicApiCorsConfig implements WebMvcConfigurer {
             registry.addMapping(path)
                     .allowedOrigins("*")
                     .allowedMethods("GET", "PUT", "DELETE", "OPTIONS")
+                    .allowedHeaders(ALLOWED_HEADERS)
+                    .allowCredentials(false);
+        }
+        for (String path : GSI_STATE_PATHS) {
+            registry.addMapping(path)
+                    .allowedOrigins("*")
+                    .allowedMethods("GET", "HEAD", "OPTIONS")
                     .allowedHeaders(ALLOWED_HEADERS)
                     .allowCredentials(false);
         }

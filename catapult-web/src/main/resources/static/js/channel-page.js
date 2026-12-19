@@ -59,8 +59,22 @@ window.CatapultChannel = (function () {
     }
 
     /**
-     * Posts through CatapultCsrf and tells a failure in a snackbar. Never rejects: a request that
-     * could not be sent at all resolves to a not-ok answer with status 0.
+     * What a refusal's problem lists to tell, a line each: a text refused for its template language
+     * ({code: "template_invalid", messages: [...]}, each problem in the page's language); null otherwise.
+     */
+    async function refusalMessages(response) {
+        try {
+            const problem = await (response.clone ? response.clone() : response).json();
+            const messages = Array.isArray(problem?.messages) ? problem.messages.filter(Boolean) : [];
+            return messages.length ? messages.join("\n") : null;
+        } catch {
+            return null;
+        }
+    }
+
+    /**
+     * Posts through CatapultCsrf and tells a failure in a snackbar: a refused template's problems, else the
+     * status. Never rejects: a request that could not be sent at all resolves to a not-ok answer with status 0.
      */
     async function postJson(url, body) {
         let response;
@@ -71,7 +85,7 @@ window.CatapultChannel = (function () {
             return { ok: false, status: 0 };
         }
         if (!response.ok) {
-            showError(actionFailed(response.status));
+            showError(await refusalMessages(response) ?? actionFailed(response.status));
         }
         return response;
     }

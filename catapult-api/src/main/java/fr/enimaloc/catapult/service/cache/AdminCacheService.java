@@ -6,12 +6,17 @@ import fr.enimaloc.catapult.common.dto.admin.CacheEntryDetailDto;
 import fr.enimaloc.catapult.common.dto.admin.CacheEntryDto;
 import fr.enimaloc.catapult.common.dto.admin.CacheSummaryDto;
 import fr.enimaloc.catapult.domain.account.UserAccount;
+import fr.enimaloc.catapult.domain.enrichment.GameEnrichmentCacheEntry;
+import fr.enimaloc.catapult.domain.enrichment.GameEnrichmentCacheKey;
+import fr.enimaloc.catapult.domain.enrichment.GameEnrichmentCacheRow;
 import fr.enimaloc.catapult.domain.igdb.IgdbGameDetails;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.repository.chatcommand.ChatCommandDefinitionRepository;
+import fr.enimaloc.catapult.repository.enrichment.GameEnrichmentCacheRepository;
 import fr.enimaloc.catapult.repository.igdb.IgdbGameCclRepository;
 import fr.enimaloc.catapult.repository.igdb.IgdbGameDetailsRepository;
 import fr.enimaloc.catapult.repository.tw.TwDefinitionRepository;
+import fr.enimaloc.catapult.service.enrichment.EnrichmentCache;
 import fr.enimaloc.catapult.service.igdb.IgdbService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -24,6 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -33,7 +39,9 @@ import java.util.UUID;
 /**
  * In-memory caches (IGDB lookups, per-user resolved chat commands, the TW registry snapshot) have
  * no admin visibility today — a stale or wrong entry can only be cleared by restarting the whole
- * app. This lets an admin inspect and selectively evict individual entries instead.
+ * app. This lets an admin inspect and selectively evict individual entries instead. The game enrichment cache
+ * ({@value #ENRICHMENT}) lives in the database: it is paged and searched there, its entries keyed
+ * {@code <source>:<lookupKey>}.
  */
 @Service
 @RequiredArgsConstructor
@@ -47,6 +55,10 @@ public class AdminCacheService {
     private final TwDefinitionRepository twDefinitionRepository;
     private final ChatCommandDefinitionRepository chatCommandDefinitionRepository;
     private final UserAccountRepository userAccountRepository;
+    private final GameEnrichmentCacheRepository gameEnrichmentCacheRepository;
+    private final EnrichmentCache enrichmentCache;
+
+    private static final String ENRICHMENT = "game-enrichment-cache";
 
     @Value("${app.igdb.details-cache-ttl-hours:168}")
     private int detailsCacheTtlHours;
@@ -62,16 +74,31 @@ public class AdminCacheService {
             new CacheSummaryDto("igdb-ccl-cache", igdbService.getCclCache().size(), true),
             new CacheSummaryDto("chat-command-user-cache", dynamicCommandResolver.cacheSnapshot().size(), true),
             new CacheSummaryDto("tw-known-paths", twPlaceholderRegistry.getKnownPaths().size(), false),
-            new CacheSummaryDto("tw-all-options", twPlaceholderRegistry.getAllOptions().size(), false)
+            new CacheSummaryDto("tw-all-options", twPlaceholderRegistry.getAllOptions().size(), false),
+            new CacheSummaryDto(ENRICHMENT, (int) Math.min(gameEnrichmentCacheRepository.count(), Integer.MAX_VALUE),
+                true)
         );
     }
 
     public Page<CacheEntryDto> entries(String name, String q, int page, int size) {
+        if (ENRICHMENT.equals(name)) {
+            String pattern = q == null || q.isBlank() ? "%" : "%" + q.strip().toLowerCase(Locale.ROOT) + "%";
+            return gameEnrichmentCacheRepository.findRows(pattern, PageRequest.of(page, size))
+                .map(AdminCacheService::enrichmentEntry);
+        }
         List<CacheEntryDto> filtered = filter(allEntries(name), q);
         return paginate(filtered, page, size);
     }
 
     public CacheEntryDetailDto entry(String name, String key) {
+        if (ENRICHMENT.equals(name)) {
+            GameEnrichmentCacheEntry entry = gameEnrichmentCacheRepository.findById(enrichmentKey(key))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown entry " + key));
+            Duration ttl = enrichmentCache.ttlOf(entry);
+            Long expiresIn = ttl == null ? null
+                : Duration.between(Instant.now(), entry.getFetchedAt().plus(ttl)).getSeconds();
+            return new CacheEntryDetailDto(key, entry, expiresIn);
+        }
         Object detail = resolveDetail(name, key);
         return new CacheEntryDetailDto(key, detail, expiresInSeconds(name, detail));
     }
@@ -157,6 +184,14 @@ public class AdminCacheService {
 
     /** 404 for an unknown cache or entry, 400 for a read-only cache. */
     public void evict(String name, String key) {
+        if (ENRICHMENT.equals(name)) {
+            GameEnrichmentCacheKey id = enrichmentKey(key);
+            if (!gameEnrichmentCacheRepository.existsById(id)) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown entry " + key);
+            }
+            gameEnrichmentCacheRepository.deleteById(id);
+            return;
+        }
         boolean removed = switch (name) {
             case "igdb-game-cache" -> igdbService.evictGameCache(key);
             case "igdb-name-index" -> igdbService.evictNameIndex(key);
@@ -170,6 +205,21 @@ public class AdminCacheService {
         if (!removed) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown entry " + key);
         }
+    }
+
+    /** An enrichment row shown as its fetch instant, followed by "absent" when the source had nothing. */
+    private static CacheEntryDto enrichmentEntry(GameEnrichmentCacheRow row) {
+        String fetched = row.fetchedAt().truncatedTo(ChronoUnit.SECONDS).toString();
+        return new CacheEntryDto(row.source() + ":" + row.lookupKey(), row.absent() ? fetched + " · absent" : fetched);
+    }
+
+    /** {@code <source>:<lookupKey>}: a source key holds no colon, a lookup key may. */
+    private static GameEnrichmentCacheKey enrichmentKey(String key) {
+        int colon = key.indexOf(':');
+        if (colon <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid enrichment entry " + key);
+        }
+        return new GameEnrichmentCacheKey(key.substring(0, colon), key.substring(colon + 1));
     }
 
     private static UUID parseUserId(String key) {

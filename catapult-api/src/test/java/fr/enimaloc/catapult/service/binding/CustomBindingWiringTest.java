@@ -5,7 +5,9 @@ import fr.enimaloc.catapult.chat.command.registry.catapult.CatapultSetGameFuncti
 import fr.enimaloc.catapult.event.listener.GameEventListener;
 import fr.enimaloc.catapult.service.account.BotToggleService;
 import fr.enimaloc.catapult.service.binding.schedule.CustomBindingScheduler;
+import fr.enimaloc.catapult.repository.template.StreamTemplateStateRepository;
 import fr.enimaloc.catapult.service.category.CategoryApplier;
+import fr.enimaloc.catapult.service.template.StreamTemplateStates;
 import fr.enimaloc.catapult.service.category.ExtensionLayoutApplier;
 import fr.enimaloc.catapult.service.category.CategoryChain;
 import fr.enimaloc.catapult.service.notification.TwitchatActionExecutor;
@@ -26,6 +28,12 @@ import fr.enimaloc.catapult.service.igdb.IgdbGameDetailsService;
 import fr.enimaloc.catapult.service.igdb.IgdbService;
 import fr.enimaloc.catapult.service.notification.ChannelEventPublisher;
 import fr.enimaloc.catapult.service.premium.PremiumService;
+import fr.enimaloc.catapult.repository.title.StreamTitleStateRepository;
+import fr.enimaloc.catapult.service.drops.DropsCatalog;
+import fr.enimaloc.catapult.service.drops.DropsGate;
+import fr.enimaloc.catapult.service.gueststar.GuestStarConsent;
+import fr.enimaloc.catapult.service.gueststar.GuestStarRoster;
+import fr.enimaloc.catapult.service.title.StreamTitleService;
 import fr.enimaloc.catapult.service.notification.TwitchatEventDispatcher;
 import fr.enimaloc.catapult.service.tw.TwResolverService;
 import fr.enimaloc.catapult.service.twitch.TwitchService;
@@ -62,6 +70,8 @@ class CustomBindingWiringTest {
             .withBean(CategoryChain.class)
             .withBean(DryRunHeldDecisions.class)
             .withBean(CategoryApplier.class)
+            .withBean(StreamTemplateStates.class)
+            .withBean(StreamTemplateStateRepository.class, () -> mock(StreamTemplateStateRepository.class))
             .withBean(ExtensionLayoutApplier.class, () -> mock(ExtensionLayoutApplier.class))
             .withBean(RaidRestoreGateService.class, () -> mock(RaidRestoreGateService.class))
             .withBean(GameMappingRepository.class, () -> mock(GameMappingRepository.class))
@@ -77,8 +87,17 @@ class CustomBindingWiringTest {
             .withBean(TwitchService.class, () -> mock(TwitchService.class))
             .withBean(ExperimentService.class, () -> mock(ExperimentService.class))
             .withBean(PremiumService.class, () -> mock(PremiumService.class))
+            // The titles' checks: the real service, its own leaves mocked
+            .withBean(StreamTitleService.class)
+            .withBean(DropsGate.class)
+            .withBean(StreamTitleStateRepository.class, () -> mock(StreamTitleStateRepository.class))
+            .withBean(DropsCatalog.class, () -> mock(DropsCatalog.class))
+            .withBean(GuestStarRoster.class, () -> mock(GuestStarRoster.class))
+            .withBean(GuestStarConsent.class, () -> mock(GuestStarConsent.class))
             .withBean(ChannelEventPublisher.class, () -> mock(ChannelEventPublisher.class))
             .withBean(TwitchatEventDispatcher.class, () -> mock(TwitchatEventDispatcher.class))
+            .withBean(fr.enimaloc.catapult.event.outbound.OutboundEventPublisher.class,
+                    () -> mock(fr.enimaloc.catapult.event.outbound.OutboundEventPublisher.class))
             .withBean(IgdbService.class, () -> mock(IgdbService.class))
             .withBean(IgdbGameDetailsService.class, () -> mock(IgdbGameDetailsService.class))
             .withBean(TwResolverService.class, () -> mock(TwResolverService.class))

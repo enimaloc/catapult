@@ -117,6 +117,8 @@ public class MockData {
     @Getter
     private boolean hasSteam;
     private final MockCustomBindings customBindings = new MockCustomBindings();
+    private final MockGameEvents gameEvents = new MockGameEvents();
+    private final MockWebhooks webhooks = new MockWebhooks(gameEvents);
     @Getter
     private boolean hasSteamPersonalToken;
     @Getter
@@ -310,7 +312,9 @@ public class MockData {
                 // raid.restore-game and stream.title: the mock has no experiments, the settings are offered
                 null, true, List.of(), List.of(), false, null, true, null, null, true, true, true,
                 // stream.title.guest_stars: offered too, its consent as the config says
-                GUEST_STAR_STATES.contains(config.guestStars) ? config.guestStars : "NEEDS_CONSENT");
+                GUEST_STAR_STATES.contains(config.guestStars) ? config.guestStars : "NEEDS_CONSENT",
+                // the event messages' experiments: every one open, as the mock checks them (MockTemplates)
+                MockTemplates.EVERY_EXPERIMENT);
 
         MockConfig.Steam steam = config.steam;
         MockData data = new MockData(channel, List.of(binding), settings, List.of(),
@@ -387,6 +391,16 @@ public class MockData {
         return customBindings;
     }
 
+    /** The member's game card event rules and where their events go. */
+    MockGameEvents gameEvents() {
+        return gameEvents;
+    }
+
+    /** The member's webhooks. */
+    MockWebhooks webhooks() {
+        return webhooks;
+    }
+
     /** Whether the member has the premium features; only the mock admin page sets it. */
     public boolean isPremium() {
         return customBindings.isPremium();
@@ -424,7 +438,10 @@ public class MockData {
                 // drops: the mock has no experiments, they are offered
                 drops(), ankamaData(), epicData(), speedrunData(), retroAchievementsData(), blizzardStatsData(),
                 bungieData(),
-                riotData(), faceitData(), chessData(), osuData(), hypixelData(), supercellData());
+                riotData(), faceitData(), chessData(), osuData(), hypixelData(), supercellData(),
+                // the mock has no experiments: webhooks are offered, premium shown as for custom bindings
+                username.equals(channelDto.twitchUsername()) ? webhooks.state(isPremium(), true) : null,
+                username.equals(channelDto.twitchUsername()) ? Boolean.TRUE : null);
     }
 
     /** The mock's one running drops campaign, on the first binding's category. */
@@ -1290,7 +1307,7 @@ public class MockData {
                     raidMinutes, from.raidRestoreGameAvailable(), noGameExtensions, fallbackExtensions,
                     titleEnabled, titleTemplate, from.titleAvailable(), noGameTitle, incompleteFallbackTitle,
                     from.titlePreviewAvailable(), from.titleConditionsAvailable(), from.titleDropsAvailable(),
-                    guestStars);
+                    guestStars, from.templateEventExperiments());
         }
     }
 }

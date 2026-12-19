@@ -6,25 +6,30 @@ import fr.enimaloc.catapult.common.dto.twitchat.TwitchatDispatch;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatEventActionDto;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatPayload;
 import fr.enimaloc.catapult.common.error.ErrorCode;
+import fr.enimaloc.catapult.common.template.TemplateCatalog;
+import fr.enimaloc.catapult.common.template.TemplateValues;
 import fr.enimaloc.catapult.common.twitchat.TwitchatPayloadRenderer;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatEventAction;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType;
-import fr.enimaloc.catapult.event.NoGameDetectedEvent;
+import fr.enimaloc.catapult.event.outbound.GameEventVariables;
+import fr.enimaloc.catapult.event.outbound.OutboundData;
+import fr.enimaloc.catapult.event.outbound.OutboundEvent;
+import fr.enimaloc.catapult.event.outbound.OutboundEventType;
 import fr.enimaloc.catapult.service.ActivityLogService;
 import fr.enimaloc.catapult.service.binding.GameBindingLookup;
 import fr.enimaloc.catapult.service.binding.GameStateService;
 import fr.enimaloc.catapult.service.dryrun.DryRunRegistry;
 import fr.enimaloc.catapult.service.stream.SessionRecap;
+import fr.enimaloc.catapult.service.template.EventMessageValues;
+import fr.enimaloc.catapult.service.template.StreamVariables;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -46,21 +51,41 @@ import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType
 
 /**
  * Sends each Catapult event's payloads to Twitchat: renders the account's enabled payloads
- * (TwitchatPayloadRenderer) with the event's variables and the Catapult actions applicable right
+ * (TwitchatPayloadRenderer) with the event's variables, the stream's ({@link StreamVariables}, read
+ * once per dispatch and only when there is a payload) and the Catapult actions applicable right
  * now, then publishes them as one TwitchatDispatch for the owner's pages to send.
  */
 @Slf4j
 @Component
 public class TwitchatEventDispatcher {
 
-    private static final Map<String, String> TEST_GAMES = Map.of("gameName", "Jeu de test", "previousGameName", "Ancien jeu");
+    private static final Map<String, String> TEST_GAMES = Map.of("GAME_NAME", "Jeu de test",
+            "PREVIOUS_GAME_NAME", "Ancien jeu");
     /** What a test of RAIDED_BY_MEMBER shows in place of a real raider's session. */
-    private static final Map<String, String> TEST_RAID = Map.of("raider", "Raideur de test",
-            "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)", "sessionDuration", "3h30");
+    private static final Map<String, String> TEST_RAID = Map.of("RAIDER", "Raideur de test",
+            "GAMES", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)", "SESSION_DURATION", "3h30");
     /** What a test of RAIDED_BY_EXTERNAL shows: the same sample session, with a premium hint. */
-    private static final Map<String, String> TEST_EXTERNAL_RAID = Map.of("raider", "Raideur de test",
-            "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)", "sessionDuration", "3h30",
-            "premiumHint", "Historique complet avec Catapult Premium.");
+    private static final Map<String, String> TEST_EXTERNAL_RAID = Map.of("RAIDER", "Raideur de test",
+            "GAMES", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)", "SESSION_DURATION", "3h30",
+            "PREMIUM_HINT", "Historique complet avec Catapult Premium.");
+    /** What a test of the notification shows. */
+    private static final Map<String, String> TEST_NOTIFICATION = Map.of("NOTIFICATION_TITLE", "Notification de test",
+            "NOTIFICATION_BODY", "Un message pour essayer", "NOTIFICATION_URL", "https://catapult.example",
+            "NOTIFICATION_LABEL", "Voir");
+
+    /** What a test of a live game event shows. */
+    private static final Map<String, String> TEST_LIVE_EVENT = Map.of("GAME_NAME", "Jeu de test", "PROVIDER", "gsi",
+            "SUMMARY", "Événement en direct de test", "SCORE", "7-5");
+    /** What a test of an achievement or stat event shows. */
+    private static final Map<String, String> TEST_GAME_EVENT = Map.ofEntries(Map.entry("GAME_NAME", "Jeu de test"),
+            Map.entry("PROVIDER", "steam"), Map.entry("ACHIEVEMENT_NAME", "Succès de test"),
+            Map.entry("ACHIEVEMENT_DESCRIPTION", "Un succès pour essayer"), Map.entry("RARITY", "4,2 %"),
+            Map.entry("POINTS", "10"), Map.entry("STAT_NAME", "Elo"), Map.entry("OLD_VALUE", "1990"),
+            Map.entry("NEW_VALUE", "2010"), Map.entry("THRESHOLD", "2000"), Map.entry("RESULT", "win"),
+            Map.entry("SUMMARY", "Victoire en 30 min"), Map.entry("CHAMPION", "Ahri"), Map.entry("KDA", "8/2/11"),
+            Map.entry("LP_DELTA", "21"), Map.entry("MAP", "de_mirage"), Map.entry("SCORE", "13-9"),
+            Map.entry("ELO_DELTA", "+25"), Map.entry("PP", "312"), Map.entry("ACCURACY", "98,2 %"),
+            Map.entry("RANK", "Diamant II"), Map.entry("OPPONENT", "Magnus"), Map.entry("RATING_DELTA", "+8"));
 
     private static final String DRY_RUN_PREFIX = "[dry run] ";
     private static final String DRY_RUN_MARK = DRY_RUN_PREFIX.stripTrailing();
@@ -74,9 +99,7 @@ public class TwitchatEventDispatcher {
     private final GameBindingLookup gameBindingLookup;
     private final DryRunRegistry dryRunRegistry;
     private final ActivityLogService activityLog;
-
-    @Value("${app.web-url:http://localhost:8080}")
-    private String publicWebUrl;
+    private final StreamVariables streamVariables;
 
     public TwitchatEventDispatcher(TwitchatWidgetSettingsService widgetSettingsService,
                                    TwitchatActionTokenService actionTokenService,
@@ -85,7 +108,8 @@ public class TwitchatEventDispatcher {
                                    GameStateService gameStateService,
                                    GameBindingLookup gameBindingLookup,
                                    DryRunRegistry dryRunRegistry,
-                                   ActivityLogService activityLog) {
+                                   ActivityLogService activityLog,
+                                   StreamVariables streamVariables) {
         this.widgetSettingsService = widgetSettingsService;
         this.actionTokenService = actionTokenService;
         this.eventActionService = eventActionService;
@@ -94,6 +118,7 @@ public class TwitchatEventDispatcher {
         this.gameBindingLookup = gameBindingLookup;
         this.dryRunRegistry = dryRunRegistry;
         this.activityLog = activityLog;
+        this.streamVariables = streamVariables;
     }
 
     public void onCategoryChangedByCatapult(UserAccount user, String newGameId, String newGameName,
@@ -147,8 +172,9 @@ public class TwitchatEventDispatcher {
      * or keep it pending.
      */
     public boolean onNotification(UserAccount user, String title, String body, String ctaUrl, String ctaLabel) {
-        Map<String, String> variables = Map.of("title", nullToEmpty(title), "body", nullToEmpty(body),
-                "ctaUrl", nullToEmpty(ctaUrl), "ctaLabel", nullToEmpty(ctaLabel));
+        Map<String, String> variables = Map.of("NOTIFICATION_TITLE", nullToEmpty(title),
+                "NOTIFICATION_BODY", nullToEmpty(body), "NOTIFICATION_URL", nullToEmpty(ctaUrl),
+                "NOTIFICATION_LABEL", nullToEmpty(ctaLabel));
         return dispatch(user, NOTIFICATION, variables, Map.of());
     }
 
@@ -158,25 +184,78 @@ public class TwitchatEventDispatcher {
      */
     public void onRaidedByMember(UserAccount target, String raider, SessionRecap recap) {
         safely(target, "onRaidedByMember", () -> dispatch(target, RAIDED_BY_MEMBER, Map.of(
-                "raider", nullToEmpty(raider), "games", recap.gamesText(),
-                "sessionDuration", SessionRecap.format(recap.total())), Map.of()));
+                "RAIDER", nullToEmpty(raider), "GAMES", recap.gamesText(),
+                "SESSION_DURATION", SessionRecap.format(recap.total())), Map.of()));
     }
 
     /**
      * A channel outside Catapult, {@code raider} (its Twitch display name), raided {@code target}: the approximate
-     * games of its session. {@code premiumHint} is appended to the message, null for none.
+     * games of its session. {@code premiumHint} fills {@code PREMIUM_HINT}, null for none.
      */
     public void onRaidedByExternal(UserAccount target, String raider, SessionRecap recap, String premiumHint) {
         safely(target, "onRaidedByExternal", () -> dispatch(target, RAIDED_BY_EXTERNAL, Map.of(
-                "raider", nullToEmpty(raider), "games", recap.gamesText(),
-                "sessionDuration", SessionRecap.format(recap.total()),
-                "premiumHint", nullToEmpty(premiumHint)), Map.of()));
+                "RAIDER", nullToEmpty(raider), "GAMES", recap.gamesText(),
+                "SESSION_DURATION", SessionRecap.format(recap.total()),
+                "PREMIUM_HINT", nullToEmpty(premiumHint)), Map.of()));
     }
 
+    /** Every channel event reaches Twitchat through here, with the strings its payloads have always had. */
     @EventListener
-    public void onNoGameDetected(NoGameDetectedEvent event) {
-        UserAccount user = event.getUser();
-        safely(user, "onNoGameDetected", () -> dispatch(user, NO_GAME_DETECTED, Map.of(), Map.of()));
+    public void onOutboundEvent(OutboundEvent event) {
+        UserAccount user = event.user();
+        // a game event goes only where its card line routes it; a channel event has no targets
+        boolean routed = event.targets() == null ? !event.type().gameEvent() : event.targets().twitchat();
+        if (!routed) {
+            return;
+        }
+        switch (event.type()) {
+            case CATEGORY_CHANGED_BY_CATAPULT -> {
+                OutboundData.CategoryChange change = (OutboundData.CategoryChange) event.data();
+                OutboundData.GameRef previous = change.previous();
+                onCategoryChangedByCatapult(user, change.game().twitchId(), change.game().name(),
+                        previous == null ? null : previous.twitchId(), previous == null ? null : previous.name());
+            }
+            case CATEGORY_CHANGED_MANUALLY -> {
+                OutboundData.CategoryChange change = (OutboundData.CategoryChange) event.data();
+                onCategoryChangedManually(user, change.game().twitchId(), change.game().name(),
+                        change.previous() == null ? null : change.previous().name());
+            }
+            case STREAM_STARTED -> onStreamStarted(user);
+            case BOT_ENABLED -> onBotToggled(user, true);
+            case BOT_DISABLED -> onBotToggled(user, false);
+            case NO_GAME_DETECTED ->
+                    safely(user, "onNoGameDetected", () -> dispatch(user, NO_GAME_DETECTED, Map.of(), Map.of()));
+            case RAIDED_BY_MEMBER -> {
+                OutboundData.Raid raid = (OutboundData.Raid) event.data();
+                onRaidedByMember(user, raid.raiderDisplayName(), raid.recap());
+            }
+            case ACHIEVEMENT_UNLOCKED, STATS_CHANGED, STATS_THRESHOLD_CROSSED, MATCH_ENDED -> {
+                TwitchatNotificationEventType type = switch (event.type()) {
+                    case ACHIEVEMENT_UNLOCKED -> TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED;
+                    case STATS_CHANGED -> TwitchatNotificationEventType.STAT_CHANGED;
+                    case MATCH_ENDED -> TwitchatNotificationEventType.MATCH_ENDED;
+                    default -> TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED;
+                };
+                Map<String, String> variables = GameEventVariables.of(event.data());
+                safely(user, "on" + type, () -> dispatch(user, type, variables, Map.of()));
+            }
+            case KILL_SCORED, PLAYER_DIED, ASSIST_MADE, MULTIKILL_SCORED, KILLSTREAK_REACHED, ROUND_WON, ROUND_LOST,
+                 MVP_EARNED, BOMB_PLANTED, BOMB_DEFUSED, BOMB_EXPLODED, CLUTCH_WON, OPENING_KILL, TEAMMATE_ACE,
+                 MATCH_STARTED, HERO_LEVEL_UP, ITEM_PURCHASED, ROSHAN_KILLED, AEGIS_PICKED_UP, TIP_RECEIVED,
+                 BUILDING_LOST, BUYBACK_USED -> {
+                TwitchatNotificationEventType type = twitchatType(event.type());
+                Map<String, String> variables = GameEventVariables.of(event.data());
+                safely(user, "on" + type, () -> dispatch(user, type, variables, Map.of()));
+            }
+        }
+    }
+
+    /** The Twitchat event of a live game event: the one of the same name. */
+    static TwitchatNotificationEventType twitchatType(OutboundEventType type) {
+        if (!type.live()) {
+            throw new IllegalArgumentException("Not a live event type: " + type);
+        }
+        return TwitchatNotificationEventType.valueOf(type.name());
     }
 
     /**
@@ -190,8 +269,8 @@ public class TwitchatEventDispatcher {
             throw new ApiProblem(ErrorCode.TWITCHAT_WIDGET_DISABLED,
                     "The Twitchat widget is disabled: enable it to test");
         }
-        eventActionService.validate(payloads);
-        TwitchatPayloadRenderer renderer = new TwitchatPayloadRenderer(variables(user, testVariables(type)),
+        eventActionService.validate(user, type, payloads);
+        TwitchatPayloadRenderer renderer = new TwitchatPayloadRenderer(values(user, type, testVariables(type)),
                 EnumSet.allOf(TwitchatActionType.class), action -> UUID.randomUUID().toString());
         List<TwitchatPayload> rendered = new ArrayList<>();
         for (TwitchatEventActionDto payload : payloads) {
@@ -214,7 +293,7 @@ public class TwitchatEventDispatcher {
         // every other payload (they act publicly from the member's browser) dropped and logged.
         boolean dryRun = dryRunRegistry.isActive(user.getId());
         Map<TwitchatActionType, Map<String, String>> offered = dryRun ? Map.of() : applicable;
-        TwitchatPayloadRenderer renderer = new TwitchatPayloadRenderer(variables(user, eventVariables), offered.keySet(),
+        TwitchatPayloadRenderer renderer = new TwitchatPayloadRenderer(values(user, type, eventVariables), offered.keySet(),
                 action -> actionTokenService.generate(user.getId(), action, offered.get(action)).toString());
         List<TwitchatPayload> rendered = new ArrayList<>();
         Set<String> dropped = new LinkedHashSet<>();
@@ -254,16 +333,16 @@ public class TwitchatEventDispatcher {
         return true;
     }
 
-    private Map<String, String> variables(UserAccount user, Map<String, String> eventVariables) {
-        Map<String, String> variables = new HashMap<>(eventVariables);
-        variables.put("baseUrl", stripTrailingSlash(publicWebUrl));
-        variables.put("channel", nullToEmpty(user.getTwitchUsername()));
-        return variables;
+    /** What {@code type}'s messages are rendered with: the stream's values, then the event's own. */
+    private TemplateValues values(UserAccount user, TwitchatNotificationEventType type,
+                                  Map<String, String> eventVariables) {
+        return new EventMessageValues(streamVariables.forEvent(user, EventMessageValues.game(eventVariables)),
+                eventVariables, TemplateCatalog.eventForTwitchat(type.name()));
     }
 
     /**
      * A chat message's text without trailing whitespace: a notification without a call to action
-     * leaves the default message's {@code {{ctaUrl}}} empty after its space.
+     * leaves the default message's {@code {{NOTIFICATION_URL}}} empty after its space.
      */
     private static TwitchatPayload withoutTrailingSpace(TwitchatPayload payload) {
         if (!TwitchatPayloadRenderer.CHAT_MESSAGE.equals(payload.action())
@@ -303,12 +382,16 @@ public class TwitchatEventDispatcher {
         return switch (type) {
             case RAIDED_BY_MEMBER -> TEST_RAID;
             case RAIDED_BY_EXTERNAL -> TEST_EXTERNAL_RAID;
-            default -> TEST_GAMES;
+            case NOTIFICATION -> TEST_NOTIFICATION;
+            case TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED, TwitchatNotificationEventType.STAT_CHANGED,
+                 TwitchatNotificationEventType.STAT_THRESHOLD_CROSSED, TwitchatNotificationEventType.MATCH_ENDED ->
+                    TEST_GAME_EVENT;
+            default -> TwitchatDefaultPayloads.LIVE.contains(type) ? TEST_LIVE_EVENT : TEST_GAMES;
         };
     }
 
     private static Map<String, String> games(String gameName, String previousGameName) {
-        return Map.of("gameName", nullToEmpty(gameName), "previousGameName", nullToEmpty(previousGameName));
+        return Map.of("GAME_NAME", nullToEmpty(gameName), "PREVIOUS_GAME_NAME", nullToEmpty(previousGameName));
     }
 
     /**
@@ -322,10 +405,6 @@ public class TwitchatEventDispatcher {
         } catch (Exception e) {
             log.warn("Twitchat dispatch {} failed for user {}: {}", hook, user.getId(), e.getMessage(), e);
         }
-    }
-
-    private static String stripTrailingSlash(String url) {
-        return url != null && url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 
     private static String nullToEmpty(String value) {

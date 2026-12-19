@@ -3,6 +3,7 @@ package fr.enimaloc.catapult.service.binding;
 import fr.enimaloc.catapult.common.dto.admin.DetectedGameDto;
 import fr.enimaloc.catapult.common.dto.admin.GameMappingDto;
 import fr.enimaloc.catapult.common.dto.admin.GameMappingRequest;
+import fr.enimaloc.catapult.common.dto.gameevents.GameEventProviders;
 import fr.enimaloc.catapult.common.dto.admin.GameMappingResult;
 import fr.enimaloc.catapult.common.dto.admin.IgdbGameOption;
 import fr.enimaloc.catapult.domain.account.UserAccount;
@@ -429,6 +430,9 @@ public class AdminGameMappingService {
         mapping.getTws().clear();
         if (request.tws() != null) mapping.getTws().addAll(request.tws());
         mapping.setIgnoredByDefault(request.ignoredByDefault());
+        mapping.setEventProvidersOverridden(request.eventProviders() != null);
+        mapping.getEventProviders().clear();
+        if (request.eventProviders() != null) mapping.getEventProviders().addAll(request.eventProviders());
         mapping.setIgdbId(target.igdbId());
         mapping.setUpdatedBy(admin == null ? null : admin.getId());
     }
@@ -452,6 +456,15 @@ public class AdminGameMappingService {
         if (igdbId != null && !igdbId.chars().allMatch(c -> c >= '0' && c <= '9')) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "IGDB game id must be numeric");
         }
+        if (request.eventProviders() != null) {
+            List<String> unknown = request.eventProviders().stream()
+                    .filter(provider -> !GameEventProviders.known(provider)).sorted().toList();
+            if (!unknown.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown event source " + unknown);
+            }
+        }
+        // A mapping that only says where the game's events come from needs no category: its bindings keep IGDB's
+        boolean categoryOptional = request.ignoredByDefault() || request.eventProviders() != null;
         String twitchGameId = request.twitchGameId() == null ? "" : request.twitchGameId().trim();
         String twitchGameName = request.twitchGameName() == null ? "" : request.twitchGameName().trim();
         if (twitchGameId.isEmpty() && twitchGameName.isEmpty()) {
@@ -461,13 +474,13 @@ public class AdminGameMappingService {
                 if (deduced.isPresent()) {
                     return new Target(platform, sourceId, deduced.get().id(), deduced.get().name(), igdbId);
                 }
-                if (!request.ignoredByDefault()) {
+                if (!categoryOptional) {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                             "No Twitch category found for this IGDB game: enter one");
                 }
             }
-            if (request.ignoredByDefault()) {
-                // Ignored by default, the game needs no category: its bindings keep IGDB's
+            if (categoryOptional) {
+                // Ignored by default or only choosing the event sources, the game needs no category
                 return new Target(platform, sourceId, null, null, igdbId);
             }
         }
@@ -535,7 +548,8 @@ public class AdminGameMappingService {
                     m.isTwsOverridden() ? Set.copyOf(m.getTws()) : null,
                     followers.getOrDefault(key, 0L), m.getUpdatedAt(),
                     m.getUpdatedBy() == null ? null : logins.get(m.getUpdatedBy()), m.isIgnoredByDefault(),
-                    m.getIgdbId(), igdbName(m.getIgdbId()));
+                    m.getIgdbId(), igdbName(m.getIgdbId()),
+                    m.isEventProvidersOverridden() ? Set.copyOf(m.getEventProviders()) : null);
         }).toList();
     }
 

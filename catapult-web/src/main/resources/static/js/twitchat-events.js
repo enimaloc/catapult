@@ -7,7 +7,7 @@
  * (/channel/{username}/twitchat/payload-form), so no form is ever built here.
  */
 window.CatapultTwitchatEvents = (function () {
-    const ACTION_URL = (type) => `{{baseUrl}}/widget/twitchat/action/{{action:${type}}}`;
+    const ACTION_URL = (type) => `{{BASE_URL}}/widget/twitchat/action/{{action:${type}}}`;
 
     function setPath(target, path, value) {
         const steps = path.split(".");

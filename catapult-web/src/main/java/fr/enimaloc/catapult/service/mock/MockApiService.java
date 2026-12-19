@@ -92,6 +92,10 @@ import fr.enimaloc.catapult.common.dto.twitchat.TwitchatWidgetConfig;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatWidgetAccessResponse;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatActionType;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatEvents;
+import fr.enimaloc.catapult.common.template.PathProblem;
+import fr.enimaloc.catapult.common.template.TemplateCatalog;
+import fr.enimaloc.catapult.common.template.TemplateScope;
+import fr.enimaloc.catapult.common.template.TemplateValues;
 import fr.enimaloc.catapult.common.twitchat.TwitchatCatalog;
 import fr.enimaloc.catapult.common.twitchat.TwitchatPayloadRenderer;
 import fr.enimaloc.catapult.common.twitchat.TwitchatPayloadValidator;
@@ -139,9 +143,14 @@ import fr.enimaloc.catapult.event.binding.CustomBindingChangedEvent;
 import fr.enimaloc.catapult.event.binding.CustomBindingsUpdatedEvent;
 import fr.enimaloc.catapult.service.ActivationOutcome;
 import fr.enimaloc.catapult.service.CustomBindingSave;
+import fr.enimaloc.catapult.service.WebhookDeletion;
 import fr.enimaloc.catapult.service.ApiService;
 import fr.enimaloc.catapult.service.http.ApiClient;
 import fr.enimaloc.catapult.twitchat.TwitchatDispatchHub;
+import fr.enimaloc.catapult.service.http.ApiError;
+import fr.enimaloc.catapult.service.http.ApiErrorText;
+import fr.enimaloc.catapult.service.http.TwitchatErrors;
+import fr.enimaloc.catapult.common.error.ErrorCode;
 import jakarta.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -184,6 +193,7 @@ public class MockApiService implements ApiService {
 
     private final ApplicationEventPublisher eventPublisher;
     private final TwitchatDispatchHub twitchatHub;
+    private final ApiErrorText errorText;
     private final TwitchatPayloadValidator twitchatValidator = new TwitchatPayloadValidator(TwitchatCatalog.load());
 
     /**
@@ -391,15 +401,26 @@ public class MockApiService implements ApiService {
         return NO_CONTENT;
     }
 
-    /** Checked like catapult-api ({@link #validTitle}), blank for the channel-wide title. */
+    /** Checked like catapult-api ({@link #titleRefusal}), blank for the channel-wide title. */
     @Override
-    public int bindingTitle(String username, String bindingId, String title) {
+    public ApiClient.Result<Void> bindingTitle(String username, String bindingId, String title) {
         log.trace("bindingTitle({}, {}, {})", username, bindingId, title);
         String cleaned = title == null || title.isBlank() ? null : title.strip();
-        if (!validTitle(cleaned)) return 400;
+        ApiClient.Result<Void> refused = titleRefusal(cleaned);
+        if (refused != null) return refused;
         currentData().setBindingTitle(bindingId, cleaned);
         eventPublisher.publishEvent(new BindingTitleEvent(username, bindingId, cleaned == null ? "" : cleaned));
-        return NO_CONTENT;
+        return new ApiClient.Result<>(NO_CONTENT, null);
+    }
+
+    /**
+     * catapult-api's refusal of a title or template ({@code null}: none to check): 400 when too long
+     * ({@link #validTitle}), its problems when its language is refused ({@link MockTemplates#title}); null when taken.
+     */
+    private static ApiClient.Result<Void> titleRefusal(String title) {
+        if (!validTitle(title)) return new ApiClient.Result<>(BAD_REQUEST, null);
+        ApiError refused = MockTemplates.title(title);
+        return refused == null ? null : new ApiClient.Result<>(BAD_REQUEST, null, refused);
     }
 
     @Override
@@ -1049,16 +1070,17 @@ public class MockApiService implements ApiService {
     }
 
     @Override
-    public int saveNoGameSettings(String username, String twitchGameId, String twitchGameName, Set<String> ccls,
-                                    boolean applyOnStreamStart, boolean applyOnNoGame, boolean applyOnStreamEnd,
-                                    String title) {
+    public ApiClient.Result<Void> saveNoGameSettings(String username, String twitchGameId, String twitchGameName,
+                                                     Set<String> ccls, boolean applyOnStreamStart, boolean applyOnNoGame,
+                                                     boolean applyOnStreamEnd, String title) {
         log.trace("saveNoGameSettings({}, {}, {}, {}, {}, {}, {}, {})", username, twitchGameId, twitchGameName,
                 ccls, applyOnStreamStart, applyOnNoGame, applyOnStreamEnd, title);
-        if (!validTitle(title == null ? null : title.strip())) return 400;
+        ApiClient.Result<Void> refused = titleRefusal(title == null ? null : title.strip());
+        if (refused != null) return refused;
         currentData().saveNoGameSettings(twitchGameId, twitchGameName, ccls, applyOnStreamStart, applyOnNoGame, applyOnStreamEnd);
         if (title != null) currentData().saveNoGameTitle(title.isBlank() ? null : title.strip());
         publishSettings(username);
-        return NO_CONTENT;
+        return new ApiClient.Result<>(NO_CONTENT, null);
     }
 
     /** The game a title is previewed with in the mock. */
@@ -1079,15 +1101,16 @@ public class MockApiService implements ApiService {
         return new fr.enimaloc.catapult.common.dto.channel.TitlePreviewDto(title.isEmpty() ? null : title);
     }
 
-    /** Checked like catapult-api ({@link #validTitle}), blank for none. */
+    /** Checked like catapult-api ({@link #titleRefusal}), blank for none. */
     @Override
-    public int saveTitleSettings(String username, boolean enabled, String template) {
+    public ApiClient.Result<Void> saveTitleSettings(String username, boolean enabled, String template) {
         log.trace("saveTitleSettings({}, {}, {})", username, enabled, template);
         String cleaned = template == null || template.isBlank() ? null : template.strip();
-        if (!validTitle(cleaned)) return 400;
+        ApiClient.Result<Void> refused = titleRefusal(cleaned);
+        if (refused != null) return refused;
         currentData().saveTitleSettings(enabled, cleaned);
         publishSettings(username);
-        return NO_CONTENT;
+        return new ApiClient.Result<>(NO_CONTENT, null);
     }
 
     /** The variables catapult-api replaces in a title, written exactly. */
@@ -1117,14 +1140,15 @@ public class MockApiService implements ApiService {
     }
 
     @Override
-    public int saveIncompleteFallbackSettings(String username, String twitchGameId, String twitchGameName,
-                                              Set<String> ccls, String title) {
+    public ApiClient.Result<Void> saveIncompleteFallbackSettings(String username, String twitchGameId,
+                                                                 String twitchGameName, Set<String> ccls, String title) {
         log.trace("saveIncompleteFallbackSettings({}, {}, {}, {}, {})", username, twitchGameId, twitchGameName, ccls, title);
-        if (!validTitle(title == null ? null : title.strip())) return 400;
+        ApiClient.Result<Void> refused = titleRefusal(title == null ? null : title.strip());
+        if (refused != null) return refused;
         currentData().saveIncompleteFallbackSettings(twitchGameId, twitchGameName, ccls);
         if (title != null) currentData().saveIncompleteFallbackTitle(title.isBlank() ? null : title.strip());
         publishSettings(username);
-        return NO_CONTENT;
+        return new ApiClient.Result<>(NO_CONTENT, null);
     }
 
     @Override
@@ -2065,6 +2089,44 @@ public class MockApiService implements ApiService {
     private static final int MAX_TWITCHAT_PAYLOADS = 20;
     private static final int MAX_TWITCHAT_DATA_JSON = 32_768;
 
+    /**
+     * As catapult-api checks them: the number of payloads, their size, the payloads themselves, then the template
+     * language of their strings ({@link #twitchatTemplateProblem}), shown as the real API's answer is.
+     */
+    private List<TwitchatValidationError> validateTwitchat(String eventType, List<TwitchatEventActionDto> payloads) {
+        List<TwitchatValidationError> errors = validateTwitchat(payloads);
+        if (!errors.isEmpty()) return errors;
+        ApiError problem = twitchatTemplateProblem(eventType, payloads);
+        return problem == null ? errors : TwitchatErrors.of(new ApiClient.Result<>(BAD_REQUEST, null, problem), errorText);
+    }
+
+    /**
+     * catapult-api's 400 {@code TEMPLATE_INVALID} for what the template language refuses in {@code payloads}' strings
+     * in {@code eventType}'s scope (every experiment open): each problem as {@code {code, start, length, name, path}},
+     * the path its payload's index then the JSON path in its data ({@code $[1].message}); null when none, or for an
+     * unknown event.
+     */
+    ApiError twitchatTemplateProblem(String eventType, List<TwitchatEventActionDto> payloads) {
+        TemplateScope scope = twitchatScope(eventType);
+        if (scope == null) return null;
+        List<PathProblem> problems = new ArrayList<>();
+        for (int i = 0; i < payloads.size(); i++) {
+            for (PathProblem found : twitchatValidator.checkTemplates(twitchatValidator.parse(payloads.get(i).dataJson()), scope)) {
+                problems.add(new PathProblem("$[" + i + "]" + found.path().substring(1), found.problem()));
+            }
+        }
+        return MockTemplates.refusal(problems);
+    }
+
+    /** The scope of {@code eventType}'s messages, null for an unknown event. */
+    private static TemplateScope twitchatScope(String eventType) {
+        try {
+            return TemplateCatalog.eventForTwitchat(eventType);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     /** As catapult-api checks them: the number of payloads, their size, then the payloads themselves. */
     private List<TwitchatValidationError> validateTwitchat(List<TwitchatEventActionDto> payloads) {
         if (payloads.size() > MAX_TWITCHAT_PAYLOADS) {
@@ -2078,13 +2140,13 @@ public class MockApiService implements ApiService {
                 tooBig.add(new TwitchatValidationError(i, "dataJson", "At most " + MAX_TWITCHAT_DATA_JSON + " characters"));
             }
         }
-        return tooBig.isEmpty() ? twitchatValidator.validate(payloads) : tooBig;
+        return tooBig.isEmpty() ? new ArrayList<>(twitchatValidator.validate(payloads)) : tooBig;
     }
 
     @Override
     public List<TwitchatValidationError> saveTwitchatEvent(String username, String eventType, List<TwitchatEventActionDto> payloads) {
         log.trace("saveTwitchatEvent({}, {})", username, eventType);
-        List<TwitchatValidationError> errors = validateTwitchat(payloads);
+        List<TwitchatValidationError> errors = validateTwitchat(eventType, payloads);
         if (errors.isEmpty()) currentData().setTwitchatEvent(eventType, payloads);
         return errors;
     }
@@ -2092,10 +2154,11 @@ public class MockApiService implements ApiService {
     @Override
     public List<TwitchatValidationError> testTwitchatEvent(String username, String eventType, List<TwitchatEventActionDto> payloads) {
         log.trace("testTwitchatEvent({}, {})", username, eventType);
-        List<TwitchatValidationError> errors = validateTwitchat(payloads);
+        List<TwitchatValidationError> errors = validateTwitchat(eventType, payloads);
         if (errors.isEmpty()) {
             // As the API's test: every button shows, its token leading nowhere.
-            publishTwitchat(username, eventType, render(payloads, Map.of("gameName", "Jeu de test", "previousGameName", "Jeu précédent"),
+            publishTwitchat(username, eventType, render(eventType, payloads,
+                    Map.of("GAME_NAME", "Jeu de test", "PREVIOUS_GAME_NAME", "Jeu précédent"),
                     EnumSet.allOf(TwitchatActionType.class)));
         }
         return errors;
@@ -2115,24 +2178,47 @@ public class MockApiService implements ApiService {
                 .toList();
         Set<TwitchatActionType> applicable = EnumSet.noneOf(TwitchatActionType.class);
         applicable.addAll(TwitchatEvents.ACTIONS.getOrDefault(eventType, List.of()));
-        List<TwitchatPayload> rendered = render(enabled, eventVariables, applicable);
+        List<TwitchatPayload> rendered = render(eventType, enabled, eventVariables, applicable);
         publishTwitchat(current.getChannelDto().twitchUsername(), eventType, rendered);
         return rendered.size();
     }
 
-    private List<TwitchatPayload> render(List<TwitchatEventActionDto> payloads, Map<String, String> eventVariables,
-                                         Set<TwitchatActionType> applicable) {
-        Map<String, String> variables = new HashMap<>(eventVariables);
-        variables.put("baseUrl", ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString());
-        MockData current = currentData();
-        variables.put("channel", current == null ? "" : current.getChannelDto().twitchUsername());
-        TwitchatPayloadRenderer renderer = new TwitchatPayloadRenderer(variables, applicable,
+    private List<TwitchatPayload> render(String eventType, List<TwitchatEventActionDto> payloads,
+                                         Map<String, String> eventVariables, Set<TwitchatActionType> applicable) {
+        TwitchatPayloadRenderer renderer = new TwitchatPayloadRenderer(twitchatValues(eventType, eventVariables), applicable,
                 action -> "mock-" + action.name().toLowerCase() + "-" + UUID.randomUUID());
         List<TwitchatPayload> rendered = new ArrayList<>();
         for (TwitchatEventActionDto payload : payloads) {
             renderer.render(payload.action(), twitchatValidator.parse(payload.dataJson())).ifPresent(rendered::add);
         }
         return rendered;
+    }
+
+    /**
+     * The values of {@code eventType}'s messages, as catapult-api builds them: the channel and the site's address
+     * (never an event field's), the event's own, empty for any other variable of the event; the stream is the
+     * event's game, {@code HAS_GAME} with it, every other condition false.
+     */
+    private TemplateValues twitchatValues(String eventType, Map<String, String> eventVariables) {
+        Map<String, String> values = new HashMap<>(eventVariables);
+        values.put("BASE_URL", ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString());
+        MockData current = currentData();
+        values.put("CHANNEL", current == null ? "" : current.getChannelDto().twitchUsername());
+        values.putIfAbsent("GAME_NAME", "");
+        TemplateScope scope = twitchatScope(eventType);
+        return new TemplateValues() {
+            @Override
+            public String value(String name) {
+                String value = values.get(name);
+                return value != null || scope == null || !scope.hasVariable(name) ? value : "";
+            }
+
+            @Override
+            public Boolean condition(String name) {
+                if (TemplateCatalog.STREAM_CONDITIONS.stream().noneMatch(def -> def.name().equals(name))) return null;
+                return "HAS_GAME".equals(name) && !values.get("GAME_NAME").isEmpty();
+            }
+        };
     }
 
     private void publishTwitchat(String username, String eventType, List<TwitchatPayload> payloads) {
@@ -2687,6 +2773,143 @@ public class MockApiService implements ApiService {
         currentData().customBindings().deactivate();
         eventPublisher.publishEvent(new CustomBindingChangedEvent(username, null));
         return NO_CONTENT;
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GameEventRulesStateDto> gameEventRules(String username, UUID bindingId) {
+        log.trace("gameEventRules({}, {})", username, bindingId);
+        return currentData().gameEvents().state(bindingId);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleDto> addGameEventRule(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleRequest request) {
+        log.trace("addGameEventRule({}, {})", username, bindingId);
+        return currentData().gameEvents().add(bindingId, request);
+    }
+
+    @Override
+    public int deleteGameEventRule(String username, UUID bindingId, UUID ruleId) {
+        log.trace("deleteGameEventRule({}, {}, {})", username, bindingId, ruleId);
+        return currentData().gameEvents().delete(bindingId, ruleId);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> gameEventRoutes(String username, UUID bindingId) {
+        log.trace("gameEventRoutes({}, {})", username, bindingId);
+        MockData data = currentData();
+        return data.gameEvents().routes(bindingId, gameName(data, bindingId), eventDestinations(data));
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> setGameEventRoute(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.EventRouteRequest request) {
+        log.trace("setGameEventRoute({}, {})", username, bindingId);
+        MockData data = currentData();
+        return data.gameEvents().setRoute(bindingId, gameName(data, bindingId), request, eventDestinations(data));
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> resetGameEventRoute(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.EventLineResetRequest request) {
+        log.trace("resetGameEventRoute({}, {})", username, bindingId);
+        MockData data = currentData();
+        return data.gameEvents().resetRoute(bindingId, request, eventDestinations(data));
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> defaultEventRoutes(String username) {
+        log.trace("defaultEventRoutes({})", username);
+        MockData data = currentData();
+        return data.gameEvents().defaults(eventDestinations(data));
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> setDefaultEventRoute(String username, fr.enimaloc.catapult.common.dto.gameevents.EventRouteRequest request) {
+        log.trace("setDefaultEventRoute({})", username);
+        MockData data = currentData();
+        return data.gameEvents().setDefault(request, eventDestinations(data));
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> resetDefaultEventRoute(String username, fr.enimaloc.catapult.common.dto.gameevents.EventLineResetRequest request) {
+        log.trace("resetDefaultEventRoute({})", username);
+        MockData data = currentData();
+        return data.gameEvents().resetDefault(request, eventDestinations(data));
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GsiSetupDto> gsiSetup(String username) {
+        log.trace("gsiSetup({})", username);
+        return new CustomBindingSave<>(200, currentData().gameEvents().gsiSetup(), null);
+    }
+
+    @Override
+    public int regenerateGsiToken(String username) {
+        log.trace("regenerateGsiToken({})", username);
+        currentData().gameEvents().regenerateGsiToken();
+        return 204;
+    }
+
+    @Override
+    public CustomBindingSave<String> gsiConfigFile(String username, String game) {
+        log.trace("gsiConfigFile({}, {})", username, game);
+        String file = currentData().gameEvents().gsiConfigFile(game);
+        return file == null ? new CustomBindingSave<>(404, null, null) : new CustomBindingSave<>(200, file, null);
+    }
+
+    /** The card's game, named in the usages of a webhook; null for a card the mock does not hold. */
+    private static String gameName(MockData data, UUID bindingId) {
+        BindingDto binding = data.bindingById(bindingId.toString());
+        return binding == null ? null : binding.sourceName();
+    }
+
+    /** The member's webhooks, their Twitchat widget (connected with OBS) and their enabled Twitchat actions. */
+    private static MockGameEvents.Destinations eventDestinations(MockData data) {
+        return new MockGameEvents.Destinations(data.webhooks().state(data.isPremium(), true).webhooks(),
+                data.obsConnection() != null, type -> data.getTwitchatEvents().getOrDefault(type, List.of()).stream()
+                .anyMatch(fr.enimaloc.catapult.common.dto.twitchat.TwitchatEventActionDto::enabled));
+    }
+
+    @Override
+    public fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto webhooks(String username) {
+        log.trace("webhooks({})", username);
+        MockData data = currentData();
+        return data.webhooks().state(data.isPremium(), true);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookCreatedDto> createWebhook(String username, fr.enimaloc.catapult.common.dto.webhook.WebhookRequest request) {
+        log.trace("createWebhook({})", username);
+        MockData data = currentData();
+        return data.webhooks().create(request, data.isPremium());
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookDto> updateWebhook(String username, UUID id, fr.enimaloc.catapult.common.dto.webhook.WebhookRequest request) {
+        log.trace("updateWebhook({}, {})", username, id);
+        return currentData().webhooks().update(id, request);
+    }
+
+    @Override
+    public WebhookDeletion deleteWebhook(String username, UUID id) {
+        log.trace("deleteWebhook({}, {})", username, id);
+        return currentData().webhooks().delete(id);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookSecretDto> regenerateWebhookSecret(String username, UUID id) {
+        log.trace("regenerateWebhookSecret({}, {})", username, id);
+        return currentData().webhooks().regenerateSecret(id);
+    }
+
+    @Override
+    public int testWebhook(String username, UUID id, fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest request) {
+        log.trace("testWebhook({}, {})", username, id);
+        return currentData().webhooks().test(id, request);
+    }
+
+    @Override
+    public List<fr.enimaloc.catapult.common.dto.webhook.WebhookDeliveryDto> webhookDeliveries(String username, UUID id) {
+        log.trace("webhookDeliveries({}, {})", username, id);
+        return currentData().webhooks().deliveries(id);
     }
 
     @Override

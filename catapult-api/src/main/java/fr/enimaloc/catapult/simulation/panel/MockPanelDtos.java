@@ -54,6 +54,9 @@ public final class MockPanelDtos {
 
     public record LiveRequest(boolean live) {}
 
+    /** A scripted GSI match: {@code cs2} or {@code dota2}. */
+    public record GsiMatchRequest(@Nullable String game) {}
+
     public record BotRequest(boolean enabled) {}
 
     public record PlayRequest(GetterConfig.@Nullable Provider provider, @Nullable String sourceId,

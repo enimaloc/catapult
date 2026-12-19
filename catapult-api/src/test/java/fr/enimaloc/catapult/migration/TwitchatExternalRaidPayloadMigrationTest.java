@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.migration;
 
+import fr.enimaloc.catapult.common.template.TemplateCatalog;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType;
 import fr.enimaloc.catapult.service.notification.TwitchatEventDefaults;
 import org.junit.jupiter.api.Test;
@@ -8,6 +9,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -21,12 +23,17 @@ class TwitchatExternalRaidPayloadMigrationTest {
                 .getContentAsString(StandardCharsets.UTF_8);
     }
 
+    /** V145 seeds the Java default of its time: today's once its variables carry their current names (V148). */
     @Test
     void seedsExactlyTheJavaDefault() throws IOException {
         Matcher json = Pattern.compile("'(\\{\"message\".*\\})'").matcher(sql());
         assertThat(json.find()).isTrue();
         // SQL escapes the apostrophe of the message by doubling it
-        assertThat(json.group(1).replace("''", "'")).isEqualTo(JsonMapper.builder().build().writeValueAsString(
+        String seeded = json.group(1).replace("''", "'");
+        for (Map.Entry<String, String> name : TemplateCatalog.LEGACY_EVENT_NAMES.entrySet()) {
+            seeded = seeded.replace("{{" + name.getKey() + "}}", "{{" + name.getValue() + "}}");
+        }
+        assertThat(seeded).isEqualTo(JsonMapper.builder().build().writeValueAsString(
                 TwitchatEventDefaults.chatMessage(TwitchatNotificationEventType.RAIDED_BY_EXTERNAL)));
     }
 

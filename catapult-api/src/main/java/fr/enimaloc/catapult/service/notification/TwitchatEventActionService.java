@@ -1,7 +1,12 @@
 package fr.enimaloc.catapult.service.notification;
 
+import fr.enimaloc.catapult.api.error.TemplateInvalidException;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatEventActionDto;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatValidationError;
+import fr.enimaloc.catapult.common.template.LegacyTemplates;
+import fr.enimaloc.catapult.common.template.PathProblem;
+import fr.enimaloc.catapult.common.template.TemplateCatalog;
+import fr.enimaloc.catapult.common.template.TemplateScope;
 import fr.enimaloc.catapult.common.twitchat.TwitchatPayloadRenderer;
 import fr.enimaloc.catapult.common.twitchat.TwitchatPayloadValidator;
 import fr.enimaloc.catapult.domain.account.UserAccount;
@@ -11,6 +16,7 @@ import fr.enimaloc.catapult.domain.twitchat.TwitchatPayloadMode;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatWidgetSettings;
 import fr.enimaloc.catapult.repository.twitchat.TwitchatEventActionRepository;
 import fr.enimaloc.catapult.repository.twitchat.TwitchatWidgetSettingsRepository;
+import fr.enimaloc.catapult.service.template.StreamVariables;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
@@ -57,6 +63,7 @@ public class TwitchatEventActionService {
     private final TwitchatWidgetSettingsRepository widgetSettingsRepository;
     private final JdbcTemplate jdbc;
     private final TwitchatPayloadValidator validator;
+    private final StreamVariables streamVariables;
 
     /** Every event, in declaration order, with its payloads (possibly none). */
     public Map<TwitchatNotificationEventType, List<TwitchatEventAction>> all(UserAccount user) {
@@ -70,6 +77,27 @@ public class TwitchatEventActionService {
 
     public List<TwitchatEventAction> enabledActions(UserAccount user, TwitchatNotificationEventType type) {
         return repository.findByUserAndEventTypeAndEnabledTrueOrderByPositionAsc(user, type);
+    }
+
+    /**
+     * Refuses the list of {@code user}'s payloads for {@code type}: {@link #validate(List)}, then a
+     * {@link TemplateInvalidException} listing what the template language refuses in their strings, keys
+     * included, in the event's scope and {@code user}'s experiments — each problem's path is its payload's
+     * index then the JSON path in its data ({@code $[1].message}).
+     */
+    public void validate(UserAccount user, TwitchatNotificationEventType type, List<TwitchatEventActionDto> payloads) {
+        validate(payloads);
+        TemplateScope scope = TemplateCatalog.eventForTwitchat(type.name())
+                .forExperiments(streamVariables.openExperiments(user));
+        List<PathProblem> problems = new ArrayList<>();
+        for (int i = 0; i < payloads.size(); i++) {
+            String index = "$[" + i + "]";
+            validator.checkTemplates(validator.parse(payloads.get(i).dataJson()), scope).forEach(problem ->
+                    problems.add(new PathProblem(index + problem.path().substring(1), problem.problem())));
+        }
+        if (!problems.isEmpty()) {
+            throw new TemplateInvalidException(problems);
+        }
     }
 
     /**
@@ -101,10 +129,13 @@ public class TwitchatEventActionService {
         }
     }
 
-    /** Replaces an event's whole list, in the given order; nothing changes when one payload is invalid. */
+    /**
+     * Replaces an event's whole list, in the given order; nothing changes when one payload is
+     * invalid or refused for its template language ({@link #validate(UserAccount, TwitchatNotificationEventType, List)}).
+     */
     @Transactional
     public void replace(UserAccount user, TwitchatNotificationEventType type, List<TwitchatEventActionDto> payloads) {
-        validate(payloads);
+        validate(user, type, payloads);
         repository.deleteAllOfEvent(user, type);
         Instant now = Instant.now();
         for (int i = 0; i < payloads.size(); i++) {
@@ -148,7 +179,7 @@ public class TwitchatEventActionService {
             Instant now = Instant.now();
             for (TwitchatNotificationEventType type : TwitchatEventDefaults.SEEDED) {
                 Map<String, Object> data = presets.containsKey(type)
-                        ? TwitchatEventDefaults.fromLegacyPreset(type, legacy(presets.get(type)))
+                        ? TwitchatEventDefaults.fromLegacyPreset(type, converted(user, type, legacy(presets.get(type))))
                         : TwitchatEventDefaults.chatMessage(type);
                 repository.save(newAction(user, type, 0, TwitchatPayloadRenderer.CHAT_MESSAGE, TwitchatPayloadMode.FORM,
                         JSON.writeValueAsString(data), true, now));
@@ -218,6 +249,21 @@ public class TwitchatEventActionService {
         } catch (IllegalArgumentException e) {
             return Map.of();
         }
+    }
+
+    /**
+     * A legacy preset's texts in the template language: written with the old event names, they render as they did
+     * (V148 converted the stored payloads, the presets of accounts not initialized yet are converted here).
+     */
+    private static Map<String, Object> converted(UserAccount user, TwitchatNotificationEventType type,
+                                                 Map<String, Object> preset) {
+        LegacyTemplates.DataConversion conversion =
+                LegacyTemplates.convertData(preset, LegacyTemplates.twitchatNames(type.name()));
+        if (conversion.unconvertible() > 0) {
+            log.warn("{} string(s) of the legacy {} Twitchat preset of {} left as they were (their render couldn't "
+                    + "be kept)", conversion.unconvertible(), type, user.getId());
+        }
+        return conversion.data();
     }
 
     private static TwitchatEventAction newAction(UserAccount user, TwitchatNotificationEventType type, int position,

@@ -30,7 +30,7 @@ public final class TwitchatEventDefaults {
             List.of(CATEGORY_CHANGED_BY_CATAPULT, CATEGORY_CHANGED_MANUALLY, STREAM_STARTED, BOT_ENABLED, BOT_DISABLED,
                     NOTIFICATION, RAIDED_BY_MEMBER, RAIDED_BY_EXTERNAL);
 
-    public static final String ACTION_URL = "{{baseUrl}}/widget/twitchat/action/{{action:%s}}";
+    public static final String ACTION_URL = "{{BASE_URL}}/widget/twitchat/action/{{action:%s}}";
 
     private TwitchatEventDefaults() {
     }

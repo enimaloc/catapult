@@ -57,6 +57,30 @@ class EnglishConventionsTest {
                     API + "service/notification/TwitchatDefaultPayloads.java LITERAL",
                     "Twitchat defaults the streamer sees and saves; named by the spec"),
             Map.entry(
+                    API + "service/webhook/WebhookService.java LITERAL",
+                    "French sample values of a webhook test, the same as a Twitchat test's"),
+            Map.entry(
+                    API + "service/webhook/WebhookSender.java LITERAL",
+                    "French notification telling a member Catapult disabled their failing webhook"),
+            Map.entry(
+                    API + "service/gameevents/MatchSummaries.java LITERAL",
+                    "French one-line summaries of finished matches, sent in the match events (webhooks, Twitchat)"),
+            Map.entry(
+                    API + "service/gsi/Cs2Differ.java LITERAL",
+                    "French one-line summaries of CS2 live events, sent as is (webhooks, Twitchat)"),
+            Map.entry(
+                    API + "service/gsi/Dota2Differ.java LITERAL",
+                    "French one-line summaries of Dota 2 live events, sent as is (webhooks, Twitchat)"),
+            Map.entry(
+                    API + "service/gameevents/NotableStats.java LITERAL",
+                    "French names of the stats Catapult follows, sent in the stat events' texts (webhooks, Twitchat)"),
+            Map.entry(
+                    WEB + "service/mock/MockGameEvents.java LITERAL",
+                    "French stat names of the mock's game events, as catapult-api sends them"),
+            Map.entry(
+                    API + "service/webhook/WebhookBodies.java LITERAL",
+                    "French texts of the Discord messages members' webhooks receive (not translated by the web)"),
+            Map.entry(
                     API + "service/stream/SessionRecap.java LITERAL",
                     "unknown category name in the raid recap sent to the raided streamer; named by the spec"),
             Map.entry(

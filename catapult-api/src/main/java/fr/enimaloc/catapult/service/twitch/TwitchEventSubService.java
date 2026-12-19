@@ -14,6 +14,7 @@ import fr.enimaloc.catapult.event.ChannelCclChangedEvent;
 import fr.enimaloc.catapult.event.ChannelRaidedInEvent;
 import fr.enimaloc.catapult.event.ChannelRaidedOutEvent;
 import fr.enimaloc.catapult.event.StreamOfflineEvent;
+import fr.enimaloc.catapult.service.template.StreamTemplateStates;
 import fr.enimaloc.catapult.event.StreamOnlineEvent;
 import fr.enimaloc.catapult.repository.account.OAuthTokenRepository;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
@@ -23,7 +24,7 @@ import fr.enimaloc.catapult.service.stream.StreamSessionService;
 import fr.enimaloc.catapult.service.debug.DebugContext;
 import fr.enimaloc.catapult.service.debug.DebugRecording;
 import fr.enimaloc.catapult.service.notification.CatapultCategoryChangeStateService;
-import fr.enimaloc.catapult.service.notification.TwitchatEventDispatcher;
+import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
 import fr.enimaloc.catapult.simulation.CallKey;
 import fr.enimaloc.catapult.simulation.SimulatedCalls;
 import fr.enimaloc.catapult.simulation.SimulatedData;
@@ -66,7 +67,7 @@ public class TwitchEventSubService implements EventSubService {
     private final ApplicationEventPublisher eventPublisher;
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
-    private final TwitchatEventDispatcher twitchatEventDispatcher;
+    private final OutboundEventPublisher outboundEvents;
     private final CatapultCategoryChangeStateService categoryChangeStateService;
 
     @Value("${twitch.client-id:}")
@@ -83,6 +84,7 @@ public class TwitchEventSubService implements EventSubService {
     private final StreamCatchUp streamCatchUp;
     /** The Guest Star subscriptions and notifications, through a provider: it depends back on the title services. */
     private final ObjectProvider<GuestStarEventSub> guestStarEventSub;
+    private final StreamTemplateStates templateStates;
 
     public TwitchEventSubService(OAuthTokenRepository oAuthTokenRepository,
                                  UserAccountRepository userAccountRepository,
@@ -91,14 +93,15 @@ public class TwitchEventSubService implements EventSubService {
                                  ApplicationEventPublisher eventPublisher,
                                  RestClient restClient,
                                  ObjectMapper objectMapper,
-                                 TwitchatEventDispatcher twitchatEventDispatcher,
+                                 OutboundEventPublisher outboundEvents,
                                  CatapultCategoryChangeStateService categoryChangeStateService,
                                  DebugRecording debug,
                                  ObjectProvider<SimulationGate> simulationGate,
                                  SiteRole siteRole,
                                  StreamSessionService streamSessionService,
                                  StreamCatchUp streamCatchUp,
-                                 ObjectProvider<GuestStarEventSub> guestStarEventSub) {
+                                 ObjectProvider<GuestStarEventSub> guestStarEventSub,
+                                 StreamTemplateStates templateStates) {
         this.oAuthTokenRepository = oAuthTokenRepository;
         this.userAccountRepository = userAccountRepository;
         this.twitchTokenService = twitchTokenService;
@@ -106,7 +109,7 @@ public class TwitchEventSubService implements EventSubService {
         this.eventPublisher = eventPublisher;
         this.restClient = restClient;
         this.objectMapper = objectMapper;
-        this.twitchatEventDispatcher = twitchatEventDispatcher;
+        this.outboundEvents = outboundEvents;
         this.categoryChangeStateService = categoryChangeStateService;
         this.debug = debug;
         this.simulationGate = simulationGate;
@@ -114,6 +117,7 @@ public class TwitchEventSubService implements EventSubService {
         this.streamSessionService = streamSessionService;
         this.streamCatchUp = streamCatchUp;
         this.guestStarEventSub = guestStarEventSub;
+        this.templateStates = templateStates;
         this.connections = new EventSubConnections(
             "[EventSub]", "twitch-eventsub-watchdog", oAuthTokenRepository, this::handleMessage);
     }
@@ -338,6 +342,9 @@ public class TwitchEventSubService implements EventSubService {
                         case "stream.online" -> {
                             JsonNode onlineEvent = root.path("payload").path("event");
                             boolean alreadyHandled = alreadyRecordedAsOngoing(user, onlineEvent);
+                            // Before the stream is marked live (which announces it) and the online event: their
+                            // messages read the state, and what the streamer set up beforehand is what it starts with
+                            seedStreamState(user);
                             streamStateService.setLive(user, true);
                             if (alreadyHandled) {
                                 log.debug("EventSub stream.online for user {} already handled — not published again",
@@ -351,6 +358,7 @@ public class TwitchEventSubService implements EventSubService {
                         case "stream.offline" -> {
                             streamStateService.setLive(user, false);
                             recordStreamEnd(user);
+                            templateStates.clear(user);
                             eventPublisher.publishEvent(new StreamOfflineEvent(this, user));
                         }
                         case "channel.update" -> handleChannelUpdate(user, root.path("payload").path("event"));
@@ -571,6 +579,8 @@ public class TwitchEventSubService implements EventSubService {
         String newCategoryName = event.path("category_name").asText();
         Set<String> newCcls = new HashSet<>();
         event.path("content_classification_labels").forEach(l -> newCcls.add(l.asText()));
+        templateStates.recordChannelUpdate(user, event.path("title").asText(null), newCategoryId, newCategoryName,
+            !newCcls.isEmpty());
 
         ChannelState previous = channelStates.put(user.getId(), new ChannelState(newCategoryId, newCategoryName, newCcls));
         if (previous == null) return;
@@ -586,10 +596,10 @@ public class TwitchEventSubService implements EventSubService {
                 previous.categoryName(), previous.categoryId(), newCategoryName, newCategoryId,
                 selfSet.isPresent() ? "Catapult" : "an external source");
             if (selfSet.isPresent()) {
-                twitchatEventDispatcher.onCategoryChangedByCatapult(user, newCategoryId, newCategoryName,
+                outboundEvents.categoryChangedByCatapult(user, newCategoryId, newCategoryName,
                         selfSet.get().previousGameId(), previous.categoryName());
             } else {
-                twitchatEventDispatcher.onCategoryChangedManually(user, newCategoryId, newCategoryName, previous.categoryName());
+                outboundEvents.categoryChangedManually(user, newCategoryId, newCategoryName, previous.categoryName());
             }
         }
         if (!newCcls.equals(previous.cclIds())) {
@@ -626,8 +636,24 @@ public class TwitchEventSubService implements EventSubService {
         }
     }
 
+    /** Reads the channel once from Helix to seed the stream state; a failure is only logged. */
+    private void seedStreamState(UserAccount user) {
+        try {
+            if (simulated(user, "channel.update")) return;
+            oAuthTokenRepository.findByUserAndProvider(user, OAuthToken.Provider.TWITCH)
+                .ifPresent(token -> initChannelState(user, twitchTokenService.resolveAccessToken(token, user), true));
+        } catch (RuntimeException e) {
+            log.warn("Could not read the channel of user {} at go-live: {}", user.getId(), e.getMessage());
+        }
+    }
+
     /** Reads the channel's state from Helix and remembers it; {@code false} when nothing could be read. */
     private boolean initChannelState(UserAccount user, String accessToken) {
+        return initChannelState(user, accessToken, false);
+    }
+
+    /** {@code goingLive}: the stream state is seeded before the stream is marked live, not recorded as an update. */
+    private boolean initChannelState(UserAccount user, String accessToken, boolean goingLive) {
         try {
             String raw = restClient.get()
                 .uri(HELIX_CHANNELS_API + "?broadcaster_id=" + user.getTwitchId())
@@ -648,6 +674,13 @@ public class TwitchEventSubService implements EventSubService {
                 }
             }
             channelStates.put(user.getId(), new ChannelState(categoryId, categoryName, cclIds));
+            if (goingLive) {
+                templateStates.seedGoLive(user, data.path("title").asText(null), categoryId, categoryName,
+                    !cclIds.isEmpty());
+            } else {
+                templateStates.recordChannelUpdate(user, data.path("title").asText(null), categoryId, categoryName,
+                    !cclIds.isEmpty());
+            }
             channelStateWarnedUsers.remove(user.getId());
             log.debug("Initialized channel state for user {}: category={}, ccls={}", user.getId(), categoryId, cclIds);
             return true;
@@ -692,7 +725,10 @@ public class TwitchEventSubService implements EventSubService {
         String startedAt = stream.path("started_at").asText("");
         if (id.isBlank() || startedAt.isBlank()) return Optional.empty();
         try {
-            return Optional.of(new StreamCatchUp.LiveStream(id, Instant.parse(startedAt)));
+            StreamCatchUp.GoLive seed = new StreamCatchUp.GoLive(stream.path("title").asText(null),
+                stream.path("game_id").asText(""), stream.path("game_name").asText(""),
+                stream.path("is_mature").asBoolean(false));
+            return Optional.of(new StreamCatchUp.LiveStream(id, Instant.parse(startedAt), seed));
         } catch (java.time.format.DateTimeParseException e) {
             return Optional.empty();
         }

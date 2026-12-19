@@ -100,6 +100,21 @@ class IndexControllerTest {
                 .andExpect(model().attribute("page", "channel"));
     }
 
+    /** The page tells each problem of the template language in the member's language, for every field's live check. */
+    @Test
+    void channelFullPage_carriesTheTemplateProblemsLabels() throws Exception {
+        String english = mvc.perform(get("/channel/enimaloc").locale(java.util.Locale.ENGLISH)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String french = mvc.perform(get("/channel/enimaloc").locale(java.util.Locale.FRENCH)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(english).contains("data-template-problem-unknown-variable=\"Unknown variable {0} (position {1})\"",
+                "data-template-problem-unknown-condition=", "data-template-problem-bad-condition=",
+                "data-template-problem-text-ordering=", "data-template-problem-unclosed=",
+                "data-template-problem-conditions-disabled=");
+        assertThat(french).contains("data-template-problem-unknown-variable=\"Variable inconnue {0} (position {1})\"");
+    }
+
     /** Why catapult-api refused an Epic login: channel-connections.js tells it from these, in the page's language. */
     @Test
     void channelFullPage_carriesTheEpicLinkErrors() throws Exception {

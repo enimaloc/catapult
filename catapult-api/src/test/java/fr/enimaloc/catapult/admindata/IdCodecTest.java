@@ -4,6 +4,8 @@ import fr.enimaloc.catapult.domain.chatcommand.ChatCommandFallback;
 import fr.enimaloc.catapult.domain.tw.TwDefinition;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.metamodel.EntityType;
+import fr.enimaloc.catapult.domain.enrichment.GameEnrichmentCacheEntry;
+import fr.enimaloc.catapult.domain.enrichment.GameEnrichmentCacheKey;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -51,5 +53,24 @@ class IdCodecTest {
         // Pk fields are "command" then "placeholder" alphabetically -> command first.
         String encoded = IdCodec.encode(pk, type);
         assertThat(encoded).isEqualTo(commandId + "~user");
+    }
+
+    /** A record id class has neither a no-arg constructor nor settable fields. */
+    @Test
+    void recordCompositeId_roundTrips() {
+        EntityType<GameEnrichmentCacheEntry> type = emf.getMetamodel().entity(GameEnrichmentCacheEntry.class);
+        GameEnrichmentCacheKey pk = new GameEnrichmentCacheKey("steam-schema", "app:427520:french:v2");
+
+        Object decoded = IdCodec.decode(IdCodec.encode(pk, type), type);
+
+        assertThat(decoded).isEqualTo(pk);
+    }
+
+    @Test
+    void newId_buildsARecordIdFromItsComponents() {
+        Object pk = IdCodec.newId(GameEnrichmentCacheKey.class,
+                java.util.Map.of("lookupKey", "app:440", "source", "steam-rarity"));
+
+        assertThat(pk).isEqualTo(new GameEnrichmentCacheKey("steam-rarity", "app:440"));
     }
 }

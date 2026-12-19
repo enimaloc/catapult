@@ -134,10 +134,11 @@ window.CatapultAdminGameMappings = (function () {
             save: el.querySelector(".admin-gm-save"),
             overrides: {
                 ccls: el.querySelector('[data-gm-override="ccls"]'),
-                tws: el.querySelector('[data-gm-override="tws"]')
+                tws: el.querySelector('[data-gm-override="tws"]'),
+                eventProviders: el.querySelector('[data-gm-override="eventProviders"]')
             },
-            /** Override values that have no box (a CCL or TW gone since): kept as they are on a save. */
-            kept: { ccls: [], tws: [] },
+            /** Override values that have no box (a CCL, TW or event source gone since): kept as they are on a save. */
+            kept: { ccls: [], tws: [], eventProviders: [] },
             id: null
         };
         form.search = GameSearch.attach(form.category, el.querySelector(".admin-gm-category-results"),
@@ -253,7 +254,7 @@ window.CatapultAdminGameMappings = (function () {
 
     /**
      * Fills the form with `mapping` (`{ id?, sourceType, sourceId, sourceName, twitchGameId, twitchGameName, igdbId, igdbGameName, ccls, tws,
-     * ignoredByDefault? }`) and opens it.
+     * eventProviders, ignoredByDefault? }`) and opens it.
      */
     function open(form, mapping) {
         form.id = mapping.id ?? null;
@@ -267,6 +268,7 @@ window.CatapultAdminGameMappings = (function () {
         form.igdb.select(mapping.igdbId ? { id: mapping.igdbId, name: mapping.igdbGameName || mapping.igdbId } : null);
         setOverride(form, "ccls", mapping.ccls ?? null);
         setOverride(form, "tws", mapping.tws ?? null);
+        setOverride(form, "eventProviders", mapping.eventProviders ?? null);
         form.ignored.checked = mapping.ignoredByDefault === true;
         form.applyLive.checked = false;
         hideMessages(form);
@@ -276,7 +278,8 @@ window.CatapultAdminGameMappings = (function () {
     /** A row's mapping, read off its data attributes (an override's absence: IGDB's). */
     function mappingOf(row) {
         const list = (name) => row.hasAttribute(`data-${name}-override`)
-            ? (row.dataset[name] ?? "").split(",").filter(v => v !== "") : null;
+            ? (row.dataset[name.replace(/-(.)/g, (_, c) => c.toUpperCase())] ?? "").split(",").filter(v => v !== "")
+            : null;
         return {
             id: row.dataset.id,
             sourceType: row.dataset.sourceType,
@@ -288,6 +291,7 @@ window.CatapultAdminGameMappings = (function () {
             igdbGameName: row.dataset.igdbGameName,
             ccls: list("ccls"),
             tws: list("tws"),
+            eventProviders: list("event-providers"),
             ignoredByDefault: row.hasAttribute("data-ignored-by-default")
         };
     }
@@ -298,9 +302,13 @@ window.CatapultAdminGameMappings = (function () {
         const category = form.search.selected();
         const igdb = form.igdb.selected();
         const ignoredByDefault = form.ignored.checked;
+        const eventProviders = overrideOf(form, "eventProviders");
         if (sourceId === "") return tell(form.error, form.root.dataset.labelErrorId);
-        // A game ignored by default needs no category: its bindings keep IGDB's; one pinned to an IGDB game has its deduced
-        if (!category && !igdb && !ignoredByDefault) return tell(form.error, form.root.dataset.labelErrorCategory);
+        // A game ignored by default, or only choosing its event sources, needs no category: its bindings keep IGDB's;
+        // one pinned to an IGDB game has its deduced
+        if (!category && !igdb && !ignoredByDefault && eventProviders === null) {
+            return tell(form.error, form.root.dataset.labelErrorCategory);
+        }
         const body = {
             sourceType: form.platform.value,
             sourceId,
@@ -310,7 +318,8 @@ window.CatapultAdminGameMappings = (function () {
             ccls: overrideOf(form, "ccls"),
             tws: overrideOf(form, "tws"),
             applyLive: form.applyLive.checked,
-            ignoredByDefault
+            ignoredByDefault,
+            eventProviders
         };
         form.save.disabled = true;
         const { status, body: result } = form.id
@@ -385,10 +394,10 @@ window.CatapultAdminGameMappings = (function () {
             } else if (target.matches("[data-gm-create]")) {
                 open(formOf(panel), {
                     sourceType: target.dataset.sourceType, sourceId: target.dataset.sourceId,
-                    sourceName: target.dataset.sourceName, ccls: null, tws: null
+                    sourceName: target.dataset.sourceName, ccls: null, tws: null, eventProviders: null
                 });
             } else if (target.matches("#admin-gm-new")) {
-                open(formOf(panel), { sourceType: "STEAM", ccls: null, tws: null });
+                open(formOf(panel), { sourceType: "STEAM", ccls: null, tws: null, eventProviders: null });
             } else if (target.matches(".admin-gm-igdb-clear")) {
                 const form = formOf(panel);
                 form.igdb.select(null);

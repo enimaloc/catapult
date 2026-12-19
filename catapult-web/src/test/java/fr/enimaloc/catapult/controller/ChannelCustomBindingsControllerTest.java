@@ -37,7 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = ChannelCustomBindingsController.class)
-@Import(WebSecurityConfig.class)
+@Import({WebSecurityConfig.class, TemplateTexts.class})
 class ChannelCustomBindingsControllerTest {
 
     private static final UUID ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
@@ -205,5 +205,23 @@ class ChannelCustomBindingsControllerTest {
         mvc.perform(post("/me/api-token/delete").with(csrf())).andExpect(status().isNoContent());
         when(apiService.revokeApiToken()).thenReturn(502);
         mvc.perform(post("/me/api-token/delete").with(csrf())).andExpect(status().isBadGateway());
+    }
+
+    /** A message catapult-api refuses for its language: each problem told in the member's language. */
+    @Test
+    void create_refusedForItsTemplate_tellsEachProblemTranslated() throws Exception {
+        when(apiService.createCustomBinding(any(), any())).thenReturn(new CustomBindingSave<>(400, null, ErrorCode.TEMPLATE_INVALID,
+                TemplateTexts.unknownNope()));
+        mvc.perform(post("/channel/enimaloc/custom-bindings").with(csrf()).locale(java.util.Locale.ENGLISH)
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("template_invalid"))
+                .andExpect(jsonPath("$.messages[0]").value("Unknown variable NOPE (position 1)"));
+
+        // any other refusal lists none
+        when(apiService.createCustomBinding(any(), any())).thenReturn(new CustomBindingSave<>(400, null, ErrorCode.INVALID));
+        mvc.perform(post("/channel/enimaloc/custom-bindings").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(jsonPath("$.code").value("invalid"))
+                .andExpect(jsonPath("$.messages").doesNotExist());
     }
 }

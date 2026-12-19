@@ -158,13 +158,13 @@ import fr.enimaloc.catapult.common.dto.binding.CustomBindingSaveResult;
 import fr.enimaloc.catapult.common.dto.binding.CustomBindingsStateDto;
 import fr.enimaloc.catapult.service.ActivationOutcome;
 import fr.enimaloc.catapult.service.CustomBindingSave;
+import fr.enimaloc.catapult.service.WebhookDeletion;
 import tools.jackson.databind.JsonNode;
 import fr.enimaloc.catapult.service.ApiService;
-import fr.enimaloc.catapult.common.error.ErrorCode;
 import fr.enimaloc.catapult.service.http.ApiClient;
 import fr.enimaloc.catapult.service.http.ApiError;
 import fr.enimaloc.catapult.service.http.ApiErrorText;
-import org.springframework.context.i18n.LocaleContextHolder;
+import fr.enimaloc.catapult.service.http.TwitchatErrors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.ParameterizedTypeReference;
@@ -280,9 +280,9 @@ public class RealApiService implements ApiService {
     }
 
     @Override
-    public int bindingTitle(String username, String bindingId, String title) {
-        return onChannel(username, id -> client.putVoid("/api/internal/users/{userId}/bindings/{bindingId}/title",
-                new BindingTitleRequest(title), id, bindingId), status -> status);
+    public ApiClient.Result<Void> bindingTitle(String username, String bindingId, String title) {
+        return onChannel(username, id -> client.call(HttpMethod.PUT, "/api/internal/users/{userId}/bindings/{bindingId}/title",
+                new BindingTitleRequest(title), Void.class, id, bindingId), RealApiService::refusedCall);
     }
 
     @Override
@@ -697,13 +697,13 @@ public class RealApiService implements ApiService {
     }
 
     @Override
-    public int saveNoGameSettings(String username, String twitchGameId, String twitchGameName, Set<String> ccls,
-                                    boolean applyOnStreamStart, boolean applyOnNoGame, boolean applyOnStreamEnd,
-                                    String title) {
-        return onChannel(username, id -> client.putVoid("/api/internal/users/{userId}/settings/no-game",
+    public ApiClient.Result<Void> saveNoGameSettings(String username, String twitchGameId, String twitchGameName,
+                                                     Set<String> ccls, boolean applyOnStreamStart, boolean applyOnNoGame,
+                                                     boolean applyOnStreamEnd, String title) {
+        return onChannel(username, id -> client.call(HttpMethod.PUT, "/api/internal/users/{userId}/settings/no-game",
                 new NoGameSettingsRequest(twitchGameId, twitchGameName, ccls, applyOnStreamStart, applyOnNoGame,
                         applyOnStreamEnd, title),
-                id), status -> status);
+                Void.class, id), RealApiService::refusedCall);
     }
 
     @Override
@@ -721,16 +721,18 @@ public class RealApiService implements ApiService {
     }
 
     @Override
-    public int saveTitleSettings(String username, boolean enabled, String template) {
-        return onChannel(username, id -> client.putVoid("/api/internal/users/{userId}/settings/title",
-                new TitleSettingsRequest(enabled, template), id), status -> status);
+    public ApiClient.Result<Void> saveTitleSettings(String username, boolean enabled, String template) {
+        return onChannel(username, id -> client.call(HttpMethod.PUT, "/api/internal/users/{userId}/settings/title",
+                new TitleSettingsRequest(enabled, template), Void.class, id), RealApiService::refusedCall);
     }
 
     @Override
-    public int saveIncompleteFallbackSettings(String username, String twitchGameId, String twitchGameName,
-                                              Set<String> ccls, String title) {
-        return onChannel(username, id -> client.putVoid("/api/internal/users/{userId}/settings/incomplete-fallback",
-                new IncompleteFallbackRequest(twitchGameId, twitchGameName, ccls, title), id), status -> status);
+    public ApiClient.Result<Void> saveIncompleteFallbackSettings(String username, String twitchGameId,
+                                                                 String twitchGameName, Set<String> ccls, String title) {
+        return onChannel(username, id -> client.call(HttpMethod.PUT,
+                "/api/internal/users/{userId}/settings/incomplete-fallback",
+                new IncompleteFallbackRequest(twitchGameId, twitchGameName, ccls, title), Void.class, id),
+                RealApiService::refusedCall);
     }
 
     @Override
@@ -1133,19 +1135,8 @@ public class RealApiService implements ApiService {
         return client.call(HttpMethod.DELETE, "/api/internal/admin/data/{repo}/{id}", null, Void.class, repo, id).status();
     }
 
-    /**
-     * No error when it went through; refused payloads are the problem's list; any other refusal is one error with
-     * this app's own text for its code, else naming the status.
-     */
     private List<TwitchatValidationError> errors(ApiClient.Result<Void> result) {
-        if (result.ok()) return List.of();
-        ApiError error = result.error();
-        if (error != null && error.code() == ErrorCode.TWITCHAT_INVALID_PAYLOAD) {
-            TwitchatValidationError[] listed = error.property("errors", TwitchatValidationError[].class);
-            if (listed != null) return List.of(listed);
-        }
-        return List.of(new TwitchatValidationError(-1, "",
-                errorText.text(error, LocaleContextHolder.getLocale()).orElse("HTTP " + result.status())));
+        return TwitchatErrors.of(result, errorText);
     }
 
     @Override
@@ -2144,17 +2135,23 @@ public class RealApiService implements ApiService {
                 "/api/internal/users/{userId}/custom-bindings/{customBindingId}/schedules", schedules, JsonNode.class, userId, id),
                 status -> new ApiClient.Result<>(status, null)), JsonNode.class);
         return new CustomBindingSave<>(saved.status(), saved.body() == null ? null
-                : SAVE_JSON.treeToValue(saved.body(), SCHEDULES), saved.code());
+                : SAVE_JSON.treeToValue(saved.body(), SCHEDULES), saved.code(), saved.error());
     }
 
-    /** The saved binding when catapult-api took it; else the code of its problem. */
+    /** The saved binding when catapult-api took it; else the code of its problem, and the problem itself. */
     private static <T> CustomBindingSave<T> save(ApiClient.Result<JsonNode> result, Class<T> type) {
         JsonNode body = result.body();
         if (result.ok()) {
             return body == null ? new CustomBindingSave<>(502, null, null)
                     : new CustomBindingSave<>(result.status(), SAVE_JSON.treeToValue(body, type), null);
         }
-        return new CustomBindingSave<>(result.status(), null, result.error() == null ? null : result.error().code());
+        ApiError error = result.error();
+        return new CustomBindingSave<>(result.status(), null, error == null ? null : error.code(), error);
+    }
+
+    /** A call {@link #onChannel} made without calling: the lookup's status. */
+    private static ApiClient.Result<Void> refusedCall(int status) {
+        return new ApiClient.Result<>(status, null);
     }
 
     @Override
@@ -2176,6 +2173,144 @@ public class RealApiService implements ApiService {
     public int deactivateCustomBinding(String username) {
         return onChannel(username, id -> client.postVoid("/api/internal/users/{userId}/custom-bindings/deactivate", null, id),
                 status -> status);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GameEventRulesStateDto> gameEventRules(String username, UUID bindingId) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.GET,
+                "/api/internal/users/{userId}/bindings/{bindingId}/event-rules", null, JsonNode.class, userId, bindingId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.GameEventRulesStateDto.class);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleDto> addGameEventRule(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleRequest request) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.POST,
+                "/api/internal/users/{userId}/bindings/{bindingId}/event-rules", request, JsonNode.class, userId, bindingId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleDto.class);
+    }
+
+    @Override
+    public int deleteGameEventRule(String username, UUID bindingId, UUID ruleId) {
+        return onChannel(username, userId -> client.delete(
+                "/api/internal/users/{userId}/bindings/{bindingId}/event-rules/{ruleId}", userId, bindingId, ruleId),
+                status -> status);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> gameEventRoutes(String username, UUID bindingId) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.GET,
+                "/api/internal/users/{userId}/bindings/{bindingId}/event-routes", null, JsonNode.class, userId, bindingId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto.class);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> setGameEventRoute(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.EventRouteRequest request) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.PUT,
+                "/api/internal/users/{userId}/bindings/{bindingId}/event-routes", request, JsonNode.class, userId, bindingId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto.class);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> resetGameEventRoute(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.EventLineResetRequest request) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.POST,
+                "/api/internal/users/{userId}/bindings/{bindingId}/event-routes/reset", request, JsonNode.class, userId, bindingId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto.class);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> defaultEventRoutes(String username) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.GET,
+                "/api/internal/users/{userId}/event-routes/defaults", null, JsonNode.class, userId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto.class);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> setDefaultEventRoute(String username, fr.enimaloc.catapult.common.dto.gameevents.EventRouteRequest request) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.PUT,
+                "/api/internal/users/{userId}/event-routes/defaults", request, JsonNode.class, userId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto.class);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> resetDefaultEventRoute(String username, fr.enimaloc.catapult.common.dto.gameevents.EventLineResetRequest request) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.POST,
+                "/api/internal/users/{userId}/event-routes/defaults/reset", request, JsonNode.class, userId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto.class);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GsiSetupDto> gsiSetup(String username) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.GET,
+                "/api/internal/users/{userId}/gsi", null, JsonNode.class, userId),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.gameevents.GsiSetupDto.class);
+    }
+
+    @Override
+    public int regenerateGsiToken(String username) {
+        return onChannel(username, userId -> client.postVoid("/api/internal/users/{userId}/gsi/token", null, userId),
+                status -> status);
+    }
+
+    @Override
+    public CustomBindingSave<String> gsiConfigFile(String username, String game) {
+        ApiClient.Result<String> result = onChannel(username, userId -> client.call(HttpMethod.GET,
+                "/api/internal/users/{userId}/gsi/{game}.cfg", null, String.class, userId, game),
+                status -> new ApiClient.Result<>(status, null));
+        return new CustomBindingSave<>(result.status(), result.body(),
+                result.error() == null ? null : result.error().code());
+    }
+
+    @Override
+    public fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto webhooks(String username) {
+        return readChannel(username, id -> client.getResult("/api/internal/users/{userId}/webhooks",
+                fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto.class, id));
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookCreatedDto> createWebhook(String username, fr.enimaloc.catapult.common.dto.webhook.WebhookRequest request) {
+        // The answer carries the secret, shown once: ApiClient never logs a body, and nothing here keeps it.
+        return save(onChannel(username, id -> client.call(HttpMethod.POST, "/api/internal/users/{userId}/webhooks",
+                request, JsonNode.class, id), status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.webhook.WebhookCreatedDto.class);
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookDto> updateWebhook(String username, UUID id, fr.enimaloc.catapult.common.dto.webhook.WebhookRequest request) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.PUT,
+                "/api/internal/users/{userId}/webhooks/{webhookId}", request, JsonNode.class, userId, id),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.webhook.WebhookDto.class);
+    }
+
+    @Override
+    public WebhookDeletion deleteWebhook(String username, UUID id) {
+        ApiClient.Result<Void> result = onChannel(username, userId -> client.call(HttpMethod.DELETE,
+                "/api/internal/users/{userId}/webhooks/{webhookId}", null, Void.class, userId, id),
+                status -> new ApiClient.Result<>(status, null));
+        fr.enimaloc.catapult.common.dto.webhook.WebhookUsageDto[] usages = result.error() == null ? null
+                : result.error().property("usages", fr.enimaloc.catapult.common.dto.webhook.WebhookUsageDto[].class);
+        return new WebhookDeletion(result.status(), usages == null ? null : List.of(usages));
+    }
+
+    @Override
+    public CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookSecretDto> regenerateWebhookSecret(String username, UUID id) {
+        return save(onChannel(username, userId -> client.call(HttpMethod.POST,
+                "/api/internal/users/{userId}/webhooks/{webhookId}/secret", null, JsonNode.class, userId, id),
+                status -> new ApiClient.Result<>(status, null)), fr.enimaloc.catapult.common.dto.webhook.WebhookSecretDto.class);
+    }
+
+    @Override
+    public int testWebhook(String username, UUID id, fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest request) {
+        ApiClient.Result<Void> result = onChannel(username, userId -> client.call(HttpMethod.POST,
+                "/api/internal/users/{userId}/webhooks/{webhookId}/test", request, Void.class, userId, id),
+                status -> new ApiClient.Result<>(status, null));
+        return result.status();
+    }
+
+    @Override
+    public List<fr.enimaloc.catapult.common.dto.webhook.WebhookDeliveryDto> webhookDeliveries(String username, UUID id) {
+        fr.enimaloc.catapult.common.dto.webhook.WebhookDeliveryDto[] deliveries = readChannel(username, userId -> client.getResult(
+                "/api/internal/users/{userId}/webhooks/{webhookId}/deliveries", fr.enimaloc.catapult.common.dto.webhook.WebhookDeliveryDto[].class,
+                userId, id));
+        return deliveries == null ? null : List.of(deliveries);
     }
 
     @Override

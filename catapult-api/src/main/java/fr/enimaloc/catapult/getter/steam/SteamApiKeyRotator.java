@@ -49,6 +49,11 @@ public class SteamApiKeyRotator {
         return !keys.isEmpty();
     }
 
+    /** The keys in the pool, blocked or not. */
+    public int keyCount() {
+        return keys.size();
+    }
+
     public Optional<String> nextKey() {
         List<String> snapshot = keys;
         if (snapshot.isEmpty()) return Optional.empty();

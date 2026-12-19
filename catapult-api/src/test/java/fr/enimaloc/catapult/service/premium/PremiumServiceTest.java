@@ -75,6 +75,13 @@ class PremiumServiceTest {
     }
 
     @Test
+    void webhookLimit_freeIsTwo_premiumIsUnlimited() {
+        PremiumService service = service("2026-11-04T12:00:00Z");
+        assertThat(service.webhookLimit(user(false, null))).isEqualTo(OptionalInt.of(2));
+        assertThat(service.webhookLimit(user(true, null))).isEqualTo(OptionalInt.empty());
+    }
+
+    @Test
     void customBindingLimit_freeIsCapped_premiumIsUnlimited() {
         PremiumService service = service("2026-11-04T12:00:00Z");
         assertThat(service.customBindingLimit(user(false, null))).isEqualTo(OptionalInt.of(5));

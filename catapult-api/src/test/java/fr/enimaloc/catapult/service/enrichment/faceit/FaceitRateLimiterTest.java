@@ -117,4 +117,17 @@ class FaceitRateLimiterTest {
         assertThat(budget.tryAcquire()).isFalse();
         assertThat(Thread.interrupted()).isTrue();
     }
+
+    @Test
+    void tryAcquireNow_neverWaits_andTakesNoSlotWhenItWouldHave() {
+        FaceitRateLimiter limiter = limiter();
+        assertThat(limiter.tryAcquireNow()).isTrue();
+        // the next slot is 100 ms away: refused, nothing reserved
+        assertThat(limiter.tryAcquireNow()).isFalse();
+        assertThat(slept).isEmpty();
+        advance(Duration.ofMillis(100));
+        assertThat(limiter.tryAcquireNow()).isTrue();
+        assertThat(limiter.budget().tryAcquire()).isTrue();
+        assertThat(slept).containsExactly(Duration.ofMillis(100));
+    }
 }

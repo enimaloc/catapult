@@ -36,6 +36,7 @@ function page() {
                         <div class="admin-gm-category-results"></div>
                         <fieldset data-gm-override="ccls"><input type="checkbox" class="admin-gm-override-switch"><div class="admin-gm-choices"></div></fieldset>
                         <fieldset data-gm-override="tws"><input type="checkbox" class="admin-gm-override-switch"><div class="admin-gm-choices"></div></fieldset>
+                        <fieldset data-gm-override="eventProviders"><input type="checkbox" class="admin-gm-override-switch"><div class="admin-gm-choices"></div></fieldset>
                         <input type="checkbox" name="applyLive">
                         <p class="admin-gm-error"></p>
                         <p class="admin-gm-result"></p>
@@ -158,6 +159,8 @@ function fullPage(rows = ROW) {
                             <div class="admin-gm-choices"><mdui-checkbox value="a"></mdui-checkbox><mdui-checkbox value="c"></mdui-checkbox></div></fieldset>
                         <fieldset data-gm-override="tws"><input type="checkbox" class="admin-gm-override-switch">
                             <div class="admin-gm-choices"><mdui-checkbox value="t"></mdui-checkbox></div></fieldset>
+                        <fieldset data-gm-override="eventProviders"><input type="checkbox" class="admin-gm-override-switch">
+                            <div class="admin-gm-choices"><mdui-checkbox value="steam"></mdui-checkbox><mdui-checkbox value="retroachievements"></mdui-checkbox></div></fieldset>
                         <input type="checkbox" name="applyLive">
                         <p class="admin-gm-error" hidden></p><p class="admin-gm-result" hidden></p>
                         <button class="admin-gm-save"></button>
@@ -285,7 +288,7 @@ describe("admin-game-mappings form and lists", () => {
         expect([url, init.method]).toEqual(["/admin/game-mappings", "POST"]);
         expect(JSON.parse(init.body)).toEqual({
             sourceType: "STEAM", sourceId: "s1", twitchGameId: "9", twitchGameName: "Portal TW",
-            ccls: ["a"], tws: null, applyLive: false, ignoredByDefault: false, igdbId: null
+            ccls: ["a"], tws: null, applyLive: false, ignoredByDefault: false, igdbId: null, eventProviders: null
         });
         expect(result().textContent).toBe("B 2 L 1 F 0");
         expect(q(".admin-gm-form-title").textContent).toBe("Edit");
@@ -325,7 +328,7 @@ describe("admin-game-mappings form and lists", () => {
         expect(error().hidden).toBe(true);
         expect(JSON.parse(fetched.mock.calls[0][1].body)).toEqual({
             sourceType: "STEAM", sourceId: "WoW", twitchGameId: null, twitchGameName: null,
-            ccls: null, tws: null, applyLive: false, ignoredByDefault: false, igdbId: "123"
+            ccls: null, tws: null, applyLive: false, ignoredByDefault: false, igdbId: "123", eventProviders: null
         });
     });
 
@@ -385,8 +388,38 @@ describe("admin-game-mappings form and lists", () => {
         expect(error().hidden).toBe(true);
         expect(JSON.parse(fetched.mock.calls[0][1].body)).toEqual({
             sourceType: "STEAM", sourceId: "431960", twitchGameId: null, twitchGameName: null,
-            ccls: null, tws: null, applyLive: false, ignoredByDefault: true, igdbId: null
+            ccls: null, tws: null, applyLive: false, ignoredByDefault: true, igdbId: null, eventProviders: null
         });
+    });
+
+    it("saves a game that only chooses its event sources, without a category", async () => {
+        fullPage();
+        click("#admin-gm-new");
+        sourceId().value = "1118310";
+        q('[data-gm-override="eventProviders"] .admin-gm-override-switch').checked = true;
+        q('[data-gm-override="eventProviders"] mdui-checkbox[value="retroachievements"]').checked = true;
+        fetched.mockResolvedValueOnce(response(200, { mapping: { id: "90" } }));
+
+        click(".admin-gm-save");
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(error().hidden).toBe(true);
+        expect(JSON.parse(fetched.mock.calls[0][1].body)).toEqual({
+            sourceType: "STEAM", sourceId: "1118310", twitchGameId: null, twitchGameName: null,
+            ccls: null, tws: null, applyLive: false, ignoredByDefault: false, igdbId: null,
+            eventProviders: ["retroachievements"]
+        });
+    });
+
+    it("opens a row's form with its event sources, and a new one with Catapult's", () => {
+        fullPage(ROW.replace('data-id="7"', 'data-id="7" data-event-providers-override data-event-providers="steam"'));
+        click("[data-gm-edit]");
+        expect(q('[data-gm-override="eventProviders"] .admin-gm-override-switch').checked).toBe(true);
+        const [steam, ra] = document.querySelectorAll('[data-gm-override="eventProviders"] mdui-checkbox');
+        expect([steam.checked, ra.checked]).toEqual([true, false]);
+
+        click("#admin-gm-new");
+        expect(q('[data-gm-override="eventProviders"] .admin-gm-override-switch').checked).toBe(false);
     });
 
     it("opens a row's form with its ignore, and a new one without", () => {

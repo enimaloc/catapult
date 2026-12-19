@@ -40,6 +40,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -363,7 +365,7 @@ class MockAdminControllerTest {
 
         mvc.perform(form("detectedSourceType", binding.sourceType(), "detectedSourceName", binding.sourceName()));
         verify(mockApiService).dispatchTwitchatEvent("CATEGORY_CHANGED_BY_CATAPULT",
-                Map.of("gameName", binding.twitchGameName(), "previousGameName", "Something else"));
+                Map.of("GAME_NAME", binding.twitchGameName(), "PREVIOUS_GAME_NAME", "Something else"));
 
         mvc.perform(form("detectedSourceType", "XBOX", "detectedSourceName", "Halo"));
         verify(mockApiService).dispatchTwitchatEvent("NO_GAME_DETECTED", Map.of());
@@ -371,7 +373,7 @@ class MockAdminControllerTest {
 
     @Test
     void sendTwitchatEvent_sendsItsPayloads_andSaysHowMany() throws Exception {
-        when(mockApiService.dispatchTwitchatEvent("BOT_ENABLED", Map.of("gameName", "A", "previousGameName", ""))).thenReturn(2);
+        when(mockApiService.dispatchTwitchatEvent("BOT_ENABLED", Map.of("GAME_NAME", "A", "PREVIOUS_GAME_NAME", ""))).thenReturn(2);
 
         mvc.perform(post("/mock/admin/twitchat").with(csrf()).param("event", "BOT_ENABLED").param("gameName", "A"))
                 .andExpect(redirectedUrl("/mock/admin"))
@@ -390,10 +392,36 @@ class MockAdminControllerTest {
                 .andExpect(flash().attribute("twitchatResult", "1 payload(s) envoyé(s) à Twitchat."));
 
         verify(mockApiService).dispatchTwitchatEvent("RAIDED_BY_MEMBER", Map.of(
-                "gameName", "", "previousGameName", "",
-                "raider", "MockRaider",
-                "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)\n- Games+Demos (MOLTYN) (1h45)",
-                "sessionDuration", "5h15"));
+                "GAME_NAME", "", "PREVIOUS_GAME_NAME", "",
+                "RAIDER", "MockRaider",
+                "GAMES", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)\n- Games+Demos (MOLTYN) (1h45)",
+                "SESSION_DURATION", "5h15"));
+    }
+
+    @Test
+    void sendTwitchatEvent_achievement_getsASampleAchievement() throws Exception {
+        when(mockApiService.dispatchTwitchatEvent(anyString(), anyMap())).thenReturn(1);
+
+        mvc.perform(post("/mock/admin/twitchat").with(csrf()).param("event", "ACHIEVEMENT_UNLOCKED")
+                        .param("gameName", "Factorio"))
+                .andExpect(flash().attribute("twitchatResult", "1 payload(s) envoyé(s) à Twitchat."));
+
+        verify(mockApiService).dispatchTwitchatEvent(eq("ACHIEVEMENT_UNLOCKED"), argThat(variables ->
+                "Factorio".equals(variables.get("GAME_NAME")) && "Lancement".equals(variables.get("ACHIEVEMENT_NAME"))
+                        && "1990".equals(variables.get("OLD_VALUE"))));
+    }
+
+    @Test
+    void sendTwitchatEvent_matchEnded_getsSampleMatchVariables() throws Exception {
+        when(mockApiService.dispatchTwitchatEvent(anyString(), anyMap())).thenReturn(1);
+
+        mvc.perform(post("/mock/admin/twitchat").with(csrf()).param("event", "MATCH_ENDED")
+                .param("gameName", "League of Legends"));
+
+        verify(mockApiService).dispatchTwitchatEvent(eq("MATCH_ENDED"), argThat(variables ->
+                "win".equals(variables.get("RESULT")) && variables.get("SUMMARY") != null
+                        && "Ahri".equals(variables.get("CHAMPION")) && "8/2/11".equals(variables.get("KDA"))
+                        && "21".equals(variables.get("LP_DELTA"))));
     }
 
     @Test
@@ -404,11 +432,11 @@ class MockAdminControllerTest {
                 .andExpect(flash().attribute("twitchatResult", "1 payload(s) envoyé(s) à Twitchat."));
 
         verify(mockApiService).dispatchTwitchatEvent("RAIDED_BY_EXTERNAL", Map.of(
-                "gameName", "", "previousGameName", "",
-                "raider", "MockExternalRaider",
-                "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)",
-                "sessionDuration", "3h30",
-                "premiumHint", "Historique complet avec Catapult Premium."));
+                "GAME_NAME", "", "PREVIOUS_GAME_NAME", "",
+                "RAIDER", "MockExternalRaider",
+                "GAMES", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)",
+                "SESSION_DURATION", "3h30",
+                "PREMIUM_HINT", "Historique complet avec Catapult Premium."));
     }
 
     @Test

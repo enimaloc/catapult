@@ -1,5 +1,7 @@
 package fr.enimaloc.catapult.simulation;
 
+import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.event.ChannelRaidedOutEvent;
@@ -75,7 +77,7 @@ class SimulationRaidRecapTest {
     @Autowired StreamSessionService sessions;
     @Autowired SessionTimelineService timeline;
 
-    TwitchatEventDispatcher twitchat = mock(TwitchatEventDispatcher.class);
+    OutboundEventPublisher twitchat = mock(OutboundEventPublisher.class);
     SimulationActions actions;
     UserAccount raider;
     UserAccount raided;
@@ -113,7 +115,7 @@ class SimulationRaidRecapTest {
         TwitchEventSubService eventSub = new TwitchEventSubService(tokens, accounts, mock(TwitchTokenService.class),
                 streamState, publisher, RestClient.create(), new ObjectMapper(), twitchat, selfChanges,
                 DebugRecording.OFF, beans.getBeanProvider(SimulationGate.class), active, sessions,
-                mock(StreamCatchUp.class), null);
+                mock(StreamCatchUp.class), null, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class));
         beans.addBean("twitchEventSubService", eventSub);
         timelineListener[0] = new SessionTimelineListener(timeline, eventSub, gameState, active);
         // As the connection does: the channel's category is known before it goes live, so no Helix read runs aside.
@@ -148,7 +150,8 @@ class SimulationRaidRecapTest {
 
         ArgumentCaptor<UserAccount> target = ArgumentCaptor.forClass(UserAccount.class);
         ArgumentCaptor<SessionRecap> recap = ArgumentCaptor.forClass(SessionRecap.class);
-        verify(twitchat).onRaidedByMember(target.capture(), eq(raider.getTwitchUsername().toLowerCase()),
+        verify(twitchat).raidedByMember(target.capture(), eq(raider.getTwitchUsername()),
+                eq(raider.getTwitchUsername().toLowerCase()),
                 recap.capture());
         assertThat(target.getValue().getId()).isEqualTo(raided.getId());
         assertThat(recap.getValue().gamesText()).isEqualTo("""

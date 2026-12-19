@@ -111,4 +111,14 @@ class OsuRateLimiterTest {
         assertThat(limiter.paused()).isFalse();
         assertThat(budget.tryAcquire()).isTrue();
     }
+
+    @Test
+    void tryAcquireNow_neverWaits_andTakesNoSlotWhenItWouldHave() {
+        OsuRateLimiter limiter = new OsuRateLimiter(properties, clock, slept::add);
+        assertThat(limiter.tryAcquireNow()).isTrue();
+        assertThat(limiter.tryAcquireNow()).isFalse();
+        assertThat(slept).isEmpty();
+        advance(Duration.ofMillis(1200));
+        assertThat(limiter.tryAcquireNow()).isTrue();
+    }
 }

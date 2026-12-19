@@ -246,7 +246,66 @@ class SimulatedEnrichmentClientsWiringTest {
         assertThat(steam.playerAchievements("1", "440", "en", null).unlocked()).hasSize(12);
         assertThat(steam.schema("440", "en").orElseThrow().achievements()).hasSize(50);
         assertThat(steam.globalPercentages("440").get("ACH_1")).isEqualByComparingTo("0.4");
-        assertThat(steam.schema("1", "en")).isEmpty();
+    }
+
+    /** A clock the test moves forward. */
+    private static final class MovingClock extends java.time.Clock {
+        private java.time.Instant now;
+
+        MovingClock(java.time.Instant now) {
+            this.now = now;
+        }
+
+        void advance(java.time.Duration by) {
+            now = now.plus(by);
+        }
+
+        @Override public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+        @Override public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+        @Override public java.time.Instant instant() { return now; }
+    }
+
+    @Test
+    void simulatedSteamStats_followAnyOtherGame_andProgressWhileItIsPlayed() {
+        var clock = new MovingClock(java.time.Instant.parse("2026-12-04T12:00:00Z"));
+        var steam = new SimulatedSteamStatsClient(clock);
+
+        var schema = steam.schema("427520", "french").orElseThrow();
+        assertThat(schema.achievements()).hasSize(20);
+        assertThat(schema.stats()).extracting(s -> s.name()).containsExactly("kills", "deaths", "distance", "level");
+        assertThat(steam.playerAchievements("1", "427520", "french", null).unlocked()).hasSize(3);
+        assertThat(steam.userStats("1", "427520", null).orElseThrow())
+                .containsEntry("kills", java.math.BigDecimal.valueOf(100))
+                .containsEntry("level", java.math.BigDecimal.ONE);
+
+        clock.advance(java.time.Duration.ofMinutes(10));
+
+        assertThat(steam.playerAchievements("1", "427520", "french", null).unlocked()).hasSize(8);
+        assertThat(steam.userStats("1", "427520", null).orElseThrow())
+                .containsEntry("kills", java.math.BigDecimal.valueOf(130))
+                .containsEntry("level", java.math.BigDecimal.valueOf(3));
+        clock.advance(java.time.Duration.ofDays(1));
+        assertThat(steam.playerAchievements("1", "427520", "french", null).unlocked()).hasSize(20);
+        assertThat(steam.playerAchievements("private", "427520", "french", null).status())
+                .isEqualTo(fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Status.PRIVATE);
+        assertThat(steam.globalPercentages("427520")).hasSize(20);
+    }
+
+    @Test
+    void simulatedXboxStats_followAnyOtherTitle_andProgressWhileItIsPlayed() {
+        var clock = new MovingClock(java.time.Instant.parse("2026-12-04T12:00:00Z"));
+        var xbox = new SimulatedXboxStatsClient(clock);
+        var session = new XstsSession("t", "h", "x");
+        var id = java.util.UUID.randomUUID();
+
+        assertThat(xbox.achievements(id, session, "1234", java.util.Locale.FRANCE)).hasSize(10)
+                .filteredOn(a -> a.unlocked()).hasSize(2);
+        clock.advance(java.time.Duration.ofMinutes(6));
+        var later = xbox.achievements(id, session, "1234", java.util.Locale.FRANCE);
+        assertThat(later).filteredOn(a -> a.unlocked()).hasSize(5);
+        assertThat(later.stream().filter(a -> a.unlocked()).mapToInt(a -> a.points()).sum()).isEqualTo(500);
+        clock.advance(java.time.Duration.ofDays(1));
+        assertThat(xbox.achievements(id, session, "1234", java.util.Locale.FRANCE)).allMatch(a -> a.unlocked());
     }
 
     @Test
@@ -288,6 +347,37 @@ class SimulatedEnrichmentClientsWiringTest {
         assertThatThrownBy(() -> ra.profile("simulated", new RaCredentials("other", false)))
                 .isInstanceOf(RaKeyRejectedException.class);
         assertThat(new SimulatedRetroAchievementsClient()).isNotNull();
+    }
+
+    @Test
+    void simulatedRetroAchievements_progressWhileTheGameIsPlayed() {
+        var clock = new MovingClock(java.time.Instant.parse("2026-12-04T12:00:00Z"));
+        var ra = new SimulatedRetroAchievementsClient(clock);
+        var key = new RaCredentials("valid", true);
+        var ulid = ra.profile("simulated", key).orElseThrow().ulid();
+        int points = ra.profile(ulid, key).orElseThrow().totalPoints();
+
+        clock.advance(java.time.Duration.ofMinutes(5));
+
+        var progress = ra.progress(228, ulid, key).orElseThrow();
+        assertThat(progress.numAwardedToUser()).isEqualTo(12);
+        assertThat(progress.numAwardedToUserHardcore()).isEqualTo(10);
+        assertThat(progress.achievements()).filteredOn(a -> a.dateEarned() != null).hasSize(12);
+        assertThat(progress.achievements()).filteredOn(a -> a.dateEarnedHardcore() != null).hasSize(10);
+        assertThat(progress.achievements().get(10).dateEarned())
+                .isEqualTo(java.time.Instant.parse("2026-12-04T12:02:00Z"));
+        assertThat(progress.userCompletion()).isEqualTo("30.00%");
+        var recent = ra.recentlyPlayed(ulid, 1, key).getFirst();
+        assertThat(recent.numAchieved()).isEqualTo(12);
+        assertThat(recent.numAchievedHardcore()).isEqualTo(10);
+        assertThat(recent.lastPlayed()).isEqualTo(clock.instant().minusSeconds(120));
+        assertThat(ra.profile(ulid, key).orElseThrow().totalPoints()).isEqualTo(points + 20);
+        assertThat(ra.recentAchievements(ulid, 3, key)).extracting(a -> a.id()).containsExactly(1012);
+        assertThat(ra.recentAchievements(ulid, 60, key)).extracting(a -> a.id()).containsExactly(1011, 1012);
+
+        clock.advance(java.time.Duration.ofDays(1));
+
+        assertThat(ra.progress(228, ulid, key).orElseThrow().numAwardedToUser()).isEqualTo(40);
     }
 
     @Test

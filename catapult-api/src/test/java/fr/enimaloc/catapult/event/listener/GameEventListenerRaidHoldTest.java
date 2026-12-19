@@ -75,8 +75,8 @@ class GameEventListenerRaidHoldTest {
         RaidRestoreHold hold = new RaidRestoreHold();
         CustomBindingActivations activations = mock(CustomBindingActivations.class);
         CategoryChain chain = new CategoryChain(activations, streamStateService, userSettingsRepository, hold,
-                gameStateService, mock(UserAccountRepository.class), new CategoryApplier(twitchService, streamStateService), gate, bindingLookup, mock(ExtensionLayoutApplier.class));
-        raidRestore = new RaidRestoreGameService(chain, new CategoryApplier(twitchService, streamStateService), hold);
+                gameStateService, mock(UserAccountRepository.class), new CategoryApplier(twitchService, streamStateService, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)), gate, bindingLookup, mock(ExtensionLayoutApplier.class));
+        raidRestore = new RaidRestoreGameService(chain, new CategoryApplier(twitchService, streamStateService, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)), hold);
         listener = new GameEventListener(bindingService, streamStateService, channelEventPublisher, hold,
                 activations, chain);
         user = new UserAccount();

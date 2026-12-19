@@ -162,4 +162,17 @@ class RiotRateLimiterTest {
         assertThat(limiter.acquire("k@euw1")).isTrue();
         assertThat(limiter.remembered("k@euw1")).isEqualTo(1);
     }
+
+    @Test
+    void tryAcquire_neverWaits_andTakesNoSlotWhenItWouldHave() {
+        RiotRateLimiter limiter = limiter();
+
+        assertThat(limiter.tryAcquire("k@euw1")).isTrue();
+        assertThat(limiter.tryAcquire("k@euw1")).isFalse();
+        assertThat(slept).isEmpty();
+
+        advance(Duration.ofMillis(50));
+        assertThat(limiter.tryAcquire("k@euw1")).isTrue();
+        assertThat(limiter.remembered("k@euw1")).isEqualTo(1);
+    }
 }

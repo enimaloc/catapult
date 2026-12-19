@@ -62,7 +62,7 @@ public class ChannelSettingsService {
     /** Its title only changes when given, and while the channel is offered titles (the card shows it then). */
     public void saveNoGame(UserAccount channel, NoGameSettingsRequest body) {
         boolean titled = titled(channel, body.title());
-        String title = titled ? StreamTitleService.cleaned(body.title()) : null;
+        String title = titled ? StreamTitleService.cleaned(body.title(), streamTitle.titleScope(channel)) : null;
         UserSettings settings = settings(channel, s -> {
             if (titled) s.setNoGameTitle(title);
             s.setNoGameTwitchGameId(body.twitchGameId());
@@ -83,7 +83,7 @@ public class ChannelSettingsService {
     /** Its title as the "no game" one's: only changed when given and offered. */
     public void saveIncompleteFallback(UserAccount channel, IncompleteFallbackRequest body) {
         boolean titled = titled(channel, body.title());
-        String title = titled ? StreamTitleService.cleaned(body.title()) : null;
+        String title = titled ? StreamTitleService.cleaned(body.title(), streamTitle.titleScope(channel)) : null;
         UserSettings settings = settings(channel, s -> {
             if (titled) s.setIncompleteFallbackTitle(title);
             s.setIncompleteFallbackTwitchGameId(body.twitchGameId());
@@ -136,7 +136,7 @@ public class ChannelSettingsService {
         if (!streamTitle.isAvailableFor(channel)) {
             throw new ApiProblem(ErrorCode.FEATURE_DISABLED, "Title settings not available for this channel");
         }
-        String template = StreamTitleService.cleaned(body.template());
+        String template = StreamTitleService.cleaned(body.template(), streamTitle.titleScope(channel));
         UserSettings settings = settings(channel, s -> {
             s.setTitleFeatureEnabled(body.enabled());
             s.setTitleTemplate(template);

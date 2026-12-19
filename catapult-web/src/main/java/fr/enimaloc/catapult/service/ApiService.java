@@ -99,8 +99,11 @@ public interface ApiService {
     int recheckGame(String username);
     int cclToggle(String username, String bindingId, boolean enabled);
     int ignoredToggle(String username, String bindingId, boolean ignored);
-    /** A game's own stream title, blank for the channel-wide one; catapult-api's status (204, or 400/403/404). */
-    int bindingTitle(String username, String bindingId, String title);
+    /**
+     * A game's own stream title, blank for the channel-wide one; catapult-api's answer (204, or 400/403/404), its
+     * problem kept (a TEMPLATE_INVALID's problems, for the page to tell).
+     */
+    ApiClient.Result<Void> bindingTitle(String username, String bindingId, String title);
     int deleteBinding(String username, String bindingId);
     Object searchGames(String username, String q);
     int updateBinding(String username, String bindingId, String twitchGameId, String twitchGameName, java.util.Set<String> ccls);
@@ -255,19 +258,25 @@ public interface ApiService {
     BindingDto currentBinding(String username);
     /** The logged-in streamer's enabled chat commands, to move to another chat bot; empty on failure. */
     java.util.List<fr.enimaloc.catapult.common.dto.chatcommand.EnabledChatCommandDto> enabledChatCommands();
-    /** {@code title}: the stream title sent with it, null to leave it as it is, blank to clear it. */
-    int saveNoGameSettings(String username, String twitchGameId, String twitchGameName, java.util.Set<String> ccls,
+    /**
+     * {@code title}: the stream title sent with it, null to leave it as it is, blank to clear it; catapult-api's
+     * answer, its problem kept (a TEMPLATE_INVALID's problems), 502 when unreachable.
+     */
+    ApiClient.Result<Void> saveNoGameSettings(String username, String twitchGameId, String twitchGameName, java.util.Set<String> ccls,
                              boolean applyOnStreamStart, boolean applyOnNoGame, boolean applyOnStreamEnd, String title);
-    /** {@code title}: as the "no game" card's. */
-    int saveIncompleteFallbackSettings(String username, String twitchGameId, String twitchGameName,
+    /** {@code title}: as the "no game" card's; answered as it is. */
+    ApiClient.Result<Void> saveIncompleteFallbackSettings(String username, String twitchGameId, String twitchGameName,
                                        java.util.Set<String> ccls, String title);
     /** How recent (1..120 minutes) a game an outgoing raid puts back, null or 0 for off; catapult-api's status, 502 when unreachable. */
     int saveRaidSettings(String username, Integer restoreGameMinutes);
     /** A title field's text as it would be sent now; null when catapult-api refuses or can't be reached. */
     fr.enimaloc.catapult.common.dto.channel.TitlePreviewDto previewTitle(String username,
             fr.enimaloc.catapult.common.dto.channel.TitlePreviewRequest request);
-    /** Whether Catapult sets the stream title, and the channel-wide template; catapult-api's status, 502 when unreachable. */
-    int saveTitleSettings(String username, boolean enabled, String template);
+    /**
+     * Whether Catapult sets the stream title, and the channel-wide template; catapult-api's answer, its problem kept
+     * (a TEMPLATE_INVALID's problems), 502 when unreachable.
+     */
+    ApiClient.Result<Void> saveTitleSettings(String username, boolean enabled, String template);
     /** The channel's installed and active Twitch extensions, for the layout menus; empty on failure. */
     fr.enimaloc.catapult.common.dto.channel.TwitchExtensionsDto twitchExtensions(String username);
     /** Saves a game binding's extension layout (empty: keep); catapult-api's status (204, or 400/403/404). */
@@ -840,6 +849,45 @@ public interface ApiService {
     ActivationOutcome activateCustomBinding(String username, UUID id);
     /** catapult-api's status (204), 502 when unreachable. */
     int deactivateCustomBinding(String username);
+
+    /** A game card's event rules and the stats they can follow; catapult-api's status (403 closed, 404 unknown). */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GameEventRulesStateDto> gameEventRules(String username, UUID bindingId);
+    /** Adds a rule to a game card; catapult-api's status (201, or 400/403/404/409) with the saved rule. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleDto> addGameEventRule(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleRequest request);
+    /** Deletes a rule of a game card; catapult-api's status. */
+    int deleteGameEventRule(String username, UUID bindingId, UUID ruleId);
+    /** Where a game card's events go, line by line; catapult-api's status (403 closed, 404 unknown card). */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> gameEventRoutes(String username, UUID bindingId);
+    /** Ticks or unticks one destination of a card's line; catapult-api's status (400/403/404) with the new state. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> setGameEventRoute(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.EventRouteRequest request);
+    /** Puts a card's fixed line back on its default; catapult-api's status with the new state. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> resetGameEventRoute(String username, UUID bindingId, fr.enimaloc.catapult.common.dto.gameevents.EventLineResetRequest request);
+    /** Where the events of every game (ALL_GAMES) and of an incomplete game (INCOMPLETE) go by default. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> defaultEventRoutes(String username);
+    /** Ticks or unticks one destination of a default line; catapult-api's status with the new defaults. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> setDefaultEventRoute(String username, fr.enimaloc.catapult.common.dto.gameevents.EventRouteRequest request);
+    /** Puts a default line back (INCOMPLETE follows ALL_GAMES again, ALL_GAMES sends nowhere). */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.EventRoutesStateDto> resetDefaultEventRoute(String username, fr.enimaloc.catapult.common.dto.gameevents.EventLineResetRequest request);
+    /** The owner's Game State Integration setup: token and last reception per game; 403 when the experiment is closed. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.gameevents.GsiSetupDto> gsiSetup(String username);
+    /** Gives the owner a new Game State Integration token (the old file stops working); catapult-api's status. */
+    int regenerateGsiToken(String username);
+    /** The configuration file of a game ("cs2", "dota2"), made with the owner's token; catapult-api's status. */
+    CustomBindingSave<String> gsiConfigFile(String username, String game);
+    /** The owner's webhooks; null when catapult-api fails or refuses (experiment closed to the channel). */
+    fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto webhooks(String username);
+    /** Creates one; catapult-api's status (201, or 400/403/409) with the webhook and its secret, shown once. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookCreatedDto> createWebhook(String username, fr.enimaloc.catapult.common.dto.webhook.WebhookRequest request);
+    /** Saves an edit (a null URL keeps the saved one); catapult-api's status with the saved webhook. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookDto> updateWebhook(String username, UUID id, fr.enimaloc.catapult.common.dto.webhook.WebhookRequest request);
+    /** catapult-api's status (204), 502 when unreachable; a 409 says which cards still use the webhook. */
+    WebhookDeletion deleteWebhook(String username, UUID id);
+    /** A new signing secret, shown once. */
+    CustomBindingSave<fr.enimaloc.catapult.common.dto.webhook.WebhookSecretDto> regenerateWebhookSecret(String username, UUID id);
+    /** Queues a test delivery; catapult-api's status (202), 502 when unreachable. */
+    int testWebhook(String username, UUID id, fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest request);
+    /** The webhook's latest deliveries, newest first; null when catapult-api fails or refuses. */
+    List<fr.enimaloc.catapult.common.dto.webhook.WebhookDeliveryDto> webhookDeliveries(String username, UUID id);
     /** Whether the logged-in member has a personal API token; null when catapult-api fails or refuses. */
     fr.enimaloc.catapult.common.dto.account.ApiTokenStatusDto apiTokenStatus();
     /** Replaces the personal API token; the body carries the new one, shown once, never logged or kept. */

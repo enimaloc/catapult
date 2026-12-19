@@ -56,6 +56,7 @@ class TwitchatExternalRaidPayloadSeedMigrationTest {
 
         Flyway.configure().dataSource(dataSource).load().migrate();
 
+        // V148 then gives the seeded payload today's variable names: it is exactly today's default
         String expected = JsonMapper.builder().build().writeValueAsString(
                 TwitchatEventDefaults.chatMessage(TwitchatNotificationEventType.RAIDED_BY_EXTERNAL));
         assertThat(raidRows(jdbc, initialized)).singleElement().satisfies(row -> {

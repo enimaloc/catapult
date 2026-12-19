@@ -1,0 +1,62 @@
+{
+  "metadata": {
+    "dataVersion": "2",
+    "matchId": "EUW1_7212345678",
+    "participants": [
+      "Wb3JmG1dl8bE5P3zoUeVJmMSaMu3LvrHGwI6Gq3HpXXKSL6nXqQmZ0hHoWzMjz9aEdVq6Z1GqHJ3bA",
+      "x9Lk2v0pQwErTyUiOpAsDfGhJkLzXcVbNm1234567890qwertyuiopasdfghjklzxcvbnm1234"
+    ]
+  },
+  "info": {
+    "endOfGameResult": "GameComplete",
+    "gameCreation": 1764957600000,
+    "gameDuration": 1834,
+    "gameEndTimestamp": 1764959465000,
+    "gameId": 7212345678,
+    "gameMode": "CLASSIC",
+    "gameName": "teambuilder-match-7212345678",
+    "gameStartTimestamp": 1764957631000,
+    "gameType": "MATCHED_GAME",
+    "gameVersion": "16.23.712.5555",
+    "mapId": 11,
+    "participants": [
+      {
+        "assists": 4,
+        "championId": 266,
+        "championName": "Aatrox",
+        "deaths": 7,
+        "kills": 3,
+        "neutralMinionsKilled": 0,
+        "puuid": "x9Lk2v0pQwErTyUiOpAsDfGhJkLzXcVbNm1234567890qwertyuiopasdfghjklzxcvbnm1234",
+        "riotIdGameName": "Someone",
+        "riotIdTagline": "EUW",
+        "teamId": 200,
+        "teamPosition": "TOP",
+        "totalMinionsKilled": 201,
+        "win": false
+      },
+      {
+        "assists": 11,
+        "championId": 103,
+        "championName": "Ahri",
+        "deaths": 2,
+        "kills": 8,
+        "neutralMinionsKilled": 12,
+        "puuid": "Wb3JmG1dl8bE5P3zoUeVJmMSaMu3LvrHGwI6Gq3HpXXKSL6nXqQmZ0hHoWzMjz9aEdVq6Z1GqHJ3bA",
+        "riotIdGameName": "Catapult",
+        "riotIdTagline": "EUW",
+        "teamId": 100,
+        "teamPosition": "MIDDLE",
+        "totalMinionsKilled": 190,
+        "win": true
+      }
+    ],
+    "platformId": "EUW1",
+    "queueId": 420,
+    "teams": [
+      {"teamId": 100, "win": true},
+      {"teamId": 200, "win": false}
+    ],
+    "tournamentCode": ""
+  }
+}

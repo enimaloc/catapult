@@ -3,6 +3,7 @@ package fr.enimaloc.catapult.service.binding;
 import fr.enimaloc.catapult.api.error.ApiProblem;
 import fr.enimaloc.catapult.common.error.ErrorCode;
 import fr.enimaloc.catapult.common.dto.binding.CustomBindingRequest;
+import fr.enimaloc.catapult.common.template.TemplateScope;
 import fr.enimaloc.catapult.domain.account.OAuthToken;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.CustomBinding;
@@ -45,6 +46,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * The bindings a streamer creates and triggers by hand, tied to no game ("Art", "Software and Game Development"…), behind the
@@ -99,6 +101,7 @@ public class CustomBindingService {
     private final PremiumService premiumService;
     private final ApplicationEventPublisher eventPublisher;
     private final CustomBindingUserLocks locks;
+    private final StreamTitleService streamTitle;
 
     /** Created DRAFT, so closed to everyone until the admin opens it. */
     @EventListener(ApplicationReadyEvent.class)
@@ -134,7 +137,7 @@ public class CustomBindingService {
         }
         CustomBinding binding = new CustomBinding();
         binding.setUser(user);
-        CustomBinding saved = save(fill(binding, name, request));
+        CustomBinding saved = save(fill(binding, name, request, () -> streamTitle.titleScope(user)));
         publishList(user);
         return saved;
     }
@@ -153,7 +156,7 @@ public class CustomBindingService {
                 .ifPresent(other -> {
                     throw nameTaken();
                 });
-        CustomBinding saved = save(fill(binding, name, request));
+        CustomBinding saved = save(fill(binding, name, request, () -> streamTitle.titleScope(user)));
         publishList(user);
         // A category change can suspend or free the binding's slots
         eventPublisher.publishEvent(new CustomBindingSchedulesChangedEvent(user.getId()));
@@ -357,12 +360,13 @@ public class CustomBindingService {
         return false;
     }
 
-    private static CustomBinding fill(CustomBinding binding, String name, CustomBindingRequest request) {
+    private static CustomBinding fill(CustomBinding binding, String name, CustomBindingRequest request,
+                                      Supplier<TemplateScope> titleScope) {
         binding.setName(name);
         binding.setTwitchGameId(request.twitchGameId().trim());
         binding.setTwitchGameName(request.twitchGameName().trim());
         binding.setUninterruptible(request.uninterruptible());
-        if (request.title() != null) binding.setTitle(validTitle(request.title()));
+        if (request.title() != null) binding.setTitle(validTitle(request.title(), titleScope.get()));
         binding.getCcls().clear();
         binding.getCcls().addAll(cleaned(request.ccls()));
         Set<String> tws = cleaned(request.tws());
@@ -384,11 +388,14 @@ public class CustomBindingService {
         return name;
     }
 
-    /** Trimmed, null when blank (the channel-wide title); too long a title ({@link StreamTitleService#lengthProblem}) is refused. */
-    private static String validTitle(String title) {
-        String trimmed = title.strip();
-        String problem = StreamTitleService.lengthProblem(trimmed);
+    /**
+     * Trimmed, null when blank (the channel-wide title); too long a title ({@link StreamTitleService#problem}) is
+     * refused, and one {@code titleScope} refuses (a {@link fr.enimaloc.catapult.api.error.TemplateInvalidException}).
+     */
+    private static String validTitle(String title, TemplateScope titleScope) {
+        String problem = StreamTitleService.problem(title, titleScope);
         if (problem != null) throw new ApiProblem(ErrorCode.INVALID, problem);
+        String trimmed = title.strip();
         return trimmed.isEmpty() ? null : trimmed;
     }
 

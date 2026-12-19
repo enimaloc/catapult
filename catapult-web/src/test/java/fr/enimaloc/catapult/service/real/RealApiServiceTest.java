@@ -65,6 +65,7 @@ class RealApiServiceTest {
         api = MockRestServiceServer.bindTo(builder).build();
         StaticMessageSource messages = new StaticMessageSource();
         messages.addMessage("api.error.twitchat_widget_disabled", Locale.FRENCH, "Widget desactive");
+        messages.addMessage("template.problem.UNKNOWN_VARIABLE", Locale.FRENCH, "Variable inconnue {0} (position {1})");
         ApiClient client = new ApiClient(API, builder);
         service = new RealApiService(client, new ApiErrorText(messages), new ChannelIds(client));
         signIn(jwtFor(ME));
@@ -1197,6 +1198,50 @@ class RealApiServiceTest {
 
         assertThat(service.saveTwitchatEvent("streamer", "STREAM_STARTED", List.of()))
                 .containsExactly(new TwitchatValidationError(0, "message", "Required"));
+    }
+
+    private static final String TEMPLATE_INVALID = "{\"status\":400,\"code\":\"template_invalid\","
+            + "\"problems\":[{\"code\":\"UNKNOWN_VARIABLE\",\"start\":4,\"length\":8,\"name\":\"NOPE\","
+            + "\"path\":\"$[1].actions[0].label\"},{\"code\":\"UNKNOWN_VARIABLE\",\"start\":0,\"length\":8,"
+            + "\"name\":\"NOPE\",\"path\":\"$.weird\"}]}";
+
+    /** Each problem of a refused template on its payload, at its path in the payload, told in the member's language. */
+    @Test
+    void saveTwitchatEvent_templateInvalid_isEachProblemOnItsPayload() {
+        expect(HttpMethod.PUT, channel("streamer") + "/twitchat-events/STREAM_STARTED/actions")
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                        .body(TEMPLATE_INVALID));
+        org.springframework.context.i18n.LocaleContextHolder.setLocale(Locale.FRENCH);
+        try {
+            assertThat(service.saveTwitchatEvent("streamer", "STREAM_STARTED", List.of())).containsExactly(
+                    new TwitchatValidationError(1, "actions[0].label", "Variable inconnue NOPE (position 5)"),
+                    new TwitchatValidationError(-1, "", "$.weird: Variable inconnue NOPE (position 1)"));
+        } finally {
+            org.springframework.context.i18n.LocaleContextHolder.resetLocaleContext();
+        }
+    }
+
+    /** A title refused for its language keeps catapult-api's problem, for the page to tell each of them. */
+    @Test
+    void titles_refusedForTheirTemplate_keepTheProblem() {
+        String refused = "{\"status\":400,\"code\":\"template_invalid\",\"problems\":[{\"code\":\"UNKNOWN_VARIABLE\","
+                + "\"start\":0,\"length\":8,\"name\":\"NOPE\",\"path\":null}]}";
+        for (String route : List.of("/settings/title", "/bindings/b1/title", "/settings/no-game",
+                "/settings/incomplete-fallback")) {
+            expect(HttpMethod.PUT, channel("enimaloc") + route).andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                    .contentType(MediaType.APPLICATION_PROBLEM_JSON).body(refused));
+        }
+
+        List<fr.enimaloc.catapult.service.http.ApiClient.Result<Void>> results = List.of(
+                service.saveTitleSettings("enimaloc", true, "{{NOPE}}"),
+                service.bindingTitle("enimaloc", "b1", "{{NOPE}}"),
+                service.saveNoGameSettings("enimaloc", null, null, Set.of(), false, false, false, "{{NOPE}}"),
+                service.saveIncompleteFallbackSettings("enimaloc", null, null, Set.of(), "{{NOPE}}"));
+        for (var result : results) {
+            assertThat(result.status()).isEqualTo(400);
+            assertThat(result.error().code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.TEMPLATE_INVALID);
+            assertThat(result.error().problem().get("problems").get(0).get("name").asString()).isEqualTo("NOPE");
+        }
     }
 
     @Test
@@ -3004,5 +3049,176 @@ class RealApiServiceTest {
         assertThat(service.saveFaceitNickname("enimaloc", "Catapult")).isEqualTo(204);
         assertThat(service.deleteFaceitNickname("enimaloc")).isEqualTo(204);
         assertThat(service.saveFaceitNickname("enimaloc", "Down")).isEqualTo(503);
+    }
+
+    private static final UUID WH_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
+    private static final String WH_JSON = "{\"id\":\"" + WH_ID + "\",\"name\":\"Discord\",\"urlHost\":\"discord.com\","
+            + "\"format\":\"DISCORD\",\"events\":[\"*\"],\"enabled\":true,\"consecutiveFailures\":0}";
+    private static final fr.enimaloc.catapult.common.dto.webhook.WebhookRequest WH_REQUEST = new fr.enimaloc.catapult.common.dto.webhook.WebhookRequest("Discord",
+            "https://discord.com/api/webhooks/1/a", "DISCORD", java.util.List.of("*"), null, true);
+
+    @Test
+    void webhooks_readsTheState() {
+        respond(HttpMethod.GET, channel("streamer") + "/webhooks",
+                "{\"webhooks\":[" + WH_JSON + "],\"limit\":2,\"premiumUi\":true,\"eventTypes\":[\"stream.started\"]}");
+
+        var state = service.webhooks("streamer");
+
+        assertThat(state.limit()).isEqualTo(2);
+        assertThat(state.webhooks().getFirst().urlHost()).isEqualTo("discord.com");
+    }
+
+    @Test
+    void createWebhook_keepsTheSecret_andARefusalItsCode() {
+        String path = channel("streamer") + "/webhooks";
+        expect(HttpMethod.POST, path)
+                .andExpect(content().json("{\"name\":\"Discord\",\"format\":\"DISCORD\",\"events\":[\"*\"]}"))
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"webhook\":" + WH_JSON + ",\"secret\":\"whsec_x\"}"));
+        expect(HttpMethod.POST, path).andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body("{\"status\":400,\"detail\":\"https\",\"code\":\"webhook_url_invalid\"}"));
+
+        assertThat(service.createWebhook("streamer", WH_REQUEST).body().secret()).isEqualTo("whsec_x");
+        var refused = service.createWebhook("streamer", WH_REQUEST);
+        assertThat(refused.status()).isEqualTo(400);
+        assertThat(refused.code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.WEBHOOK_URL_INVALID);
+        assertThat(refused.error().code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.WEBHOOK_URL_INVALID);
+    }
+
+    @Test
+    void deleteWebhook_keepsTheUsagesOfAUsedOne() {
+        expect(HttpMethod.DELETE, channel("streamer") + "/webhooks/" + WH_ID).andRespond(withStatus(HttpStatus.CONFLICT)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body("{\"status\":409,\"detail\":\"used\",\"code\":\"webhook_in_use\",\"usages\":["
+                        + "{\"scope\":\"BINDING\",\"bindingId\":null,\"gameName\":\"League of Legends\","
+                        + "\"line\":\"MATCH_ENDED\",\"ruleLabel\":null}]}"));
+
+        var deletion = service.deleteWebhook("streamer", WH_ID);
+
+        assertThat(deletion.status()).isEqualTo(409);
+        assertThat(deletion.usages()).singleElement().satisfies(usage -> {
+            assertThat(usage.gameName()).isEqualTo("League of Legends");
+            assertThat(usage.line()).isEqualTo("MATCH_ENDED");
+        });
+    }
+
+    @Test
+    void updateDeleteSecretTestAndDeliveries_goToTheInternalRoutes() {
+        String base = channel("streamer") + "/webhooks/" + WH_ID;
+        respond(HttpMethod.PUT, base, WH_JSON);
+        expectDelete(base);
+        respond(HttpMethod.POST, base + "/secret", "{\"secret\":\"whsec_y\"}");
+        expect(HttpMethod.POST, base + "/test").andExpect(content().json("{\"event\":\"stream.started\"}"))
+                .andRespond(withStatus(HttpStatus.ACCEPTED));
+        respond(HttpMethod.GET, base + "/deliveries", "[{\"id\":\"" + WH_ID + "\",\"event\":\"stream.started\","
+                + "\"test\":true,\"status\":\"SUCCEEDED\",\"attempts\":1,\"statusCode\":204,"
+                + "\"createdAt\":\"2026-11-30T20:00:00Z\"}]");
+
+        assertThat(service.updateWebhook("streamer", WH_ID, WH_REQUEST).body().name()).isEqualTo("Discord");
+        assertThat(service.deleteWebhook("streamer", WH_ID).status()).isEqualTo(204);
+        assertThat(service.regenerateWebhookSecret("streamer", WH_ID).body().secret()).isEqualTo("whsec_y");
+        assertThat(service.testWebhook("streamer", WH_ID, new fr.enimaloc.catapult.common.dto.webhook.WebhookTestRequest("stream.started"))).isEqualTo(202);
+        assertThat(service.webhookDeliveries("streamer", WH_ID)).singleElement()
+                .satisfies(d -> assertThat(d.statusCode()).isEqualTo(204));
+    }
+
+    @Test
+    void webhookDeliveries_refusedIsNull() {
+        expect(HttpMethod.GET, channel("streamer") + "/webhooks/" + WH_ID + "/deliveries")
+                .andRespond(withStatus(HttpStatus.FORBIDDEN));
+        assertThat(service.webhookDeliveries("streamer", WH_ID)).isNull();
+    }
+
+    @Test
+    void gameEventRules_goToTheInternalRoutes_andKeepARefusalsCode() {
+        java.util.UUID binding = java.util.UUID.fromString("00000000-0000-0000-0000-00000000b001");
+        java.util.UUID rule = java.util.UUID.fromString("00000000-0000-0000-0000-00000000e001");
+        String base = channel("streamer") + "/bindings/" + binding + "/event-rules";
+        respond(HttpMethod.GET, base, "{\"rules\":[],\"options\":[{\"provider\":\"faceit\",\"statKey\":\"elo\","
+                + "\"label\":\"Elo\",\"numeric\":true}],\"limit\":10}");
+        expect(HttpMethod.POST, base)
+                .andExpect(content().json("{\"provider\":\"faceit\",\"statKey\":\"elo\",\"threshold\":2000,"
+                        + "\"direction\":\"UP\"}"))
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"id\":\"" + rule + "\",\"provider\":\"faceit\",\"statKey\":\"elo\","
+                                + "\"statName\":\"Elo\",\"threshold\":2000,\"direction\":\"UP\"}"));
+        expect(HttpMethod.POST, base).andRespond(withStatus(HttpStatus.CONFLICT)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body("{\"status\":409,\"detail\":\"max\",\"code\":\"limit_reached\"}"));
+        expectDelete(base + "/" + rule);
+
+        var request = new fr.enimaloc.catapult.common.dto.gameevents.GameEventRuleRequest("faceit", "elo",
+                new java.math.BigDecimal("2000"), "UP");
+        assertThat(service.gameEventRules("streamer", binding).body().options()).hasSize(1);
+        assertThat(service.addGameEventRule("streamer", binding, request).body().statName()).isEqualTo("Elo");
+        var refused = service.addGameEventRule("streamer", binding, request);
+        assertThat(refused.status()).isEqualTo(409);
+        assertThat(refused.code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.LIMIT_REACHED);
+        assertThat(service.deleteGameEventRule("streamer", binding, rule)).isEqualTo(204);
+    }
+
+    @Test
+    void gameEventRoutes_goToTheInternalRoutes_andKeepARefusalsCode() {
+        java.util.UUID binding = java.util.UUID.fromString("00000000-0000-0000-0000-00000000b001");
+        java.util.UUID hook = java.util.UUID.fromString("00000000-0000-0000-0000-00000000a001");
+        String card = channel("streamer") + "/bindings/" + binding + "/event-routes";
+        String defaults = channel("streamer") + "/event-routes/defaults";
+        String state = "{\"destinations\":[{\"kind\":\"WEBHOOK\",\"webhookId\":\"" + hook + "\",\"name\":"
+                + "\"Discord\",\"enabled\":true}],\"lines\":[{\"scope\":\"BINDING\",\"kind\":\"MATCH_ENDED\","
+                + "\"ruleId\":null,\"label\":null,\"available\":true,\"customized\":true,\"followsDefault\":[],"
+                + "\"routes\":[{\"kind\":\"WEBHOOK\",\"webhookId\":\"" + hook + "\"}],"
+                + "\"twitchatActionEnabled\":false}]}";
+        respond(HttpMethod.GET, card, state);
+        expect(HttpMethod.PUT, card)
+                .andExpect(content().json("{\"kind\":\"MATCH_ENDED\",\"destination\":\"WEBHOOK\",\"webhookId\":\""
+                        + hook + "\",\"on\":true}"))
+                .andRespond(withSuccess(state, MediaType.APPLICATION_JSON));
+        expect(HttpMethod.POST, card + "/reset").andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body("{\"status\":400,\"detail\":\"no\",\"code\":\"invalid\"}"));
+        respond(HttpMethod.GET, defaults, "{\"destinations\":[],\"lines\":[]}");
+        expect(HttpMethod.PUT, defaults).andExpect(content().json("{\"scope\":\"ALL_GAMES\"}"))
+                .andRespond(withSuccess("{\"destinations\":[],\"lines\":[]}", MediaType.APPLICATION_JSON));
+        expect(HttpMethod.POST, defaults + "/reset").andExpect(content().json("{\"scope\":\"INCOMPLETE\"}"))
+                .andRespond(withSuccess("{\"destinations\":[],\"lines\":[]}", MediaType.APPLICATION_JSON));
+
+        var read = service.gameEventRoutes("streamer", binding).body();
+        assertThat(read.lines().getFirst().routes().getFirst().webhookId()).isEqualTo(hook);
+        assertThat(read.destinations().getFirst().name()).isEqualTo("Discord");
+        var tick = new fr.enimaloc.catapult.common.dto.gameevents.EventRouteRequest(null, "MATCH_ENDED", null,
+                "WEBHOOK", hook, true);
+        assertThat(service.setGameEventRoute("streamer", binding, tick).status()).isEqualTo(200);
+        var refused = service.resetGameEventRoute("streamer", binding,
+                new fr.enimaloc.catapult.common.dto.gameevents.EventLineResetRequest(null, "RULE"));
+        assertThat(refused.status()).isEqualTo(400);
+        assertThat(refused.code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.INVALID);
+        assertThat(service.defaultEventRoutes("streamer").body().lines()).isEmpty();
+        assertThat(service.setDefaultEventRoute("streamer", new fr.enimaloc.catapult.common.dto.gameevents
+                .EventRouteRequest("ALL_GAMES", "ACHIEVEMENTS", null, "TWITCHAT", null, true)).status()).isEqualTo(200);
+        assertThat(service.resetDefaultEventRoute("streamer", new fr.enimaloc.catapult.common.dto.gameevents
+                .EventLineResetRequest("INCOMPLETE", "ACHIEVEMENTS")).status()).isEqualTo(200);
+    }
+
+    @Test
+    void gsiSetup_goesToTheInternalRoutes_andKeepsARefusalsCode() {
+        String gsi = channel("streamer") + "/gsi";
+        respond(HttpMethod.GET, gsi, "{\"tokenExists\":true,\"games\":{\"cs2\":{\"lastReceivedAt\":"
+                + "\"2026-12-07T10:00:00Z\"},\"dota2\":{\"lastReceivedAt\":null}}}");
+        expect(HttpMethod.POST, gsi + "/token").andRespond(withStatus(HttpStatus.NO_CONTENT));
+        expect(HttpMethod.GET, gsi + "/cs2.cfg").andRespond(withSuccess("\"auth\" {}", MediaType.TEXT_PLAIN));
+        expect(HttpMethod.GET, gsi + "/dota2.cfg").andRespond(withStatus(HttpStatus.FORBIDDEN)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body("{\"status\":403,\"code\":\"feature_disabled\"}"));
+
+        var setup = service.gsiSetup("streamer").body();
+        assertThat(setup.tokenExists()).isTrue();
+        assertThat(setup.games().get("cs2").lastReceivedAt()).isEqualTo(java.time.Instant.parse("2026-12-07T10:00:00Z"));
+        assertThat(setup.games().get("dota2").lastReceivedAt()).isNull();
+        assertThat(service.regenerateGsiToken("streamer")).isEqualTo(204);
+        assertThat(service.gsiConfigFile("streamer", "cs2").body()).isEqualTo("\"auth\" {}");
+        var refused = service.gsiConfigFile("streamer", "dota2");
+        assertThat(refused.status()).isEqualTo(403);
+        assertThat(refused.code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.FEATURE_DISABLED);
     }
 }

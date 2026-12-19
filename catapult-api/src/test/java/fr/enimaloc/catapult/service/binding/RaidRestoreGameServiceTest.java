@@ -53,7 +53,7 @@ class RaidRestoreGameServiceTest {
 
     @BeforeEach
     void setUp() {
-        CategoryApplier applier = new CategoryApplier(twitchService, streamStateService);
+        CategoryApplier applier = new CategoryApplier(twitchService, streamStateService, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class));
         CategoryChain chain = new CategoryChain(customBindingActivations, streamStateService, userSettingsRepository,
                 hold, gameStateService, userAccountRepository, applier, gate, bindingLookup, mock(ExtensionLayoutApplier.class));
         service = new RaidRestoreGameService(chain, applier, hold);

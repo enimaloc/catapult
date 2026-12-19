@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,7 +42,7 @@ class TwitchatEventFormsTest {
     @Test
     void chatMessageCard_fillsItsFieldsFromTheData() {
         IntegrationNode card = forms.payloadCard("CATEGORY_CHANGED_BY_CATAPULT", new TwitchatEventActionDto("CUSTOM_CHAT_MESSAGE", "FORM",
-                "{\"message\":\"Hi\",\"style\":\"highlight\",\"user\":{\"name\":\"Bot\"},\"actions\":[{\"label\":\"Revert\",\"actionType\":\"url\",\"url\":\"{{baseUrl}}/widget/twitchat/action/{{action:REVERT_CATEGORY}}\"}]}",
+                "{\"message\":\"Hi\",\"style\":\"highlight\",\"user\":{\"name\":\"Bot\"},\"actions\":[{\"label\":\"Revert\",\"actionType\":\"url\",\"url\":\"{{BASE_URL}}/widget/twitchat/action/{{action:REVERT_CATEGORY}}\"}]}",
                 true));
 
         assertThat(((IntegrationNode.TextField) byField(card, "message")).value()).isEqualTo("Hi");
@@ -99,9 +100,19 @@ class TwitchatEventFormsTest {
         IntegrationNode.Collapse collapse = (IntegrationNode.Collapse) section;
         assertThat(collapse.items()).extracting(IntegrationNode.Collapse.Item::value).containsExactly(
                 "CATEGORY_CHANGED_BY_CATAPULT", "CATEGORY_CHANGED_MANUALLY", "STREAM_STARTED", "BOT_ENABLED", "BOT_DISABLED", "NO_GAME_DETECTED", "NOTIFICATION",
-                "RAIDED_BY_MEMBER", "RAIDED_BY_EXTERNAL");
+                "RAIDED_BY_MEMBER", "RAIDED_BY_EXTERNAL", "ACHIEVEMENT_UNLOCKED", "STAT_CHANGED", "STAT_THRESHOLD_CROSSED", "MATCH_ENDED",
+                "KILL_SCORED", "PLAYER_DIED", "ASSIST_MADE", "MULTIKILL_SCORED", "KILLSTREAK_REACHED", "ROUND_WON",
+                "ROUND_LOST", "MVP_EARNED", "BOMB_PLANTED", "BOMB_DEFUSED", "BOMB_EXPLODED", "CLUTCH_WON",
+                "OPENING_KILL", "TEAMMATE_ACE", "MATCH_STARTED", "HERO_LEVEL_UP", "ITEM_PURCHASED", "ROSHAN_KILLED",
+                "AEGIS_PICKED_UP", "TIP_RECEIVED", "BUILDING_LOST", "BUYBACK_USED");
         assertThat(collapse.items().get(2).text().args()).containsExactly(1);
         assertThat(collapse.items().get(5).text().args()).containsExactly(0);
+    }
+
+    /** The names an event's help lists: its scope's variables. */
+    private static List<String> helpNames(IntegrationNode.Collapse.Item item) {
+        IntegrationNode.TemplateHelp help = (IntegrationNode.TemplateHelp) item.children().get(1);
+        return help.scope().variables().stream().map(fr.enimaloc.catapult.common.template.VariableDef::name).toList();
     }
 
     @Test
@@ -109,9 +120,8 @@ class TwitchatEventFormsTest {
         IntegrationNode.Collapse collapse = (IntegrationNode.Collapse) forms.eventsSection(Map.of());
         IntegrationNode.Collapse.Item notification = collapse.items().get(6);
 
-        assertThat(notification.children().get(1)).isInstanceOf(IntegrationNode.Text.class);
-        assertThat(((IntegrationNode.Text) notification.children().get(1)).text().args().get(0).toString())
-                .contains("{{title}}", "{{body}}", "{{ctaUrl}}", "{{ctaLabel}}");
+        assertThat(helpNames(notification)).contains("NOTIFICATION_TITLE", "NOTIFICATION_BODY", "NOTIFICATION_URL",
+                "NOTIFICATION_LABEL", "CHANNEL", "BASE_URL", "GAME_NAME");
         assertThat(fr.enimaloc.catapult.common.dto.twitchat.TwitchatEvents.ACTIONS.get("NOTIFICATION")).isEmpty();
     }
 
@@ -121,9 +131,28 @@ class TwitchatEventFormsTest {
         IntegrationNode.Collapse.Item raid = collapse.items().get(7);
 
         assertThat(raid.value()).isEqualTo("RAIDED_BY_MEMBER");
-        assertThat(((IntegrationNode.Text) raid.children().get(1)).text().args().get(0).toString())
-                .contains("{{raider}}", "{{games}}", "{{sessionDuration}}");
+        assertThat(helpNames(raid)).contains("RAIDER", "GAMES", "SESSION_DURATION", "CHANNEL", "BASE_URL")
+                .doesNotContain("ACHIEVEMENT_NAME");
         assertThat(fr.enimaloc.catapult.common.dto.twitchat.TwitchatEvents.ACTIONS.get("RAIDED_BY_MEMBER")).isEmpty();
+    }
+
+    /** Each event's help is its catalogue scope, the stream's gated variables only with the member's experiments. */
+    @Test
+    void everyEvent_helpsWithItsCatalogueScope_underTheMembersExperiments() {
+        IntegrationNode.Collapse closed = (IntegrationNode.Collapse) forms.eventsSection(Map.of());
+        IntegrationNode.Collapse open = (IntegrationNode.Collapse) forms.eventsSection(Map.of(),
+                Set.of(fr.enimaloc.catapult.common.template.TemplateCatalog.GUEST_STARS_EXPERIMENT));
+
+        for (int i = 0; i < closed.items().size(); i++) {
+            IntegrationNode.Collapse.Item item = closed.items().get(i);
+            assertThat(((IntegrationNode.TemplateHelp) item.children().get(1)).scope()).as(item.value())
+                    .isEqualTo(fr.enimaloc.catapult.common.template.TemplateCatalog.eventForTwitchat(item.value())
+                            .forExperiments(Set.of()));
+            assertThat(helpNames(item)).as(item.value()).doesNotContain("GUEST_STARS");
+            assertThat(helpNames(open.items().get(i))).as(item.value()).contains("GUEST_STARS", "@GUEST_STARS");
+        }
+        assertThat(helpNames(closed.items().get(9))).contains("ACHIEVEMENT_NAME");
+        assertThat(helpNames(closed.items().get(8))).contains("RAIDER", "PREMIUM_HINT");
     }
 
     @Test

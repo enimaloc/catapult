@@ -2,6 +2,9 @@ package fr.enimaloc.catapult.common.twitchat;
 
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatEventActionDto;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatValidationError;
+import fr.enimaloc.catapult.common.template.PathProblem;
+import fr.enimaloc.catapult.common.template.TemplateCatalog;
+import fr.enimaloc.catapult.common.template.TemplateProblem;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -20,8 +23,8 @@ class TwitchatPayloadValidatorTest {
     @Test
     void validChatMessage_hasNoError() {
         assertThat(validate("CUSTOM_CHAT_MESSAGE", "FORM", """
-                {"message":"Hi {{gameName}}","style":"highlight","user":{"name":"Catapult"},
-                 "actions":[{"label":"Revert","actionType":"url","url":"{{baseUrl}}/x/{{action:REVERT_CATEGORY}}"}]}
+                {"message":"Hi {{GAME_NAME}}","style":"highlight","user":{"name":"Catapult"},
+                 "actions":[{"label":"Revert","actionType":"url","url":"{{BASE_URL}}/x/{{action:REVERT_CATEGORY}}"}]}
                 """)).isEmpty();
     }
 
@@ -79,6 +82,51 @@ class TwitchatPayloadValidatorTest {
         assertThat(v.validate(List.of(new TwitchatEventActionDto("X", "FORM", "{\"n\":\"{{count}}\"}", true)))).isEmpty();
         assertThat(v.validate(List.of(new TwitchatEventActionDto("X", "FORM", "{\"n\":\"three\"}", true))))
                 .extracting(TwitchatValidationError::field).containsExactly("n");
+    }
+
+    @Test
+    void unknownVariable_reportsJsonPath() {
+        List<PathProblem> problems = validator.checkTemplates(validator.parse("""
+                {"message":"Hi {{NOPE}}","n":3,"ok":true,"nothing":null}"""),
+                TemplateCatalog.eventForTwitchat("STREAM_STARTED"));
+
+        assertThat(problems).containsExactly(new PathProblem("$.message",
+                new TemplateProblem(TemplateProblem.Code.UNKNOWN_VARIABLE, 3, 8, "NOPE")));
+    }
+
+    @Test
+    void problemsCarryTheirPath_inListsObjectsAndKeys() {
+        List<PathProblem> problems = validator.checkTemplates(validator.parse("""
+                {"actions":[{"label":"ok {{GAME_NAME}}"},{"label":"{{RAIDER}}"}],
+                 "user":{"{{BAD}}":"x","a.b":"{{HAS_GAME ? [[x]]"}}"""),
+                TemplateCatalog.eventForTwitchat("STREAM_STARTED"));
+
+        assertThat(problems).extracting(PathProblem::path, problem -> problem.problem().code())
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("$.actions[1].label", TemplateProblem.Code.UNKNOWN_VARIABLE),
+                        org.assertj.core.groups.Tuple.tuple("$.user['{{BAD}}']", TemplateProblem.Code.UNKNOWN_VARIABLE),
+                        org.assertj.core.groups.Tuple.tuple("$.user['a.b']", TemplateProblem.Code.UNCLOSED));
+    }
+
+    @Test
+    void actionPlaceholders_andConditions_areAccepted() {
+        assertThat(validator.checkTemplates(validator.parse("""
+                {"message":"{{HAS_GAME ? [[{{action:DISABLE_BOT}}]] : [[{{ ACTION : X }}]]}} {{POINTS >= 10 ? [[!]] : [[]]}}",
+                 "url":"{{BASE_URL}}/a/{{action:DISABLE_BOT}}","{{CHANNEL}}":"{{ GAME }}"}"""),
+                TemplateCatalog.eventForTwitchat("ACHIEVEMENT_UNLOCKED"))).isEmpty();
+    }
+
+    @Test
+    void numberFieldWithTemplate_accepted() {
+        TwitchatCatalog catalog = new TwitchatCatalog(1, List.of(new TwitchatCatalog.Action("X", Map.of(), "", null, "action", "generated",
+                List.of(new TwitchatCatalog.Field("n", "number", "n", null, true, null, null, null, null, null)))));
+        TwitchatPayloadValidator v = new TwitchatPayloadValidator(catalog);
+        String json = "{\"n\":\"{{POINTS}}\"}";
+
+        assertThat(v.validate(List.of(new TwitchatEventActionDto("X", "FORM", json, true)))).isEmpty();
+        assertThat(v.checkTemplates(v.parse(json), TemplateCatalog.eventForTwitchat("ACHIEVEMENT_UNLOCKED"))).isEmpty();
+        assertThat(v.checkTemplates(v.parse(json), TemplateCatalog.eventForTwitchat("STREAM_STARTED")))
+                .extracting(PathProblem::path).containsExactly("$.n");
     }
 
     @Test

@@ -86,7 +86,7 @@ class AdminGameMappingServiceTest {
         CustomBindingActivations activations = mock(CustomBindingActivations.class);
         chainActivations = activations;
         chain = spy(new CategoryChain(activations, streamStateService, userSettingsRepository,
-                raidRestoreHold, gameStateService, mock(UserAccountRepository.class), new CategoryApplier(twitchService, streamStateService), mock(RaidRestoreGateService.class), mock(GameBindingLookup.class), mock(ExtensionLayoutApplier.class)));
+                raidRestoreHold, gameStateService, mock(UserAccountRepository.class), new CategoryApplier(twitchService, streamStateService, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)), mock(RaidRestoreGateService.class), mock(GameBindingLookup.class), mock(ExtensionLayoutApplier.class)));
         bindingService = spy(new BindingService(bindingRepo, igdbService, igdbGameDetailsService, twitchService,
                 twResolverService, mappingRepo, new GameBindingLookup(bindingRepo), chain, mock(ExtensionLayoutApplier.class), org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class)));
         service = new AdminGameMappingService(mappingRepo, bindingRepo, userRepo, bindingService, igdbService, gameStateService,
@@ -627,6 +627,44 @@ class AdminGameMappingServiceTest {
                 new GameMappingRequest("STEAM", "730", "32399", " ", null, null, false, true, null), admin))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("Missing Twitch category");
+    }
+
+    // ---- Event sources
+
+    private static GameMappingRequest eventSources(String twitchId, Set<String> providers) {
+        return new GameMappingRequest("STEAM", "1118310", twitchId, twitchId == null ? null : "Category " + twitchId,
+                null, null, false, false, null, providers);
+    }
+
+    @Test
+    void eventProviders_areStoredAndListed_nullKeepsCatapultsChoice() {
+        GameMappingResult chosen = service.create(eventSources("32399", Set.of("retroachievements", "steam")), admin);
+        assertThat(chosen.mapping().eventProviders()).containsExactlyInAnyOrder("retroachievements", "steam");
+
+        GameMappingResult automatic = service.update(chosen.mapping().id(), eventSources("32399", null), admin);
+        assertThat(automatic.mapping().eventProviders()).isNull();
+    }
+
+    @Test
+    void eventProviders_withoutCategory_areAccepted_andLeaveTheBindingsAlone() {
+        GameBinding auto = binding(user("a"), "1118310", Status.AUTO);
+        bindingsOfTheGame(auto);
+
+        GameMappingResult result = service.create(eventSources(null, Set.of()), admin);
+
+        assertThat(result.mapping().eventProviders()).isEmpty();
+        assertThat(result.mapping().twitchGameId()).isNull();
+        assertThat(result.bindingsUpdated()).isZero();
+        assertThat(auto.getStatus()).isEqualTo(Status.AUTO);
+        assertThat(auto.getTwitchGameId()).isEqualTo("old");
+    }
+
+    @Test
+    void anUnknownEventProvider_isA400() {
+        assertThatThrownBy(() -> service.create(eventSources("32399", Set.of("steam", "gog")), admin))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(400))
+                .hasMessageContaining("gog");
     }
 
     @Test

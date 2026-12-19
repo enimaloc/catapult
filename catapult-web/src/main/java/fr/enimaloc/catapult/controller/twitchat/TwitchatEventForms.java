@@ -14,6 +14,7 @@ import fr.enimaloc.catapult.dto.integration.IntegrationNode.Select;
 import fr.enimaloc.catapult.dto.integration.IntegrationNode.Text;
 import fr.enimaloc.catapult.dto.integration.IntegrationNode.TextField;
 import fr.enimaloc.catapult.dto.integration.Message;
+import fr.enimaloc.catapult.service.MemberTemplateScopes;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.ArrayList;
@@ -21,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -45,7 +47,16 @@ public final class TwitchatEventForms {
         this.validator = new TwitchatPayloadValidator(catalog);
     }
 
+    /** {@link #eventsSection(Map, Set)} for a member without any experiment of the stream's variables. */
     public IntegrationNode eventsSection(Map<String, List<TwitchatEventActionDto>> events) {
+        return eventsSection(events, Set.of());
+    }
+
+    /**
+     * Every event's payloads, under the help of what its strings may use: the event's catalogue scope, the stream's
+     * variables of the experiments {@code open} to the member included ({@code MemberTemplateScopes}).
+     */
+    public IntegrationNode eventsSection(Map<String, List<TwitchatEventActionDto>> events, Set<String> open) {
         List<IntegrationNode.Collapse.Item> items = new ArrayList<>();
         for (String event : TwitchatEvents.ALL) {
             List<TwitchatEventActionDto> payloads = events.getOrDefault(event, List.of());
@@ -53,8 +64,8 @@ public final class TwitchatEventForms {
             items.add(new IntegrationNode.Collapse.Item(Attrs.cls("twitchat-event"), event,
                     key(PREFIX + "event." + event, payloads.size()), List.of(
                     new Hidden(Attrs.cls("twitchat-event-type"), event),
-                    new Text(Attrs.cls("twitchat-event-variables"), true, key(PREFIX + "event.variables",
-                            String.join(", ", variables(event)))),
+                    new IntegrationNode.TemplateHelp(Attrs.cls("twitchat-event-variables"),
+                            MemberTemplateScopes.twitchat(event, open)),
                     new Container(Attrs.cls("twitchat-payloads"), Container.Kind.DIV, cards),
                     new Container(Attrs.cls("twitchat-event-actions"), Container.Kind.DIV, List.of(
                             new Select(Attrs.cls("twitchat-add-action"), key(PREFIX + "event.add"), null, actionOptions(), null),
@@ -238,12 +249,6 @@ public final class TwitchatEventForms {
 
     private static <T> List<T> orEmpty(List<T> list) {
         return list == null ? List.of() : list;
-    }
-
-    private static List<String> variables(String event) {
-        List<String> names = new ArrayList<>(List.of("{{baseUrl}}", "{{channel}}"));
-        TwitchatEvents.VARIABLES.getOrDefault(event, List.of()).forEach(name -> names.add("{{" + name + "}}"));
-        return names;
     }
 
     /** The action's description's first line, else its key. */
