@@ -62,6 +62,19 @@ public final class Template {
         return List.copyOf(problems);
     }
 
+    /**
+     * Where {@code text}, read with conditions, keeps as typed a {@code {{} written as one of ours: a condition that
+     * doesn't read through, a name never closed; their {@code {{} positions, branches included. Used to convert texts
+     * written before this language, which would otherwise be refused at their next save.
+     */
+    static List<Integer> keptAsTyped(String text) {
+        String source = text == null ? "" : text;
+        Parser parser = new Parser(source, true);
+        parser.keptAsTyped = new ArrayList<>();
+        parser.parse(0, source.length(), 0);
+        return List.copyOf(parser.keptAsTyped);
+    }
+
     private static void checkNames(List<TemplateNode> nodes, String text, TemplateScope scope, Parser parser,
                                    List<TemplateProblem> problems) {
         for (TemplateNode node : nodes) {
@@ -307,6 +320,8 @@ public final class Template {
         private final boolean conditions;
         /** Where the problems found while reading go; null when nobody checks. */
         private List<TemplateProblem> problems;
+        /** Where the {@code {{} kept as typed though written as ours go; null when nobody asks. */
+        private List<Integer> keptAsTyped;
         /** Whether a condition is itself the problem (a title without its experiment). */
         private final boolean disabled;
         /** From each position, where the next {@code }}}, {@code {{}, {@code ?} and {@code [[} start; -1 when none. */
@@ -429,10 +444,14 @@ public final class Template {
                     if (failed > 0) {
                         node = new TemplateNode.Text(text.substring(open, failed), open, failed - open);
                         reportFailed(open, failed, to);
+                        if (keptAsTyped != null) keptAsTyped.add(open);
                     }
                 }
                 if (node == null) {
-                    if (problems != null && unclosed(open, to)) report(TemplateProblem.Code.UNCLOSED, open, 2);
+                    if ((problems != null || keptAsTyped != null) && unclosed(open, to)) {
+                        report(TemplateProblem.Code.UNCLOSED, open, 2);
+                        if (keptAsTyped != null) keptAsTyped.add(open);
+                    }
                     // Not one of ours: one brace as typed, a variable may start at the next one ({{{GAME}}})
                     pending.append('{');
                     i = open + 1;
