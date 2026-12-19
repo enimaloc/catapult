@@ -8,6 +8,7 @@ import fr.enimaloc.catapult.service.debug.DetectionTrace;
 import fr.enimaloc.catapult.service.metrics.ExternalApiObservations;
 import fr.enimaloc.catapult.service.dryrun.DryRunRegistry;
 import fr.enimaloc.catapult.service.xbox.XboxActiveTitle;
+import fr.enimaloc.catapult.service.xbox.XboxPresenceDetails;
 import fr.enimaloc.catapult.service.xbox.XboxUserTokenService;
 import fr.enimaloc.catapult.service.xbox.rta.XboxPresenceState;
 import fr.enimaloc.catapult.service.xbox.rta.XboxRealtimePresence;
@@ -50,7 +51,6 @@ public class XboxGameGetter implements GameGetter {
      * "Online" for the Xbox app on PC/mobile/companion. Their titleId varies by platform (unlike
      * {@link #titleIdBlacklist}, which only covers the console dashboard), so they are also filtered by name.
      */
-    private static final Set<String> DASHBOARD_TITLE_NAMES = Set.of("Home", "Online");
     /** Xbox Live titleId of Minecraft (legacy Win32 build, with no Store Product ID); detected separately by {@link MinecraftPresenceGetter} when active. */
     private static final String MINECRAFT_XBOX_TITLE_ID = "1791712750";
 
@@ -215,7 +215,7 @@ public class XboxGameGetter implements GameGetter {
             for (Map<String, Object> title : titles) {
                 String titleName = (String) title.get("name");
                 String state = (String) title.get("state");
-                if (titleName == null || DASHBOARD_TITLE_NAMES.contains(titleName)) continue;
+                if (titleName == null || XboxPresenceDetails.DASHBOARD_TITLE_NAMES.contains(titleName)) continue;
                 if (!"Active".equals(state)) continue;
                 String titleId = String.valueOf(title.get("id"));
                 if (titleIdBlacklist.contains(titleId)) continue;
