@@ -111,4 +111,26 @@ class HelixExternalStreamsClientTest {
         assertThatThrownBy(() -> client.liveStreams(List.of("1")))
                 .isInstanceOf(ExternalStreamsUnavailableException.class);
     }
+
+    @Test
+    void malformedBodyIsUnavailable() {
+        server.expect(once(), requestTo(BASE + "?user_id=1&first=100"))
+                .andRespond(withSuccess("<html>oops</html>", MediaType.TEXT_HTML));
+
+        assertThatThrownBy(() -> client.liveStreams(List.of("1")))
+                .isInstanceOf(ExternalStreamsUnavailableException.class);
+    }
+
+    @Test
+    void failureOnTheSecondBatchGivesNoPartialResult() {
+        List<String> ids = IntStream.rangeClosed(1, 150).mapToObj(String::valueOf).toList();
+        server.expect(once(), r -> assertThat(r.getURI().getQuery().split("user_id=").length - 1).isEqualTo(100))
+                .andRespond(withSuccess("{\"data\":[{\"user_id\":\"1\",\"id\":\"s\"}]}",
+                        MediaType.APPLICATION_JSON));
+        server.expect(once(), r -> assertThat(r.getURI().getQuery().split("user_id=").length - 1).isEqualTo(50))
+                .andRespond(withStatus(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE));
+
+        assertThatThrownBy(() -> client.liveStreams(ids)).isInstanceOf(ExternalStreamsUnavailableException.class);
+        server.verify();
+    }
 }

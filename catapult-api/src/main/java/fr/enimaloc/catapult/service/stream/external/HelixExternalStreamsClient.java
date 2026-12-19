@@ -76,13 +76,18 @@ public class HelixExternalStreamsClient implements ExternalStreamsClient {
         if (body == null || body.isBlank()) {
             throw new ExternalStreamsUnavailableException("Helix streams answered an empty body");
         }
-        for (JsonNode s : mapper.readTree(body).path("data")) {
-            String userId = s.path("user_id").asString("");
-            if (userId.isEmpty()) {
-                continue;
+        try {
+            for (JsonNode s : mapper.readTree(body).path("data")) {
+                String userId = s.path("user_id").asString("");
+                if (userId.isEmpty()) {
+                    continue;
+                }
+                live.put(userId, new ExternalStream(userId, s.path("id").asString(""),
+                        s.path("game_id").asString(""), s.path("game_name").asString(""),
+                        startedAt(s.path("started_at").asString(null))));
             }
-            live.put(userId, new ExternalStream(userId, s.path("id").asString(""), s.path("game_id").asString(""),
-                    s.path("game_name").asString(""), startedAt(s.path("started_at").asString(null))));
+        } catch (RuntimeException e) {
+            throw new ExternalStreamsUnavailableException("Helix streams answered an unreadable body", e);
         }
     }
 
