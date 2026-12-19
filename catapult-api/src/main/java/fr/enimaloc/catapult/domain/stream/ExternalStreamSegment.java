@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.domain.stream;
 
+import fr.enimaloc.catapult.service.stream.RecapPeriod;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -22,7 +23,7 @@ import java.util.UUID;
 @Getter
 @Setter
 @NoArgsConstructor
-public class ExternalStreamSegment {
+public class ExternalStreamSegment implements RecapPeriod {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
@@ -44,4 +45,10 @@ public class ExternalStreamSegment {
 
     @Column(name = "ended_at")
     private Instant endedAt;
+
+    /** No game is detected outside Catapult. */
+    @Override
+    public String getGameName() {
+        return null;
+    }
 }
