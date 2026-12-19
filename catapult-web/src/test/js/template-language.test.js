@@ -307,15 +307,23 @@ describe("adversarial texts", () => {
     it.each(Object.entries(TEXTS))("reads %s in near-linear time", (_, text) => {
         T.check(T.parse("{{A ? [[x]] : [[y]]}}", true).render(values({})), SCOPES[0]);
         // the best of three: a busy test worker slows a run down, never the three
-        let best = Infinity;
-        for (let run = 0; run < 3; run++) {
-            const start = performance.now();
-            T.parse(text, true).render(values({ flags: { A: true } }));
-            T.check(text, SCOPES[0]);
-            T.highlight(text, SCOPES[0]);
-            T.literalLength(text, SCOPES[0]);
-            best = Math.min(best, performance.now() - start);
-        }
-        expect(best).toBeLessThan(500);
+        const best = (sample) => {
+            let fastest = Infinity;
+            for (let run = 0; run < 3; run++) {
+                const start = performance.now();
+                T.parse(sample, true).render(values({ flags: { A: true } }));
+                T.check(sample, SCOPES[0]);
+                T.highlight(sample, SCOPES[0]);
+                T.literalLength(sample, SCOPES[0]);
+                fastest = Math.min(fastest, performance.now() - start);
+            }
+            return fastest;
+        };
+        // a slow runner scales both sizes alike: four times the text costs about four times the time when
+        // linear, sixteen when quadratic; the absolute bound only catches a runaway
+        const quarter = best(text.slice(0, Math.floor(text.length / 4)));
+        const full = best(text);
+        expect(full).toBeLessThan(3000);
+        expect(full).toBeLessThan(10 * Math.max(quarter, 5));
     });
 });
