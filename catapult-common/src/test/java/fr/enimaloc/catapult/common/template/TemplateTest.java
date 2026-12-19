@@ -64,6 +64,24 @@ class TemplateTest {
     }
 
     @Test
+    void deepNesting_neverOverflows_andIsKeptRaw() {
+        String parentheses = "{{" + "(".repeat(10_000) + "HAS_GAME ? [[a]] : [[b]]}}";
+        assertThat(Template.parse(parentheses, true).render(VALUES)).isEqualTo(parentheses);
+        String nots = "{{" + "!".repeat(10_000) + "HAS_GAME ? [[a]] : [[b]]}}";
+        assertThat(Template.parse(nots, true).render(VALUES)).isEqualTo(nots);
+        String terms = "{{" + "HAS_GAME && ".repeat(10_000) + "HAS_GAME ? [[a]] : [[b]]}}";
+        assertThat(Template.parse(terms, true).render(VALUES)).isEqualTo(terms);
+
+        String nested = "x";
+        for (int i = 0; i < 10_000; i++) nested = "{{HAS_GAME ? [[" + nested + "]] : [[b]]}}";
+        Template template = Template.parse(nested, true);
+        String rendered = template.render(VALUES);
+        assertThat(rendered).as("read down to the limit, the rest kept raw").startsWith("{{HAS_GAME ? [[{{HAS_GAME");
+        assertThat(nested).contains(rendered);
+        assertThat(template.literalLength()).isEqualTo(rendered.length());
+    }
+
+    @Test
     void nodes_carryTheirPositions() {
         Template template = Template.parse("Hi {{ GAME }} {{HAS_GAME ? [[a]] : [[b]]}}", true);
 

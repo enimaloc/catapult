@@ -24,6 +24,10 @@ public final class Template {
 
     private static final Pattern NAME = Pattern.compile("[A-Z][A-Z0-9_]*|@GUEST_STARS");
     private static final Pattern NUMBER = Pattern.compile("-?[0-9]+(\\.[0-9]+)?");
+    /** The most conditions nested in a branch, and the most {@code !}/parentheses nested in a condition. */
+    public static final int MAX_DEPTH = 32;
+    /** The most terms in one condition. */
+    public static final int MAX_TERMS = 64;
 
     private final String text;
     private final List<TemplateNode> nodes;
@@ -36,7 +40,7 @@ public final class Template {
     /** {@code text} parsed, its conditions read only when {@code conditions}; never throws, null read as empty. */
     public static Template parse(String text, boolean conditions) {
         String source = text == null ? "" : text;
-        return new Template(source, List.copyOf(new Parser(source, conditions).parse(0, source.length())));
+        return new Template(source, List.copyOf(new Parser(source, conditions).parse(0, source.length(), 0)));
     }
 
     /** The name {@code name} stands for, itself when it isn't an alias. */
@@ -169,6 +173,8 @@ public final class Template {
             }
         }
         BigDecimal leftNumber = number(left);
+        // A number literal only compares numbers: anything else, empty included, is false whatever the operator
+        if (operand.kind() == Condition.Operand.Kind.NUMBER && leftNumber == null) return false;
         if (leftNumber != null && rightNumber != null) {
             int order = leftNumber.compareTo(rightNumber);
             return switch (c.operator()) {
@@ -211,7 +217,8 @@ public final class Template {
             this.conditions = conditions;
         }
 
-        List<TemplateNode> parse(int from, int to) {
+        /** The nodes of {@code [from, to)}, {@code depth} the conditions it sits in. */
+        List<TemplateNode> parse(int from, int to, int depth) {
             List<TemplateNode> nodes = new ArrayList<>();
             StringBuilder pending = new StringBuilder();
             int pendingStart = from;
@@ -239,7 +246,7 @@ public final class Template {
                 }
                 int open = i;
                 TemplateNode node = variable(open, to);
-                if (node == null && conditions) node = conditional(open, to);
+                if (node == null && conditions) node = conditional(open, to, depth);
                 if (node == null && conditions) {
                     int failed = failedConditionalEnd(open, to);
                     // Written as a condition but doesn't read through: kept as typed up to its matching }}
@@ -274,7 +281,9 @@ public final class Template {
         }
 
         /** {@code {{COND ? [[a]] : [[b]]}}} at {@code open}, its condition one that reads through; null otherwise. */
-        private TemplateNode.Conditional conditional(int open, int to) {
+        private TemplateNode.Conditional conditional(int open, int to, int depth) {
+            // Deeper than this is kept as typed rather than read (and recursed into) without end
+            if (depth >= MAX_DEPTH) return null;
             int question = question(open + 2, to);
             if (question < 0) return null;
             Condition condition = new ConditionParser(text.substring(open + 2, question)).parse();
@@ -288,8 +297,8 @@ public final class Template {
             int close = skipSpaces(whenFalse[1], to);
             if (!startsWith("}}", close, to)) return null;
             int end = close + 2;
-            return new TemplateNode.Conditional(condition, parse(whenTrue[0], whenTrue[1] - 2),
-                    parse(whenFalse[0], whenFalse[1] - 2), open, end - open);
+            return new TemplateNode.Conditional(condition, parse(whenTrue[0], whenTrue[1] - 2, depth + 1),
+                    parse(whenFalse[0], whenFalse[1] - 2, depth + 1), open, end - open);
         }
 
         /** The first {@code ?} from {@code from} outside a quoted text; -1 when none. */
@@ -392,6 +401,8 @@ public final class Template {
     private static final class ConditionParser {
         private final String text;
         private int at;
+        private int depth;
+        private int terms;
 
         ConditionParser(String text) {
             this.text = text;
@@ -422,6 +433,16 @@ public final class Template {
         }
 
         private Condition not() {
+            if (depth >= MAX_DEPTH) return null;
+            depth++;
+            try {
+                return notOrAtom();
+            } finally {
+                depth--;
+            }
+        }
+
+        private Condition notOrAtom() {
             if (take("!")) {
                 Condition condition = not();
                 return condition == null ? null : new Condition.Not(condition);
@@ -435,6 +456,8 @@ public final class Template {
 
         /** A bare name, {@code HAS_<VAR>} or {@code VAR op operand}. */
         private Condition term() {
+            // Bounds the tree, which && and || chains grow one level per term
+            if (++terms > MAX_TERMS) return null;
             spaces();
             String name = name();
             if (name == null) return null;
