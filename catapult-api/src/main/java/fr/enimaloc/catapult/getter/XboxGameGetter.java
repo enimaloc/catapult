@@ -145,7 +145,8 @@ public class XboxGameGetter implements GameGetter {
         if (state.isPresent() && !fresh) {
             Optional<List<XboxActiveTitle>> clean = state.get().cleanPresence();
             if (clean.isPresent()) {
-                presenceSource("rta-cache");
+                String origin = state.get().origin();
+                presenceSource("rest".equals(origin) ? "rta-cache" : origin);
                 return clean.get();
             }
             Optional<List<XboxActiveTitle>> expired = state.get().expiredPresence();

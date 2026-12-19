@@ -549,6 +549,19 @@ class XboxGameGetterTest {
     }
 
     @Test
+    void realtimePresenceIsServedWithItsOrigin_anEmptyOneIncluded() {
+        XboxPresenceState state = new XboxPresenceState();
+        state.markHealthy();
+        state.storeRealtime(List.of(), "rta-richpresence");
+        when(realtime.stateFor(user.getId())).thenReturn(Optional.of(state));
+
+        JsonNode entry = TraceProbe.entryAfter(user, () -> assertThat(getter.getCurrentGame(user)).isEmpty());
+
+        verify(restClient, never()).get();
+        assertThat(entry.at("/details/presenceSource").asString()).isEqualTo("rta-richpresence");
+    }
+
+    @Test
     void noRealtimeStateUsesRestEveryCycle() {
         when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
         doReturn(presence(HALO), titlehub("Game", "9NP1P1WFS0LB"), presence(HALO)).when(responseSpec).body(Map.class);
