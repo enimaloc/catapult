@@ -18,6 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
 
@@ -179,7 +180,7 @@ public class XboxGameGetter implements GameGetter {
         meterRegistry.counter("catapult.xbox.presence.source", "source", source).increment();
     }
 
-    /** The presence's active titles over REST; empty when the call failed (a 503 skips the whole detection). */
+    /** The presence's active titles over REST; empty when the call failed (a 503 or a 429 skips the whole detection). */
     @SuppressWarnings("unchecked")
     private Optional<List<XboxActiveTitle>> fetchActiveTitles(UserAccount user, XboxUserTokenService.XstsSession session) {
         return apiObservations.observe("xbox", "get_presence", () -> {
@@ -191,7 +192,7 @@ public class XboxGameGetter implements GameGetter {
                     .retrieve()
                     .body(Map.class);
                 return Optional.of(extractActiveTitles(response));
-            } catch (HttpServerErrorException.ServiceUnavailable e) {
+            } catch (HttpServerErrorException.ServiceUnavailable | HttpClientErrorException.TooManyRequests e) {
                 // An empty presence would read as "stopped playing": the whole detection is skipped instead
                 throw DetectionTimeoutException.unavailable(name(), e);
             } catch (Exception e) {
@@ -251,7 +252,7 @@ public class XboxGameGetter implements GameGetter {
                     .retrieve()
                     .body(Map.class);
                 return extractTitleDetail(response);
-            } catch (HttpServerErrorException.ServiceUnavailable e) {
+            } catch (HttpServerErrorException.ServiceUnavailable | HttpClientErrorException.TooManyRequests e) {
                 // Falling back to the titleId would read as a game change: the whole detection is skipped instead
                 throw DetectionTimeoutException.unavailable(name(), e);
             } catch (Exception e) {

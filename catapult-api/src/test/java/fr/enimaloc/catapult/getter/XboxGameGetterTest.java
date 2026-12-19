@@ -325,6 +325,26 @@ class XboxGameGetterTest {
         assertThatThrownBy(() -> getter.getCurrentGame(user)).isInstanceOf(DetectionTimeoutException.class);
     }
 
+    private static org.springframework.web.client.HttpClientErrorException tooManyRequests() {
+        return org.springframework.web.client.HttpClientErrorException.create(HttpStatus.TOO_MANY_REQUESTS,
+            "Too Many Requests", HttpHeaders.EMPTY, null, null);
+    }
+
+    @Test
+    void tooManyRequestsOnPresenceSkipsTheDetection() {
+        doThrow(tooManyRequests()).when(responseSpec).body(Map.class);
+
+        assertThatThrownBy(() -> getter.getCurrentGame(user)).isInstanceOf(DetectionTimeoutException.class);
+    }
+
+    @Test
+    void tooManyRequestsOnTitlehubSkipsTheDetection() {
+        Map<String, Object> presence = presence(Map.of("id", "1234", "name", "Halo Infinite", "state", "Active"));
+        when(responseSpec.body(Map.class)).thenReturn(presence).thenThrow(tooManyRequests());
+
+        assertThatThrownBy(() -> getter.getCurrentGame(user)).isInstanceOf(DetectionTimeoutException.class);
+    }
+
     // --- Titlehub cache ---
 
     @Test
