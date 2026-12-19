@@ -34,7 +34,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 @WebMvcTest(controllers = {ChannelActionsController.class, SpaFragmentController.class})
 @Import({ModelFiller.class, WebSecurityConfig.class, TwitchatCatalogConfig.class, I18nConfiguration.class,
-        InteractionMetrics.class, SimpleMeterRegistry.class})
+        InteractionMetrics.class, SimpleMeterRegistry.class, fr.enimaloc.catapult.service.http.ApiErrorText.class})
 class InteractionMetricsInterceptorTest {
     private static final UUID MEMBER = UUID.randomUUID();
 

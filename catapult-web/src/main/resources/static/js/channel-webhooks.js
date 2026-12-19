@@ -151,7 +151,10 @@ window.CatapultWebhooks = (function () {
                 if (answer.ok) return answer;
                 const problem = await answer.json().catch(() => null);
                 const code = problem?.code;
-                CatapultChannel.showError(code === "webhook_in_use" && Array.isArray(problem.usages)
+                const templateProblems = code === "template_invalid" && Array.isArray(problem.messages)
+                    ? problem.messages.filter(Boolean) : [];
+                CatapultChannel.showError(templateProblems.length ? templateProblems.join("\n")
+                    : code === "webhook_in_use" && Array.isArray(problem.usages)
                     ? usageMessage(problem.usages, labels)
                     : code === "limit_reached" ? labels.labelLimitReached
                     : code === "webhook_url_invalid" ? labels.labelUrlInvalid
@@ -168,6 +171,28 @@ window.CatapultWebhooks = (function () {
             const all = f["all-events"].checked;
             form.querySelectorAll('input[name="event"]').forEach(box => { box.disabled = all; });
             form.querySelector(".webhook-discord-only")?.classList.toggle("hidden", f.format.value !== "DISCORD");
+            narrowContent(all);
+        }
+
+        /**
+         * The Discord message's scope as catapult-api checks it: the game events' (its data-template-scope-base,
+         * always sent) and the subscribed events' (every event's when all are), its help keeping only theirs.
+         */
+        function narrowContent(all) {
+            const content = form.elements.discordContent;
+            const base = CatapultTemplate.scopeOf({ dataset: { templateScope: content.dataset.templateScopeBase } });
+            if (!base) return;
+            const subscribed = [...form.querySelectorAll('input[name="event"]')]
+                .filter(box => all || box.checked)
+                .map(CatapultTemplate.scopeOf).filter(Boolean);
+            const scope = CatapultTemplate.union(base, ...subscribed);
+            content.dataset.templateScope = JSON.stringify(scope);
+            highlightContent();
+            const usable = new Set([...scope.variables, ...(scope.conditionsAllowed ? scope.conditions : [])]
+                .map(entry => entry.name));
+            form.querySelectorAll("[data-template-name]").forEach(item => {
+                item.hidden = !usable.has(item.dataset.templateName);
+            });
         }
 
         function openForm(webhook) {

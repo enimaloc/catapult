@@ -7,6 +7,7 @@ import fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto;
 import fr.enimaloc.catapult.common.error.ErrorCode;
 import fr.enimaloc.catapult.service.WebhookDeletion;
 import fr.enimaloc.catapult.service.ApiService;
+import fr.enimaloc.catapult.service.http.ApiErrorText;
 import fr.enimaloc.catapult.service.CustomBindingSave;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
@@ -32,6 +33,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ChannelWebhooksController {
     private final ApiService apiService;
+    private final ApiErrorText errorText;
 
     @GetMapping("/channel/{username}/webhooks")
     public ResponseEntity<WebhooksStateDto> state(@PathVariable String username) {
@@ -82,12 +84,14 @@ public class ChannelWebhooksController {
         return body == null ? ResponseEntity.status(HttpStatus.BAD_GATEWAY).build() : ResponseEntity.ok(body);
     }
 
-    private static ResponseEntity<?> relay(CustomBindingSave<?> result, boolean secret) {
+    private ResponseEntity<?> relay(CustomBindingSave<?> result, boolean secret) {
         ResponseEntity.BodyBuilder response = ResponseEntity.status(status(result.status()));
         if (secret) {
             response.cacheControl(CacheControl.noStore());
         }
         if (result.ok()) return result.body() != null ? response.body(result.body()) : response.build();
+        ProblemDetail refused = ApiStatus.templateRefusal(result.status(), result.error(), errorText);
+        if (refused != null) return response.body(refused);
         return result.code() == null ? response.build() : response.body(problem(result.status(), result.code()));
     }
 

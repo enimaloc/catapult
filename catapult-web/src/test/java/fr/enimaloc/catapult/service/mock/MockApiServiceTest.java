@@ -54,6 +54,8 @@ class MockApiServiceTest {
         org.springframework.context.support.StaticMessageSource messages =
                 new org.springframework.context.support.StaticMessageSource();
         messages.addMessage("api.error.template_invalid", java.util.Locale.getDefault(), "Invalid template");
+        messages.addMessage("template.problem.UNKNOWN_VARIABLE", java.util.Locale.getDefault(),
+                "Unknown variable {0} (position {1})");
         return messages;
     }
 
@@ -746,7 +748,7 @@ class MockApiServiceTest {
 
     @Test
     void fallbackTitles_keptWhenNull_clearedWhenBlank_likeCatapultApi() {
-        assertThat(service.saveIncompleteFallbackSettings(username, "2", "Other", Set.of(), " {{GAME}} soon ")).isEqualTo(204);
+        assertThat(service.saveIncompleteFallbackSettings(username, "2", "Other", Set.of(), " {{GAME}} soon ").status()).isEqualTo(204);
         assertThat(data.getUserSettings().incompleteFallbackTitle()).isEqualTo("{{GAME}} soon");
         service.saveIncompleteFallbackSettings(username, "2", "Other", Set.of(), null);
         assertThat(data.getUserSettings().incompleteFallbackTitle()).isEqualTo("{{GAME}} soon");
@@ -760,7 +762,7 @@ class MockApiServiceTest {
         service.saveNoGameSettings(username, "1", "Just Chatting", Set.of(), true, true, false, "");
         assertThat(data.getUserSettings().noGameTitle()).isNull();
         assertThat(service.saveNoGameSettings(username, "1", "Just Chatting", Set.of(), true, true, false,
-                "x".repeat(141))).isEqualTo(400);
+                "x".repeat(141)).status()).isEqualTo(400);
     }
 
     @Test
@@ -805,28 +807,54 @@ class MockApiServiceTest {
     void titleSettings_areOfferedInMock_savedPerChannel_andToldAsAnEvent() {
         assertThat(data.getUserSettings().titleAvailable()).isTrue();
 
-        assertThat(service.saveTitleSettings(username, true, "  Playing {{GAME}} ")).isEqualTo(204);
+        assertThat(service.saveTitleSettings(username, true, "  Playing {{GAME}} ").status()).isEqualTo(204);
         assertThat(data.getUserSettings().titleFeatureEnabled()).isTrue();
         assertThat(data.getUserSettings().titleTemplate()).isEqualTo("Playing {{GAME}}");
         var settings = ((fr.enimaloc.catapult.event.ChannelSettingsUpdatedEvent) events.getLast()).settings();
         assertThat(settings.title()).isEqualTo(new fr.enimaloc.catapult.common.event.ChannelEvents.Settings.Title(
                 true, "Playing {{GAME}}"));
 
-        assertThat(service.saveTitleSettings(username, true, "x".repeat(141))).isEqualTo(400);
+        assertThat(service.saveTitleSettings(username, true, "x".repeat(141)).status()).isEqualTo(400);
         assertThat(data.getUserSettings().titleTemplate()).isEqualTo("Playing {{GAME}}");
+    }
+
+    @Test
+    void titles_refusedByTheirLanguage_answerTemplateInvalid_likeCatapultApi() {
+        var refused = service.saveTitleSettings(username, true, "{{NOPE}} live");
+        assertThat(refused.status()).isEqualTo(400);
+        assertThat(refused.error().code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.TEMPLATE_INVALID);
+        tools.jackson.databind.JsonNode problem = refused.error().problem().get("problems").get(0);
+        assertThat(problem.get("code").asString()).isEqualTo("UNKNOWN_VARIABLE");
+        assertThat(problem.get("name").asString()).isEqualTo("NOPE");
+        assertThat(problem.get("start").asInt()).isZero();
+        assertThat(problem.get("path").isNull()).isTrue();
+        assertThat(data.getUserSettings().titleTemplate()).isNotEqualTo("{{NOPE}} live");
+        assertThat(new fr.enimaloc.catapult.service.http.ApiErrorText(messages)
+                .templateLines(refused.error(), java.util.Locale.getDefault()))
+                .containsExactly("Unknown variable NOPE (position 1)");
+
+        assertThat(service.bindingTitle(username, bindingId, "{{NOPE}}").error().code())
+                .isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.TEMPLATE_INVALID);
+        assertThat(service.saveNoGameSettings(username, "1", "Just Chatting", Set.of(), true, true, false,
+                "{{HAS_GAME ? [[x]]").status()).isEqualTo(400);
+        assertThat(service.saveIncompleteFallbackSettings(username, "2", "Other", Set.of(), "{{CHANNEL}}").status())
+                .isEqualTo(400);
+        // a scope of the mock's own settings: every title experiment open
+        assertThat(service.saveTitleSettings(username, true, "{{HAS_TW ? [[TW]] : [[{{DROP_NAME}}]]}}").status())
+                .isEqualTo(204);
     }
 
     @Test
     void titleLimit_leavesTheVariablesOut_likeCatapultApi() {
         String template = "x".repeat(130) + " {{GAME}} {{GUEST_STARS}} {{CATEGORY}}";
-        assertThat(service.saveTitleSettings(username, true, template)).isEqualTo(204);
-        assertThat(service.bindingTitle(username, bindingId, template)).isEqualTo(204);
-        assertThat(service.saveTitleSettings(username, true, "{{GAME}}".repeat(63))).isEqualTo(400);
+        assertThat(service.saveTitleSettings(username, true, template).status()).isEqualTo(204);
+        assertThat(service.bindingTitle(username, bindingId, template).status()).isEqualTo(204);
+        assertThat(service.saveTitleSettings(username, true, "{{GAME}}".repeat(63)).status()).isEqualTo(400);
     }
 
     @Test
     void bindingTitle_isSaved_andToldAsAnEvent_blankBeingNone() {
-        assertThat(service.bindingTitle(username, bindingId, "{{GAME}} blind")).isEqualTo(204);
+        assertThat(service.bindingTitle(username, bindingId, "{{GAME}} blind").status()).isEqualTo(204);
         assertThat(binding().title()).isEqualTo("{{GAME}} blind");
 
         service.bindingTitle(username, bindingId, "  ");
@@ -834,9 +862,9 @@ class MockApiServiceTest {
         assertThat(events).containsExactly(
                 new fr.enimaloc.catapult.event.binding.BindingTitleEvent(username, bindingId, "{{GAME}} blind"),
                 new fr.enimaloc.catapult.event.binding.BindingTitleEvent(username, bindingId, ""));
-        assertThat(service.bindingTitle(username, bindingId, "x".repeat(141))).isEqualTo(400);
+        assertThat(service.bindingTitle(username, bindingId, "x".repeat(141)).status()).isEqualTo(400);
         // A variable not written exactly is kept as typed
-        assertThat(service.saveTitleSettings(username, true, "{{ORIGINAL_TITLE}} {{game}}")).isEqualTo(204);
+        assertThat(service.saveTitleSettings(username, true, "{{ORIGINAL_TITLE}} {{game}}").status()).isEqualTo(204);
     }
 
     @Test
@@ -946,7 +974,8 @@ class MockApiServiceTest {
 
         // and what the web makes of it, as with the real API
         assertThat(service.saveTwitchatEvent(username, "BOT_ENABLED", bad)).containsExactly(
-                new fr.enimaloc.catapult.common.dto.twitchat.TwitchatValidationError(-1, "", "Invalid template"));
+                new fr.enimaloc.catapult.common.dto.twitchat.TwitchatValidationError(1, "actions[0].label",
+                        "Unknown variable NOPE (position 1)"));
         assertThat(service.testTwitchatEvent(username, "STREAM_STARTED", List.of(new TwitchatEventActionDto(
                 "CUSTOM_CHAT_MESSAGE", "RAW", "{\"message\":\"{{HAS_GAME ? [[x]]\"}", true)))).hasSize(1);
         assertThat(service.twitchatTemplateProblem("STREAM_STARTED", List.of(new TwitchatEventActionDto(
@@ -1786,7 +1815,7 @@ class MockApiServiceTest {
                 .isEqualTo(MockApiService.PREVIEW_GAME + " avec MockGuest1, MockGuest2");
         assertThat(service.previewTitle(username, new fr.enimaloc.catapult.common.dto.channel.TitlePreviewRequest(
                 "Avec {{@GUEST_STARS}}", "TEMPLATE", null, null)).title()).isEqualTo("Avec @MockGuest1, @MockGuest2");
-        assertThat(service.saveTitleSettings(username, true, "x".repeat(130) + " {{@GUEST_STARS}}")).isEqualTo(204);
+        assertThat(service.saveTitleSettings(username, true, "x".repeat(130) + " {{@GUEST_STARS}}").status()).isEqualTo(204);
     }
 
     @Test
@@ -1847,6 +1876,41 @@ class MockApiServiceTest {
         assertThat(service.regenerateGsiToken(username)).isEqualTo(204);
         assertThat(service.gsiConfigFile(username, "dota2").body()).doesNotContain("\"token\" \"cat_mock\"");
         assertThat(service.gsiConfigFile(username, "valorant").status()).isEqualTo(404);
+    }
+
+    /** A Discord message is checked against its subscription and every game event, as catapult-api checks it. */
+    @Test
+    void webhookDiscordMessage_refusedByItsLanguage_answersTemplateInvalid_likeCatapultApi() {
+        java.util.function.BiFunction<java.util.List<String>, String, fr.enimaloc.catapult.common.dto.webhook.WebhookRequest>
+                discord = (events, content) -> new fr.enimaloc.catapult.common.dto.webhook.WebhookRequest("Discord",
+                "https://discord.com/api/webhooks/1/a", "DISCORD", events, content, true);
+
+        var refused = service.createWebhook(username, discord.apply(java.util.List.of("stream.started"), "{{RAIDER}}"));
+        assertThat(refused.status()).isEqualTo(400);
+        assertThat(refused.code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.TEMPLATE_INVALID);
+        assertThat(refused.error().problem().get("problems").get(0).get("name").asString()).isEqualTo("RAIDER");
+
+        // the raid subscribed, every event, or a game event's variable: taken
+        var created = service.createWebhook(username, discord.apply(java.util.List.of("raid.received_from_member"),
+                "{{RAIDER}} {{ACHIEVEMENT_NAME}}"));
+        assertThat(created.status()).isEqualTo(201);
+        UUID id = created.body().webhook().id();
+        assertThat(service.updateWebhook(username, id, discord.apply(java.util.List.of("*"), "{{PREVIOUS_GAME_NAME}}"))
+                .status()).isEqualTo(200);
+        assertThat(service.updateWebhook(username, id, discord.apply(java.util.List.of("*"), "{{NOPE}}")).code())
+                .isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.TEMPLATE_INVALID);
+        // a generic webhook has no message to check
+        assertThat(service.updateWebhook(username, id, new fr.enimaloc.catapult.common.dto.webhook.WebhookRequest(
+                "Generic", null, "GENERIC", java.util.List.of("*"), "{{NOPE}}", true)).status()).isEqualTo(200);
+    }
+
+    @Test
+    void customBindingTitle_refusedByItsLanguage_answersTemplateInvalid_likeCatapultApi() {
+        var refused = service.createCustomBinding(username, new fr.enimaloc.catapult.common.dto.binding.CustomBindingRequest(
+                "Titled", "509663", "Special Events", Set.of(), Set.of(), false, "{{CHANNEL}} live"));
+        assertThat(refused.status()).isEqualTo(400);
+        assertThat(refused.code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.TEMPLATE_INVALID);
+        assertThat(refused.error().problem().get("problems").get(0).get("name").asString()).isEqualTo("CHANNEL");
     }
 
     @Test

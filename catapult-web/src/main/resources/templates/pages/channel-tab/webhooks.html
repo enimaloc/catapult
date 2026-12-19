@@ -1,4 +1,5 @@
 <!--/*@thymesVar id="state" type="fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto"*/-->
+<!--/*@thymesVar id="discordTemplate" type="fr.enimaloc.catapult.controller.DiscordMessageScopes"*/-->
 <!--/* The owner's webhooks (experiment webhooks): drawn and edited by channel-webhooks.js from the relay; the server
      gives the shell, the event names and every label. */-->
 <mdui-card th:fragment="section(state)" id="channel-webhooks" class="connection-card wide webhooks-card" variant="outlined"
@@ -55,13 +56,17 @@
         <fieldset class="webhook-events">
             <legend th:text="#{channel.webhooks.events}">Événements</legend>
             <label><input type="checkbox" name="all-events" checked> <span th:text="#{channel.webhooks.events.all}">Tous, y compris les futurs</span></label>
-            <label th:each="type : ${state.eventTypes()}"><input type="checkbox" name="event" th:value="${type}">
+            <label th:each="type : ${state.eventTypes()}"><input type="checkbox" name="event" th:value="${type}"
+                    th:data-template-scope="${discordTemplate?.events()?.get(type)}">
                 <span th:text="#{${'channel.webhooks.event.' + type}}">événement</span></label>
         </fieldset>
         <div class="webhook-discord-only hidden">
             <label><span th:text="#{channel.webhooks.discord_content}">Message au-dessus de l'embed</span>
-                <textarea name="discordContent" maxlength="2000" rows="3"></textarea></label>
-            <p class="webhook-help" th:text="#{channel.webhooks.discord_content.help}">Variables : {{GAME_NAME}}…</p>
+                <textarea name="discordContent" maxlength="2000" rows="3"
+                          th:data-template-scope="${discordTemplate?.scopeJson()}"
+                          th:data-template-scope-base="${discordTemplate?.baseJson()}"></textarea></label>
+            <th:block th:if="${discordTemplate != null}"><details
+                    th:replace="~{fragments/template-help :: help(${discordTemplate.help()}, 'webhook-help')}"></details></th:block>
         </div>
         <div class="webhook-form-actions">
             <mdui-button id="webhook-cancel" variant="text" th:text="#{channel.webhooks.cancel}">Annuler</mdui-button>

@@ -950,13 +950,14 @@ window.CatapultTemplate = (function () {
     }
 
     /**
-     * A problem as the member reads it: the label for its code (data-template-problem-<code> on the field, else its
-     * data-template-invalid), {0} its name and {1} its position from 1; without a label, its code.
+     * A problem as the member reads it: the label for its code (data-template-problem-<code> on the field, else the
+     * page's own on its <body>, else the field's data-template-invalid), {0} its name and {1} its position from 1;
+     * without a label, its code.
      */
     function message(problem, labels) {
         const key = "templateProblem" + problem.code.toLowerCase().split("_")
             .map(word => word.charAt(0).toUpperCase() + word.slice(1)).join("");
-        const label = labels?.[key] ?? labels?.templateInvalid;
+        const label = labels?.[key] ?? globalThis.document?.body?.dataset?.[key] ?? labels?.templateInvalid;
         if (label == null) return `${problem.code}${problem.name ? " " + problem.name : ""} (${problem.start + 1})`;
         return label.replaceAll("{0}", problem.name ?? "").replaceAll("{1}", String(problem.start + 1));
     }

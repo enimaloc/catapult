@@ -180,6 +180,19 @@ describe("channel-webhooks", () => {
         expect(showError).toHaveBeenCalledWith("badurl");
     });
 
+    it("tells each problem of a message refused for its template", async () => {
+        page();
+        await flush();
+        postJson.mockResolvedValueOnce(response(400, { code: "template_invalid",
+            messages: ["Variable inconnue NOPE (position 1)", "Jamais fermé (position 9)"] }));
+        document.getElementById("webhook-add").click();
+        form().elements.name.value = "x";
+        form().elements.url.value = "https://x.test/h";
+        document.getElementById("webhook-save").click();
+        await flush();
+        expect(showError).toHaveBeenCalledWith("Variable inconnue NOPE (position 1)\nJamais fermé (position 9)");
+    });
+
     it("asks before deleting", async () => {
         page();
         await flush();
@@ -313,5 +326,43 @@ describe("channel-webhooks", () => {
         expect([...form().querySelectorAll(".template-problem")].map(p => p.textContent))
             .toEqual(["Variable inconnue ROUND"]);
         expect(form().querySelector(".template-highlight-textarea").textContent).toBe("{{GAME_NAME}} {{ROUND}}");
+    });
+
+    it("narrows the Discord message's check and help to the subscribed events, the game events always in", async () => {
+        page();
+        const content = form().elements.discordContent;
+        const scope = (id, names) => JSON.stringify({ id, variables: names.map(name => ({ name, experiment: null })),
+            conditions: [{ name: "HAS_GAME", experiment: null }], conditionsAllowed: true });
+        content.dataset.templateScopeBase = scope("event:kill.scored", ["GAME_NAME", "KILLS"]);
+        const started = form().querySelector('input[value="stream.started"]');
+        const enabled = form().querySelector('input[value="bot.enabled"]');
+        started.dataset.templateScope = scope("event:stream.started", ["GAME_NAME", "CHANNEL"]);
+        enabled.dataset.templateScope = scope("event:bot.enabled", ["GAME_NAME", "RAIDER"]);
+        content.closest(".webhook-discord-only").insertAdjacentHTML("beforeend", `<details class="template-help"><ul>
+            <li data-template-name="KILLS"></li><li data-template-name="CHANNEL"></li>
+            <li data-template-name="RAIDER"></li><li data-template-name="HAS_GAME"></li></ul></details>`);
+        await flush();
+        const problems = () => [...form().querySelectorAll(".template-problem")].map(p => p.textContent);
+        const shown = () => [...form().querySelectorAll("[data-template-name]")].filter(li => !li.hidden)
+            .map(li => li.dataset.templateName);
+
+        document.getElementById("webhook-add").click();
+        content.value = "{{KILLS}} {{CHANNEL}} {{RAIDER}}";
+        content.dispatchEvent(new Event("input"));
+        expect(problems()).toEqual([]);
+        expect(shown()).toEqual(["KILLS", "CHANNEL", "RAIDER", "HAS_GAME"]);
+
+        form().elements["all-events"].checked = false;
+        started.checked = true;
+        form().dispatchEvent(new Event("change"));
+        expect(problems()).toEqual(["Variable inconnue RAIDER"]);
+        expect(shown()).toEqual(["KILLS", "CHANNEL", "HAS_GAME"]);
+        expect(JSON.parse(content.dataset.templateScope).id).toBe("event:kill.scored+event:stream.started");
+
+        // nothing picked: the game events still reach it
+        started.checked = false;
+        form().dispatchEvent(new Event("change"));
+        expect(problems()).toEqual(["Variable inconnue CHANNEL", "Variable inconnue RAIDER"]);
+        expect(shown()).toEqual(["KILLS", "HAS_GAME"]);
     });
 });

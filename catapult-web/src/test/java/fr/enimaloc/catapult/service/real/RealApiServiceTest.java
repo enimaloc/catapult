@@ -65,6 +65,7 @@ class RealApiServiceTest {
         api = MockRestServiceServer.bindTo(builder).build();
         StaticMessageSource messages = new StaticMessageSource();
         messages.addMessage("api.error.twitchat_widget_disabled", Locale.FRENCH, "Widget desactive");
+        messages.addMessage("template.problem.UNKNOWN_VARIABLE", Locale.FRENCH, "Variable inconnue {0} (position {1})");
         ApiClient client = new ApiClient(API, builder);
         service = new RealApiService(client, new ApiErrorText(messages), new ChannelIds(client));
         signIn(jwtFor(ME));
@@ -1197,6 +1198,50 @@ class RealApiServiceTest {
 
         assertThat(service.saveTwitchatEvent("streamer", "STREAM_STARTED", List.of()))
                 .containsExactly(new TwitchatValidationError(0, "message", "Required"));
+    }
+
+    private static final String TEMPLATE_INVALID = "{\"status\":400,\"code\":\"template_invalid\","
+            + "\"problems\":[{\"code\":\"UNKNOWN_VARIABLE\",\"start\":4,\"length\":8,\"name\":\"NOPE\","
+            + "\"path\":\"$[1].actions[0].label\"},{\"code\":\"UNKNOWN_VARIABLE\",\"start\":0,\"length\":8,"
+            + "\"name\":\"NOPE\",\"path\":\"$.weird\"}]}";
+
+    /** Each problem of a refused template on its payload, at its path in the payload, told in the member's language. */
+    @Test
+    void saveTwitchatEvent_templateInvalid_isEachProblemOnItsPayload() {
+        expect(HttpMethod.PUT, channel("streamer") + "/twitchat-events/STREAM_STARTED/actions")
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                        .body(TEMPLATE_INVALID));
+        org.springframework.context.i18n.LocaleContextHolder.setLocale(Locale.FRENCH);
+        try {
+            assertThat(service.saveTwitchatEvent("streamer", "STREAM_STARTED", List.of())).containsExactly(
+                    new TwitchatValidationError(1, "actions[0].label", "Variable inconnue NOPE (position 5)"),
+                    new TwitchatValidationError(-1, "", "$.weird: Variable inconnue NOPE (position 1)"));
+        } finally {
+            org.springframework.context.i18n.LocaleContextHolder.resetLocaleContext();
+        }
+    }
+
+    /** A title refused for its language keeps catapult-api's problem, for the page to tell each of them. */
+    @Test
+    void titles_refusedForTheirTemplate_keepTheProblem() {
+        String refused = "{\"status\":400,\"code\":\"template_invalid\",\"problems\":[{\"code\":\"UNKNOWN_VARIABLE\","
+                + "\"start\":0,\"length\":8,\"name\":\"NOPE\",\"path\":null}]}";
+        for (String route : List.of("/settings/title", "/bindings/b1/title", "/settings/no-game",
+                "/settings/incomplete-fallback")) {
+            expect(HttpMethod.PUT, channel("enimaloc") + route).andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                    .contentType(MediaType.APPLICATION_PROBLEM_JSON).body(refused));
+        }
+
+        List<fr.enimaloc.catapult.service.http.ApiClient.Result<Void>> results = List.of(
+                service.saveTitleSettings("enimaloc", true, "{{NOPE}}"),
+                service.bindingTitle("enimaloc", "b1", "{{NOPE}}"),
+                service.saveNoGameSettings("enimaloc", null, null, Set.of(), false, false, false, "{{NOPE}}"),
+                service.saveIncompleteFallbackSettings("enimaloc", null, null, Set.of(), "{{NOPE}}"));
+        for (var result : results) {
+            assertThat(result.status()).isEqualTo(400);
+            assertThat(result.error().code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.TEMPLATE_INVALID);
+            assertThat(result.error().problem().get("problems").get(0).get("name").asString()).isEqualTo("NOPE");
+        }
     }
 
     @Test
@@ -3036,6 +3081,7 @@ class RealApiServiceTest {
         var refused = service.createWebhook("streamer", WH_REQUEST);
         assertThat(refused.status()).isEqualTo(400);
         assertThat(refused.code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.WEBHOOK_URL_INVALID);
+        assertThat(refused.error().code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.WEBHOOK_URL_INVALID);
     }
 
     @Test

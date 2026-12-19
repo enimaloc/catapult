@@ -10,6 +10,7 @@ import fr.enimaloc.catapult.common.dto.webhook.WebhooksStateDto;
 import fr.enimaloc.catapult.common.error.ErrorCode;
 import fr.enimaloc.catapult.service.CustomBindingSave;
 import fr.enimaloc.catapult.service.WebhookDeletion;
+import fr.enimaloc.catapult.service.http.ApiError;
 import fr.enimaloc.catapult.common.dto.webhook.WebhookUsageDto;
 
 import java.net.URI;
@@ -65,6 +66,10 @@ class MockWebhooks {
         if (invalid(request)) {
             return new CustomBindingSave<>(400, null, ErrorCode.INVALID);
         }
+        CustomBindingSave<WebhookCreatedDto> refused = templateRefusal(request);
+        if (refused != null) {
+            return refused;
+        }
         UUID id = UUID.randomUUID();
         WebhookDto dto = dto(id, request, host, request.enabled() == null || request.enabled(), null);
         webhooks.put(id, dto);
@@ -82,6 +87,10 @@ class MockWebhooks {
         }
         if (invalid(request)) {
             return new CustomBindingSave<>(400, null, ErrorCode.INVALID);
+        }
+        CustomBindingSave<WebhookDto> refused = templateRefusal(request);
+        if (refused != null) {
+            return refused;
         }
         WebhookDto dto = dto(id, request, host, request.enabled() == null ? current.enabled() : request.enabled(),
                 current.lastDeliveryAt());
@@ -127,6 +136,13 @@ class MockWebhooks {
 
     synchronized List<WebhookDeliveryDto> deliveries(UUID id) {
         return webhooks.containsKey(id) ? List.copyOf(deliveries.getOrDefault(id, List.of())) : null;
+    }
+
+    /** A Discord message its subscription may not write, refused as catapult-api does ({@link MockTemplates#discord}). */
+    private static <T> CustomBindingSave<T> templateRefusal(WebhookRequest request) {
+        if (!"DISCORD".equals(request.format())) return null;
+        ApiError refused = MockTemplates.discord(request.discordContent(), request.events(), EVENT_TYPES);
+        return refused == null ? null : new CustomBindingSave<>(400, null, ErrorCode.TEMPLATE_INVALID, refused);
     }
 
     private static boolean invalid(WebhookRequest request) {

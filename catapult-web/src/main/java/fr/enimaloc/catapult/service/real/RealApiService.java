@@ -162,6 +162,7 @@ import fr.enimaloc.catapult.service.WebhookDeletion;
 import tools.jackson.databind.JsonNode;
 import fr.enimaloc.catapult.service.ApiService;
 import fr.enimaloc.catapult.service.http.ApiClient;
+import fr.enimaloc.catapult.service.http.ApiError;
 import fr.enimaloc.catapult.service.http.ApiErrorText;
 import fr.enimaloc.catapult.service.http.TwitchatErrors;
 import lombok.RequiredArgsConstructor;
@@ -279,9 +280,9 @@ public class RealApiService implements ApiService {
     }
 
     @Override
-    public int bindingTitle(String username, String bindingId, String title) {
-        return onChannel(username, id -> client.putVoid("/api/internal/users/{userId}/bindings/{bindingId}/title",
-                new BindingTitleRequest(title), id, bindingId), status -> status);
+    public ApiClient.Result<Void> bindingTitle(String username, String bindingId, String title) {
+        return onChannel(username, id -> client.call(HttpMethod.PUT, "/api/internal/users/{userId}/bindings/{bindingId}/title",
+                new BindingTitleRequest(title), Void.class, id, bindingId), RealApiService::refusedCall);
     }
 
     @Override
@@ -696,13 +697,13 @@ public class RealApiService implements ApiService {
     }
 
     @Override
-    public int saveNoGameSettings(String username, String twitchGameId, String twitchGameName, Set<String> ccls,
-                                    boolean applyOnStreamStart, boolean applyOnNoGame, boolean applyOnStreamEnd,
-                                    String title) {
-        return onChannel(username, id -> client.putVoid("/api/internal/users/{userId}/settings/no-game",
+    public ApiClient.Result<Void> saveNoGameSettings(String username, String twitchGameId, String twitchGameName,
+                                                     Set<String> ccls, boolean applyOnStreamStart, boolean applyOnNoGame,
+                                                     boolean applyOnStreamEnd, String title) {
+        return onChannel(username, id -> client.call(HttpMethod.PUT, "/api/internal/users/{userId}/settings/no-game",
                 new NoGameSettingsRequest(twitchGameId, twitchGameName, ccls, applyOnStreamStart, applyOnNoGame,
                         applyOnStreamEnd, title),
-                id), status -> status);
+                Void.class, id), RealApiService::refusedCall);
     }
 
     @Override
@@ -720,16 +721,18 @@ public class RealApiService implements ApiService {
     }
 
     @Override
-    public int saveTitleSettings(String username, boolean enabled, String template) {
-        return onChannel(username, id -> client.putVoid("/api/internal/users/{userId}/settings/title",
-                new TitleSettingsRequest(enabled, template), id), status -> status);
+    public ApiClient.Result<Void> saveTitleSettings(String username, boolean enabled, String template) {
+        return onChannel(username, id -> client.call(HttpMethod.PUT, "/api/internal/users/{userId}/settings/title",
+                new TitleSettingsRequest(enabled, template), Void.class, id), RealApiService::refusedCall);
     }
 
     @Override
-    public int saveIncompleteFallbackSettings(String username, String twitchGameId, String twitchGameName,
-                                              Set<String> ccls, String title) {
-        return onChannel(username, id -> client.putVoid("/api/internal/users/{userId}/settings/incomplete-fallback",
-                new IncompleteFallbackRequest(twitchGameId, twitchGameName, ccls, title), id), status -> status);
+    public ApiClient.Result<Void> saveIncompleteFallbackSettings(String username, String twitchGameId,
+                                                                 String twitchGameName, Set<String> ccls, String title) {
+        return onChannel(username, id -> client.call(HttpMethod.PUT,
+                "/api/internal/users/{userId}/settings/incomplete-fallback",
+                new IncompleteFallbackRequest(twitchGameId, twitchGameName, ccls, title), Void.class, id),
+                RealApiService::refusedCall);
     }
 
     @Override
@@ -2129,17 +2132,23 @@ public class RealApiService implements ApiService {
                 "/api/internal/users/{userId}/custom-bindings/{customBindingId}/schedules", schedules, JsonNode.class, userId, id),
                 status -> new ApiClient.Result<>(status, null)), JsonNode.class);
         return new CustomBindingSave<>(saved.status(), saved.body() == null ? null
-                : SAVE_JSON.treeToValue(saved.body(), SCHEDULES), saved.code());
+                : SAVE_JSON.treeToValue(saved.body(), SCHEDULES), saved.code(), saved.error());
     }
 
-    /** The saved binding when catapult-api took it; else the code of its problem. */
+    /** The saved binding when catapult-api took it; else the code of its problem, and the problem itself. */
     private static <T> CustomBindingSave<T> save(ApiClient.Result<JsonNode> result, Class<T> type) {
         JsonNode body = result.body();
         if (result.ok()) {
             return body == null ? new CustomBindingSave<>(502, null, null)
                     : new CustomBindingSave<>(result.status(), SAVE_JSON.treeToValue(body, type), null);
         }
-        return new CustomBindingSave<>(result.status(), null, result.error() == null ? null : result.error().code());
+        ApiError error = result.error();
+        return new CustomBindingSave<>(result.status(), null, error == null ? null : error.code(), error);
+    }
+
+    /** A call {@link #onChannel} made without calling: the lookup's status. */
+    private static ApiClient.Result<Void> refusedCall(int status) {
+        return new ApiClient.Result<>(status, null);
     }
 
     @Override

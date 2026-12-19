@@ -263,6 +263,19 @@ describe("problem messages", () => {
         expect(T.message({ code: "UNKNOWN_CONDITION", start: 2, length: 7, name: "IS_LIVE" }, undefined))
             .toBe("UNKNOWN_CONDITION IS_LIVE (3)");
     });
+
+    it("falls back on the page's labels (the body's), in its language", () => {
+        document.body.dataset.templateProblemUnknownVariable = "Unknown variable {0} (position {1})";
+        try {
+            expect(T.message({ code: "UNKNOWN_VARIABLE", start: 0, length: 8, name: "NOPE" }, {}))
+                .toBe("Unknown variable NOPE (position 1)");
+            // the field's own label first
+            expect(T.message({ code: "UNKNOWN_VARIABLE", start: 0, length: 8, name: "NOPE" },
+                { templateProblemUnknownVariable: "Inconnue {0}" })).toBe("Inconnue NOPE");
+        } finally {
+            delete document.body.dataset.templateProblemUnknownVariable;
+        }
+    });
 });
 
 describe("scopeOf", () => {

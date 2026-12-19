@@ -35,7 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = ChannelWebhooksController.class)
-@Import(WebSecurityConfig.class)
+@Import({WebSecurityConfig.class, TemplateTexts.class})
 class ChannelWebhooksControllerTest {
 
     private static final UUID ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
@@ -122,5 +122,23 @@ class ChannelWebhooksControllerTest {
     void writesNeedCsrf() throws Exception {
         mvc.perform(post("/channel/enimaloc/webhooks").contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isForbidden());
+    }
+
+    /** A message catapult-api refuses for its language: each problem told in the member's language. */
+    @Test
+    void create_refusedForItsTemplate_tellsEachProblemTranslated() throws Exception {
+        when(apiService.createWebhook(any(), any())).thenReturn(new CustomBindingSave<>(400, null, ErrorCode.TEMPLATE_INVALID,
+                TemplateTexts.unknownNope()));
+        mvc.perform(post("/channel/enimaloc/webhooks").with(csrf()).locale(java.util.Locale.ENGLISH)
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("template_invalid"))
+                .andExpect(jsonPath("$.messages[0]").value("Unknown variable NOPE (position 1)"));
+
+        // any other refusal lists none
+        when(apiService.createWebhook(any(), any())).thenReturn(new CustomBindingSave<>(400, null, ErrorCode.INVALID));
+        mvc.perform(post("/channel/enimaloc/webhooks").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(jsonPath("$.code").value("invalid"))
+                .andExpect(jsonPath("$.messages").doesNotExist());
     }
 }

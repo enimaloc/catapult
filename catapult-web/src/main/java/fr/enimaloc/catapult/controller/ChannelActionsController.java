@@ -37,6 +37,7 @@ import fr.enimaloc.catapult.common.dto.connect.EpicLinkStateResponse;
 import fr.enimaloc.catapult.common.dto.connect.LinkStateResponse;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatSettingsResponse;
 import fr.enimaloc.catapult.service.ApiService;
+import fr.enimaloc.catapult.service.http.ApiErrorText;
 import fr.enimaloc.catapult.service.http.ApiClient;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -62,6 +63,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ChannelActionsController {
     private final ApiService apiService;
+    private final ApiErrorText errorText;
 
     @PostMapping("/channel/{username}/settings/bot")
     public ResponseEntity<Void> toggleBot(@PathVariable String username) {
@@ -91,9 +93,9 @@ public class ChannelActionsController {
     }
 
     @PostMapping("/channel/{username}/bindings/{bindingId}/title")
-    public ResponseEntity<Void> bindingTitle(@PathVariable String username, @PathVariable String bindingId,
-                                             @RequestBody BindingTitleRequest body) {
-        return ApiStatus.answer(apiService.bindingTitle(username, bindingId, body.title()));
+    public ResponseEntity<?> bindingTitle(@PathVariable String username, @PathVariable String bindingId,
+                                          @RequestBody BindingTitleRequest body) {
+        return ApiStatus.answer(apiService.bindingTitle(username, bindingId, body.title()), errorText);
     }
 
     @PostMapping("/channel/{username}/bindings/{bindingId}/delete")
@@ -471,9 +473,9 @@ public class ChannelActionsController {
     }
 
     @PostMapping("/channel/{username}/settings/no-game")
-    public ResponseEntity<Void> saveNoGameSettings(@PathVariable String username, @RequestBody NoGameSettingsRequest body) {
+    public ResponseEntity<?> saveNoGameSettings(@PathVariable String username, @RequestBody NoGameSettingsRequest body) {
         return ApiStatus.answer(apiService.saveNoGameSettings(username, body.twitchGameId(), body.twitchGameName(), body.ccls(),
-                body.applyOnStreamStart(), body.applyOnNoGame(), body.applyOnStreamEnd(), body.title()));
+                body.applyOnStreamStart(), body.applyOnNoGame(), body.applyOnStreamEnd(), body.title()), errorText);
     }
 
     @GetMapping("/channel/{username}/twitch/extensions")
@@ -512,14 +514,14 @@ public class ChannelActionsController {
     }
 
     @PostMapping("/channel/{username}/settings/title")
-    public ResponseEntity<Void> saveTitleSettings(@PathVariable String username, @RequestBody TitleSettingsRequest body) {
-        return ApiStatus.answer(apiService.saveTitleSettings(username, body.enabled(), body.template()));
+    public ResponseEntity<?> saveTitleSettings(@PathVariable String username, @RequestBody TitleSettingsRequest body) {
+        return ApiStatus.answer(apiService.saveTitleSettings(username, body.enabled(), body.template()), errorText);
     }
 
     @PostMapping("/channel/{username}/settings/incomplete-fallback")
-    public ResponseEntity<Void> saveIncompleteFallbackSettings(@PathVariable String username, @RequestBody IncompleteFallbackRequest body) {
+    public ResponseEntity<?> saveIncompleteFallbackSettings(@PathVariable String username, @RequestBody IncompleteFallbackRequest body) {
         return ApiStatus.answer(apiService.saveIncompleteFallbackSettings(username, body.twitchGameId(),
-                body.twitchGameName(), body.ccls(), body.title()));
+                body.twitchGameName(), body.ccls(), body.title()), errorText);
     }
 
     // Unlike the sibling channel endpoints above, the upstream ApiChannelDtddMappingController

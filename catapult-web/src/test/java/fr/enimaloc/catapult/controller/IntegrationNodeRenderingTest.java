@@ -90,4 +90,15 @@ class IntegrationNodeRenderingTest {
         assertThat(html).contains("<mdui-collapse").contains("value=\"STREAM_STARTED\"").contains("Stream")
                 .contains("type=\"hidden\"").contains("value=\"v\"");
     }
+
+    /** A template's help: each variable and condition of its scope, with its description and example. */
+    @Test
+    void templateHelp_listsItsScope() {
+        String html = render(new IntegrationNode.TemplateHelp(Attrs.cls("twitchat-event-variables"),
+                fr.enimaloc.catapult.common.template.TemplateCatalog.eventForTwitchat("RAIDED_BY_MEMBER")
+                        .forExperiments(Set.of())));
+        assertThat(html).contains("class=\"template-help twitchat-event-variables\"", "{{RAIDER}}", "{{CHANNEL}}",
+                "data-template-name=\"HAS_GAME\"", "template.var.RAIDER", "template.cond.HAS_GAME")
+                .doesNotContain("GUEST_STARS");
+    }
 }

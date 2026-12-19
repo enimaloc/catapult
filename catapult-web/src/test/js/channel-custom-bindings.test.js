@@ -550,6 +550,20 @@ describe("overview list: create, edit, delete", () => {
         expect(refresh).not.toHaveBeenCalled();
     });
 
+    it("tells each problem of a title refused for its template", async () => {
+        overview();
+        byId("custom-binding-new-btn").click();
+        fresh().querySelector(".custom-binding-name").value = "Art";
+        gameOf(fresh()).pick({ id: "509660", name: "Art" });
+        postJson.mockResolvedValueOnce(response(400, { code: "template_invalid",
+            messages: ["Variable inconnue NOPE (position 1)"] }));
+        fresh().querySelector(".custom-binding-save").click();
+        await flush();
+
+        expect(showError).toHaveBeenCalledWith("Variable inconnue NOPE (position 1)");
+        expect(refresh).not.toHaveBeenCalled();
+    });
+
     it("does not post a nameless or categoryless binding", async () => {
         overview();
         fresh().querySelector(".custom-binding-save").click();

@@ -106,4 +106,31 @@ class ChannelWebhooksRenderingTest {
     void closedExperiment_hasNoCard() throws Exception {
         assertThat(integrations(true, null)).doesNotContain("channel-webhooks");
     }
+
+    /**
+     * The Discord message's help lists what it may use from the catalogue: every game event's variables (a card may
+     * route them to it) and the subscribable events', each event's scope on its box for the page to narrow the check
+     * to the subscription, as catapult-api does. The member's closed experiments leave their variables out.
+     */
+    @Test
+    void discordMessage_helpAndScopes_comeFromTheCatalogue() throws Exception {
+        String panel = integrations(true, new WebhooksStateDto(List.of(), 2, true,
+                List.of("stream.started", "raid.received_from_member")));
+
+        int field = panel.indexOf("name=\"discordContent\"");
+        String textarea = panel.substring(panel.lastIndexOf('<', field), panel.indexOf('>', field));
+        assertThat(textarea).contains("data-template-scope=\"", "data-template-scope-base=\"",
+                "&quot;ACHIEVEMENT_NAME&quot;", "&quot;RAIDER&quot;").doesNotContain("GUEST_STARS", "NOTIFICATION_");
+        String help = panel.substring(panel.indexOf("class=\"template-help", field),
+                panel.indexOf("</details>", field));
+        assertThat(help).contains("{{ACHIEVEMENT_NAME}}", "{{RAIDER}}", "{{CHANNEL}}", "{{BASE_URL}}",
+                "data-template-name=\"PREVIOUS_GAME_NAME\"", "data-template-name=\"HAS_GAME\"",
+                "The achievement&#39;s name")
+                .doesNotContain("GUEST_STARS", "DROP_NAME", "NOTIFICATION_TITLE");
+        assertThat(panel).doesNotContain("Variables: {{GAME_NAME}}, {{PREVIOUS_GAME_NAME}}");
+        // each subscribable event's own scope, on its box
+        int box = panel.indexOf("value=\"raid.received_from_member\"");
+        String raid = panel.substring(panel.lastIndexOf('<', box), panel.indexOf('>', box));
+        assertThat(raid).contains("data-template-scope=\"", "&quot;RAIDER&quot;").doesNotContain("ACHIEVEMENT_NAME");
+    }
 }

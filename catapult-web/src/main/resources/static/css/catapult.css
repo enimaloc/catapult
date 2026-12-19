@@ -3215,6 +3215,14 @@ textarea.template-highlighted { position: relative; display: block; }
 .template-problems { display: flex; flex-direction: column; gap: 2px; font-size: 0.8125rem;
     color: rgb(var(--mdui-color-error)); }
 .template-problems[hidden] { display: none; }
+/* The variables a field may use (fragments/template-help.html), folded under it */
+.template-help { font-size: 0.8125rem; color: rgb(var(--mdui-color-on-surface-variant)); margin: 4px 0 0; }
+.template-help summary { cursor: pointer; }
+.template-help ul { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.template-help li[hidden] { display: none; }
+.template-help code { color: rgb(var(--mdui-color-primary)); }
+.template-help-example { opacity: 0.8; }
+.template-help-conditions { margin: 4px 0 0; }
 .webhook-secret { padding: 12px; border-radius: 12px; background: rgb(var(--mdui-color-tertiary-container)); }
 .webhook-secret code { display: block; overflow-wrap: anywhere; margin: 8px 0; }
 .webhook-deliveries { display: flex; flex-direction: column; gap: 4px; font-size: 0.8125rem; }

@@ -94,7 +94,6 @@ import fr.enimaloc.catapult.common.dto.twitchat.TwitchatActionType;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatEvents;
 import fr.enimaloc.catapult.common.template.PathProblem;
 import fr.enimaloc.catapult.common.template.TemplateCatalog;
-import fr.enimaloc.catapult.common.template.TemplateProblem;
 import fr.enimaloc.catapult.common.template.TemplateScope;
 import fr.enimaloc.catapult.common.template.TemplateValues;
 import fr.enimaloc.catapult.common.twitchat.TwitchatCatalog;
@@ -172,7 +171,6 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.Optional;
@@ -403,15 +401,26 @@ public class MockApiService implements ApiService {
         return NO_CONTENT;
     }
 
-    /** Checked like catapult-api ({@link #validTitle}), blank for the channel-wide title. */
+    /** Checked like catapult-api ({@link #titleRefusal}), blank for the channel-wide title. */
     @Override
-    public int bindingTitle(String username, String bindingId, String title) {
+    public ApiClient.Result<Void> bindingTitle(String username, String bindingId, String title) {
         log.trace("bindingTitle({}, {}, {})", username, bindingId, title);
         String cleaned = title == null || title.isBlank() ? null : title.strip();
-        if (!validTitle(cleaned)) return 400;
+        ApiClient.Result<Void> refused = titleRefusal(cleaned);
+        if (refused != null) return refused;
         currentData().setBindingTitle(bindingId, cleaned);
         eventPublisher.publishEvent(new BindingTitleEvent(username, bindingId, cleaned == null ? "" : cleaned));
-        return NO_CONTENT;
+        return new ApiClient.Result<>(NO_CONTENT, null);
+    }
+
+    /**
+     * catapult-api's refusal of a title or template ({@code null}: none to check): 400 when too long
+     * ({@link #validTitle}), its problems when its language is refused ({@link MockTemplates#title}); null when taken.
+     */
+    private static ApiClient.Result<Void> titleRefusal(String title) {
+        if (!validTitle(title)) return new ApiClient.Result<>(BAD_REQUEST, null);
+        ApiError refused = MockTemplates.title(title);
+        return refused == null ? null : new ApiClient.Result<>(BAD_REQUEST, null, refused);
     }
 
     @Override
@@ -1061,16 +1070,17 @@ public class MockApiService implements ApiService {
     }
 
     @Override
-    public int saveNoGameSettings(String username, String twitchGameId, String twitchGameName, Set<String> ccls,
-                                    boolean applyOnStreamStart, boolean applyOnNoGame, boolean applyOnStreamEnd,
-                                    String title) {
+    public ApiClient.Result<Void> saveNoGameSettings(String username, String twitchGameId, String twitchGameName,
+                                                     Set<String> ccls, boolean applyOnStreamStart, boolean applyOnNoGame,
+                                                     boolean applyOnStreamEnd, String title) {
         log.trace("saveNoGameSettings({}, {}, {}, {}, {}, {}, {}, {})", username, twitchGameId, twitchGameName,
                 ccls, applyOnStreamStart, applyOnNoGame, applyOnStreamEnd, title);
-        if (!validTitle(title == null ? null : title.strip())) return 400;
+        ApiClient.Result<Void> refused = titleRefusal(title == null ? null : title.strip());
+        if (refused != null) return refused;
         currentData().saveNoGameSettings(twitchGameId, twitchGameName, ccls, applyOnStreamStart, applyOnNoGame, applyOnStreamEnd);
         if (title != null) currentData().saveNoGameTitle(title.isBlank() ? null : title.strip());
         publishSettings(username);
-        return NO_CONTENT;
+        return new ApiClient.Result<>(NO_CONTENT, null);
     }
 
     /** The game a title is previewed with in the mock. */
@@ -1091,15 +1101,16 @@ public class MockApiService implements ApiService {
         return new fr.enimaloc.catapult.common.dto.channel.TitlePreviewDto(title.isEmpty() ? null : title);
     }
 
-    /** Checked like catapult-api ({@link #validTitle}), blank for none. */
+    /** Checked like catapult-api ({@link #titleRefusal}), blank for none. */
     @Override
-    public int saveTitleSettings(String username, boolean enabled, String template) {
+    public ApiClient.Result<Void> saveTitleSettings(String username, boolean enabled, String template) {
         log.trace("saveTitleSettings({}, {}, {})", username, enabled, template);
         String cleaned = template == null || template.isBlank() ? null : template.strip();
-        if (!validTitle(cleaned)) return 400;
+        ApiClient.Result<Void> refused = titleRefusal(cleaned);
+        if (refused != null) return refused;
         currentData().saveTitleSettings(enabled, cleaned);
         publishSettings(username);
-        return NO_CONTENT;
+        return new ApiClient.Result<>(NO_CONTENT, null);
     }
 
     /** The variables catapult-api replaces in a title, written exactly. */
@@ -1129,14 +1140,15 @@ public class MockApiService implements ApiService {
     }
 
     @Override
-    public int saveIncompleteFallbackSettings(String username, String twitchGameId, String twitchGameName,
-                                              Set<String> ccls, String title) {
+    public ApiClient.Result<Void> saveIncompleteFallbackSettings(String username, String twitchGameId,
+                                                                 String twitchGameName, Set<String> ccls, String title) {
         log.trace("saveIncompleteFallbackSettings({}, {}, {}, {}, {})", username, twitchGameId, twitchGameName, ccls, title);
-        if (!validTitle(title == null ? null : title.strip())) return 400;
+        ApiClient.Result<Void> refused = titleRefusal(title == null ? null : title.strip());
+        if (refused != null) return refused;
         currentData().saveIncompleteFallbackSettings(twitchGameId, twitchGameName, ccls);
         if (title != null) currentData().saveIncompleteFallbackTitle(title.isBlank() ? null : title.strip());
         publishSettings(username);
-        return NO_CONTENT;
+        return new ApiClient.Result<>(NO_CONTENT, null);
     }
 
     @Override
@@ -2097,26 +2109,13 @@ public class MockApiService implements ApiService {
     ApiError twitchatTemplateProblem(String eventType, List<TwitchatEventActionDto> payloads) {
         TemplateScope scope = twitchatScope(eventType);
         if (scope == null) return null;
-        List<Map<String, Object>> problems = new ArrayList<>();
+        List<PathProblem> problems = new ArrayList<>();
         for (int i = 0; i < payloads.size(); i++) {
             for (PathProblem found : twitchatValidator.checkTemplates(twitchatValidator.parse(payloads.get(i).dataJson()), scope)) {
-                TemplateProblem p = found.problem();
-                Map<String, Object> problem = new LinkedHashMap<>();
-                problem.put("code", p.code().name());
-                problem.put("start", p.start());
-                problem.put("length", p.length());
-                problem.put("name", p.name());
-                problem.put("path", "$[" + i + "]" + found.path().substring(1));
-                problems.add(problem);
+                problems.add(new PathProblem("$[" + i + "]" + found.path().substring(1), found.problem()));
             }
         }
-        if (problems.isEmpty()) return null;
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("status", BAD_REQUEST);
-        body.put(ErrorCode.PROPERTY, ErrorCode.TEMPLATE_INVALID.code());
-        body.put("detail", "Invalid template");
-        body.put("problems", problems);
-        return new ApiError(ErrorCode.TEMPLATE_INVALID, "Invalid template", JSON.valueToTree(body));
+        return MockTemplates.refusal(problems);
     }
 
     /** The scope of {@code eventType}'s messages, null for an unknown event. */
