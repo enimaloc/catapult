@@ -8,8 +8,10 @@ import fr.enimaloc.catapult.common.dto.connect.LinkStateResponse;
 import fr.enimaloc.catapult.common.dto.notification.BroadcastRequestDto;
 import fr.enimaloc.catapult.common.dto.notification.Severity;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatEvents;
+import fr.enimaloc.catapult.common.event.ChannelEvents;
 import fr.enimaloc.catapult.event.ChannelLiveStateEvent;
 import fr.enimaloc.catapult.event.NavChannelsChangedEvent;
+import fr.enimaloc.catapult.event.RaidRecapEvent;
 import fr.enimaloc.catapult.event.binding.GameChangedEvent;
 import fr.enimaloc.catapult.event.minecraft.MinecraftSyncEvent;
 import fr.enimaloc.catapult.event.steam.SteamConnectionStateEvent;
@@ -66,6 +68,12 @@ public class MockAdminController {
     private static final Map<String, String> SAMPLE_EXTERNAL_RAID = Map.of("RAIDER", "MockExternalRaider",
             "GAMES", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)", "SESSION_DURATION", "3h30",
             "PREMIUM_HINT", "Historique complet avec Catapult Premium.");
+    /** SAMPLE_RAID's and SAMPLE_EXTERNAL_RAID's games, as the OBS dock shows them. */
+    private static final List<ChannelEvents.RecapLine> SAMPLE_RECAP = List.of(
+            new ChannelEvents.RecapLine("Factorio", "Factorio", "2h30"),
+            new ChannelEvents.RecapLine("Just Chatting", null, "1h"),
+            new ChannelEvents.RecapLine("Games+Demos", "MOLTYN", "1h45"));
+    private static final List<ChannelEvents.RecapLine> SAMPLE_EXTERNAL_RECAP = SAMPLE_RECAP.subList(0, 2);
     /** What an achievement or stat event shows besides the game. */
     private static final Map<String, String> SAMPLE_GAME_EVENT = Map.ofEntries(Map.entry("PROVIDER", "steam"),
             Map.entry("ACHIEVEMENT_NAME", "Lancement"), Map.entry("ACHIEVEMENT_DESCRIPTION", "Lancer une fusée"),
@@ -377,6 +385,12 @@ public class MockAdminController {
         }
         if (TwitchatEvents.LIVE.contains(event)) {
             variables.putAll(SAMPLE_LIVE_EVENT);
+        }
+        if (RAIDED_BY_MEMBER.equals(event) || RAIDED_BY_EXTERNAL.equals(event)) {
+            boolean external = RAIDED_BY_EXTERNAL.equals(event);
+            eventPublisher.publishEvent(new RaidRecapEvent(mockApiService.getData().getChannelDto().twitchUsername(),
+                    variables.get("RAIDER"), external, external ? SAMPLE_EXTERNAL_RECAP : SAMPLE_RECAP,
+                    variables.get("SESSION_DURATION"), external));
         }
         int sent = mockApiService.dispatchTwitchatEvent(event, variables);
         redirect.addFlashAttribute("twitchatResult", sent == 0

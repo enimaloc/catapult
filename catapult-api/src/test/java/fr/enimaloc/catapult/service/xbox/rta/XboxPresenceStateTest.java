@@ -47,6 +47,17 @@ class XboxPresenceStateTest {
     }
 
     @Test
+    void noGameIsNeverServable() {
+        // Starting a game on a console already on signals nothing: "no game" must be read again each time
+        state.markHealthy();
+        state.storeIfUnchanged(state.generation(), List.of());
+
+        assertThat(state.cleanPresence()).isEmpty();
+        now[0] = start.plus(XboxPresenceState.MAX_AGE);
+        assertThat(state.expiredPresence()).isEmpty();
+    }
+
+    @Test
     void eventMakesItDirty() {
         state.markHealthy();
         state.storeIfUnchanged(state.generation(), HALO);

@@ -6,6 +6,7 @@ import fr.enimaloc.catapult.event.ChannelRaidedOutEvent;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
 import fr.enimaloc.catapult.site.SiteRole;
+import fr.enimaloc.catapult.service.notification.ChannelEventPublisher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
@@ -31,6 +32,7 @@ public class RaidRecapListener {
     private final SessionTimelineService timeline;
     private final OutboundEventPublisher outboundEvents;
     private final SiteRole siteRole;
+    private final ChannelEventPublisher channelEvents;
 
     /** After the other raid listeners (RaidRestoreGameService): the recap is only a courtesy. */
     @EventListener
@@ -54,8 +56,10 @@ public class RaidRecapListener {
                 return;
             }
             String raiderName = event.getFromBroadcasterName();
-            outboundEvents.raidedByMember(target.get(), raider.getTwitchUsername(),
-                    raiderName == null || raiderName.isBlank() ? raider.getTwitchUsername() : raiderName, recap);
+            String shownName = raiderName == null || raiderName.isBlank() ? raider.getTwitchUsername() : raiderName;
+            // The dock first: it stands in for Twitchat, so a failure of the outbound events must not cost it
+            channelEvents.raidRecapReceived(target.get().getId(), shownName, false, recap, false);
+            outboundEvents.raidedByMember(target.get(), raider.getTwitchUsername(), shownName, recap);
         } catch (RuntimeException e) {
             log.warn("Could not send the session recap of user {} to the raided channel {}", raider.getId(),
                     event.getToBroadcasterId(), e);

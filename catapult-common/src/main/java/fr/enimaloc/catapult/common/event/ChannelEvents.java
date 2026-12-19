@@ -60,6 +60,7 @@ public final class ChannelEvents {
     public static final String SUPERCELL_ACCOUNT_CHANGED = "supercell.account.changed";
     public static final String CUSTOM_BINDING_CHANGED = "custom.binding.changed";
     public static final String CUSTOM_BINDINGS_UPDATED = "custom.bindings.updated";
+    public static final String RAID_RECAP_RECEIVED = "raid.recap.received";
 
     /**
      * Not a per-channel event: {@link NotificationDeliveryPending} names many members at once, so it has its
@@ -70,6 +71,18 @@ public final class ChannelEvents {
 
     private ChannelEvents() {
     }
+
+    /**
+     * The channel was raided by {@code raider} (their Twitch display name), whose stream is summed up in
+     * {@code lines}: the owner's alone, shown by their OBS dock when no Twitchat is there to show it.
+     * {@code external} when the raider isn't a member (the recap is then approximate); {@code premiumHint} when a
+     * free member gets the one-line preview and premium is visible to them.
+     */
+    public record RaidRecapReceived(String channelId, String channelLogin, String raider, boolean external,
+                                    List<RecapLine> lines, String total, boolean premiumHint) {}
+
+    /** One Twitch category of a raider's stream, with the game detected on it (null for none) and its duration. */
+    public record RecapLine(String category, String game, String duration) {}
 
     /** The bot was switched on or off. */
     public record BotToggled(String channelId, String channelLogin, boolean enabled) {}

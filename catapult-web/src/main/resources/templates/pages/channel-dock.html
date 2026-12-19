@@ -15,6 +15,25 @@
     </div>
 
     <th:block th:unless="${dockLogin}" th:with="ch=${channelPage}, settings=${channelSettings}, b=${currentBinding}">
+        <!--/* The recap of a raid on the channel, filled by channel-dock.js when no Twitchat shows it. The
+             title's {0} is the raider's name, put in by the script, as text only. */-->
+        <div id="obs-dock-raid-slot"></div>
+        <template id="obs-dock-raid-template" th:attr="data-title=#{channel.dock.raid.title('{0}')}">
+            <mdui-card variant="outlined" class="obs-dock-card obs-dock-raid">
+                <div class="obs-dock-raid-head">
+                    <h3 class="obs-dock-raid-title"></h3>
+                    <mdui-button-icon icon="close" class="obs-dock-raid-close"
+                                      th:attr="aria-label=#{channel.dock.raid.close}"></mdui-button-icon>
+                </div>
+                <ul class="obs-dock-raid-lines"></ul>
+                <p class="obs-dock-raid-total"><span th:text="#{channel.dock.raid.total}">Durée du live :</span>
+                    <span class="obs-dock-raid-total-value"></span></p>
+                <p class="obs-dock-muted obs-dock-raid-approximate" th:text="#{channel.dock.raid.approximate}">
+                    Approximatif</p>
+                <p class="obs-dock-muted obs-dock-raid-premium" th:text="#{channel.dock.raid.premium}">Premium</p>
+            </mdui-card>
+        </template>
+
         <div class="obs-dock-row obs-dock-game">
             <mdui-icon name="sports_esports"></mdui-icon>
             <span id="channel-current-game" class="obs-dock-game-name"

@@ -12,6 +12,10 @@ import java.util.Optional;
  * A member's last known Xbox presence, trusted only while their realtime socket is subscribed and has signalled no
  * change since it was read. Each change bumps a generation, so a REST read that raced with a change is stored but
  * leaves the state dirty. A presence is trusted for {@link #MAX_AGE} at most. Starts unhealthy and dirty.
+ *
+ * <p>A presence without any game is never trusted: RTA only signals a device going on or off, so a game started on a
+ * console already on, or brought back after Xbox briefly showed the account offline, would stay unseen until the
+ * presence expires.
  */
 public final class XboxPresenceState {
 
@@ -78,7 +82,7 @@ public final class XboxPresenceState {
     }
 
     private boolean trusted() {
-        return healthy && !dirty && presence != null;
+        return healthy && !dirty && presence != null && !presence.isEmpty();
     }
 
     private boolean expired() {

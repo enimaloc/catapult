@@ -9,6 +9,7 @@ import fr.enimaloc.catapult.event.ChannelRaidedOutEvent;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.service.notification.TwitchatEventDispatcher;
 import fr.enimaloc.catapult.site.SiteRole;
+import fr.enimaloc.catapult.service.notification.ChannelEventPublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -39,7 +40,9 @@ class RaidRecapListenerTest {
     private final SessionTimelineService timeline = mock(SessionTimelineService.class);
     private final OutboundEventPublisher dispatcher = mock(OutboundEventPublisher.class);
     private final SiteRole siteRole = mock(SiteRole.class);
-    private final RaidRecapListener listener = new RaidRecapListener(accounts, sessions, timeline, dispatcher, siteRole);
+    private final ChannelEventPublisher channelEvents = mock(ChannelEventPublisher.class);
+    private final RaidRecapListener listener = new RaidRecapListener(accounts, sessions, timeline, dispatcher, siteRole,
+            channelEvents);
 
     private UserAccount raider;
     private UserAccount target;
@@ -92,6 +95,30 @@ class RaidRecapListenerTest {
         SessionRecap recap = sentRecap();
         assertThat(recap.gamesText()).isEqualTo("- Factorio (Factorio) (2h30)\n- Just Chatting (30min)");
         assertThat(SessionRecap.format(recap.total())).isEqualTo("3h");
+    }
+
+    @Test
+    void raidToAMemberShowsTheRecapToTheRaidedChannel() {
+        when(timeline.currentSession(raider)).thenReturn(List.of(
+                segment("1", "Factorio", "Factorio", RAID.minus(Duration.ofMinutes(45)), null)));
+
+        listener.onRaid(raid("target-id"));
+
+        verify(channelEvents).raidRecapReceived(eq(target.getId()), eq("RaiderA"), eq(false), any(SessionRecap.class),
+                eq(false));
+    }
+
+    @Test
+    void theDockGetsTheRecapEvenWhenTheOutboundEventFails() {
+        when(timeline.currentSession(raider)).thenReturn(List.of(
+                segment("1", "Factorio", "Factorio", RAID.minus(Duration.ofMinutes(45)), null)));
+        org.mockito.Mockito.doThrow(new IllegalStateException("webhook queue down"))
+                .when(dispatcher).raidedByMember(any(), any(), any(), any());
+
+        listener.onRaid(raid("target-id"));
+
+        verify(channelEvents).raidRecapReceived(eq(target.getId()), eq("RaiderA"), eq(false), any(SessionRecap.class),
+                eq(false));
     }
 
     @Test
@@ -154,7 +181,7 @@ class RaidRecapListenerTest {
 
         listener.onRaid(raid("target-id"));
 
-        verifyNoInteractions(dispatcher);
+        verifyNoInteractions(dispatcher, channelEvents);
     }
 
     @Test
@@ -163,7 +190,7 @@ class RaidRecapListenerTest {
 
         listener.onRaid(raid("target-id"));
 
-        verifyNoInteractions(accounts, sessions, timeline, dispatcher);
+        verifyNoInteractions(accounts, sessions, timeline, dispatcher, channelEvents);
     }
 
     @Test

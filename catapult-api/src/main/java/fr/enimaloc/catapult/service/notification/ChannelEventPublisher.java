@@ -29,6 +29,7 @@ import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.repository.binding.GameBindingRepository;
 import fr.enimaloc.catapult.service.connections.ProviderConnectionsDto;
 import fr.enimaloc.catapult.service.connections.SteamProfileDto;
+import fr.enimaloc.catapult.service.stream.SessionRecap;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -243,6 +244,18 @@ public class ChannelEventPublisher {
         String active = state.activeId() == null ? null : state.activeId().toString();
         publish(channelOwnerId, ChannelEvents.CUSTOM_BINDINGS_UPDATED, (id, login) ->
                 new ChannelEvents.CustomBindingsUpdated(id, login, state.bindings(), active, state.schedules()));
+    }
+
+    /** The recap of a raid on {@code channelOwnerId}'s channel, for their OBS dock. */
+    public void raidRecapReceived(UUID channelOwnerId, String raider, boolean external, SessionRecap recap,
+                                  boolean premiumHint) {
+        List<ChannelEvents.RecapLine> lines = recap.lines().stream()
+                .map(line -> new ChannelEvents.RecapLine(line.categoryName(), line.gameName(),
+                        SessionRecap.format(line.duration())))
+                .toList();
+        String total = SessionRecap.format(recap.total());
+        publish(channelOwnerId, ChannelEvents.RAID_RECAP_RECEIVED, (id, login) ->
+                new ChannelEvents.RaidRecapReceived(id, login, raider, external, lines, total, premiumHint));
     }
 
     public void twitchatDispatch(UUID channelOwnerId, TwitchatDispatch dispatch) {
