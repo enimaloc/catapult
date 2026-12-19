@@ -79,6 +79,18 @@ class ChannelEventRedisBridgeTest {
     }
 
     @Test
+    void raidRecap_reachesThePagesWithItsLines() {
+        var lines = java.util.List.of(new ChannelEvents.RecapLine("Grand Theft Auto VI", "Grand Theft Auto VI", "2h"),
+                new ChannelEvents.RecapLine("Just Chatting", null, "45min"));
+
+        assertThat(ChannelEventRedisBridge.events(channel, envelope(ChannelEvents.RAID_RECAP_RECEIVED,
+                new ChannelEvents.RaidRecapReceived(owner.toString(), "Streamer", "RaiderName", true, lines, "2h45",
+                        true))))
+                .containsExactly(new fr.enimaloc.catapult.event.RaidRecapEvent("streamer", "RaiderName", true, lines,
+                        "2h45", true));
+    }
+
+    @Test
     void customBindings_theActiveOneChanged_andTheListUpdated() {
         assertThat(ChannelEventRedisBridge.events(channel, envelope(ChannelEvents.CUSTOM_BINDING_CHANGED,
                 new ChannelEvents.CustomBindingChanged(owner.toString(), "Streamer", "b-1"))))
