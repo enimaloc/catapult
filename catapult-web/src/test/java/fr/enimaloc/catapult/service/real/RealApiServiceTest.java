@@ -2663,11 +2663,13 @@ class RealApiServiceTest {
         String page = "{\"content\":[{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"direction\":\"OUT\",\"service\":\"steam\","
                 + "\"error\":true,\"durationMs\":12,\"filtered\":false}],\"number\":1,\"totalPages\":2,\"totalElements\":6}";
         String base = "/api/internal/admin/members/" + id + "/debug/exchanges?";
-        respond(HttpMethod.GET, base + "service=steam&direction=OUT&outcome=error&from=2026-10-24T08%3A00%3A00Z&to=2026-10-24T09%3A00%3A00Z&page=1&size=50", page);
-        respond(HttpMethod.GET, base + "service=&direction=&outcome=&from=&to=&page=0&size=50", page);
+        respond(HttpMethod.GET, base + "service=steam&direction=OUT&outcome=error&from=2026-10-24T08%3A00%3A00Z&to=2026-10-24T09%3A00%3A00Z"
+                + "&status=4xx&minDurationMs=100&maxDurationMs=900&method=GET&q=a%20b&filtered=false&page=1&size=50", page);
+        respond(HttpMethod.GET, base + "service=&direction=&outcome=&from=&to=&status=&minDurationMs=&maxDurationMs=&method=&q=&filtered=&page=0&size=50", page);
 
         var full = service.memberDebugExchanges(id, new fr.enimaloc.catapult.service.DebugExchangeFilter("steam", "OUT", "error",
-                java.time.Instant.parse("2026-10-24T08:00:00Z"), java.time.Instant.parse("2026-10-24T09:00:00Z")), 1);
+                java.time.Instant.parse("2026-10-24T08:00:00Z"), java.time.Instant.parse("2026-10-24T09:00:00Z"),
+                "4xx", 100L, 900L, "GET", "a b", false), 1);
         var unset = service.memberDebugExchanges(id, new fr.enimaloc.catapult.service.DebugExchangeFilter(null, null, null, null, null), 0);
 
         assertThat(full.content()).singleElement().satisfies(e -> assertThat(e.service()).isEqualTo("steam"));

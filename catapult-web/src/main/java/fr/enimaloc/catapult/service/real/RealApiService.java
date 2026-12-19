@@ -859,13 +859,16 @@ public class RealApiService implements ApiService {
     public AdminPage<fr.enimaloc.catapult.common.dto.admin.DebugExchangeSummaryDto> memberDebugExchanges(
             UUID memberId, fr.enimaloc.catapult.service.DebugExchangeFilter filter, int page) {
         // Unset filters go as empty values, which catapult-api reads as absent
-        return client.get("/api/internal/admin/members/{id}/debug/exchanges?service={service}&direction={direction}&outcome={outcome}&from={from}&to={to}&page={page}&size=50",
-                DEBUG_EXCHANGES, memberId, text(filter.service()), text(filter.direction()), text(filter.outcome()),
-                filter.from() == null ? "" : filter.from().toString(), filter.to() == null ? "" : filter.to().toString(), page);
+        return client.get("/api/internal/admin/members/{id}/debug/exchanges?service={service}&direction={direction}&outcome={outcome}&from={from}&to={to}"
+                        + "&status={status}&minDurationMs={min}&maxDurationMs={max}&method={method}&q={q}&filtered={filtered}&page={page}&size=50",
+                DEBUG_EXCHANGES, memberId, param(filter.service()), param(filter.direction()), param(filter.outcome()),
+                param(filter.from()), param(filter.to()), param(filter.status()), param(filter.minDurationMs()),
+                param(filter.maxDurationMs()), param(filter.method()), param(filter.q()), param(filter.filtered()), page);
     }
 
-    private static String text(String value) {
-        return value == null ? "" : value;
+    /** A query parameter's value; an unset one goes empty, which catapult-api reads as absent. */
+    private static String param(Object value) {
+        return value == null ? "" : value.toString();
     }
 
     @Override

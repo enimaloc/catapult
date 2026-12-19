@@ -131,7 +131,11 @@ public class AdminTabsFragmentController {
     String memberDebug(Model model, HttpServletResponse response, @PathVariable UUID id,
                        @RequestParam(required = false) String service, @RequestParam(required = false) String direction,
                        @RequestParam(required = false) String outcome, @RequestParam(required = false) String from,
-                       @RequestParam(required = false) String to, @RequestParam(defaultValue = "0") int page) {
+                       @RequestParam(required = false) String to, @RequestParam(required = false) String status,
+                       @RequestParam(required = false) String minDurationMs,
+                       @RequestParam(required = false) String maxDurationMs,
+                       @RequestParam(required = false) String method, @RequestParam(required = false) String q,
+                       @RequestParam(required = false) String filtered, @RequestParam(defaultValue = "0") int page) {
         return guarded(model, response, () -> {
             AdminMemberSummaryDto member = apiService.adminMember(id);
             if (member == null) {
@@ -140,7 +144,9 @@ public class AdminTabsFragmentController {
             }
             MemberDebugStateDto state = apiService.memberDebug(id);
             DebugExchangeFilter filter = new DebugExchangeFilter(blankToNull(service),
-                    oneOf(direction, "IN", "OUT"), oneOf(outcome, "error", "success"), instant(from), instant(to));
+                    oneOf(direction, "IN", "OUT"), oneOf(outcome, "error", "success"), instant(from), instant(to),
+                    statusFilter(status), millis(minDurationMs), millis(maxDurationMs), methodFilter(method),
+                    blankToNull(q), flag(filtered));
             AdminPage<DebugExchangeSummaryDto> exchanges = state == null ? null
                     : apiService.memberDebugExchanges(id, filter, Math.max(0, page));
             List<String> services = state == null ? null : apiService.memberDebugServices(id);
@@ -165,6 +171,33 @@ public class AdminTabsFragmentController {
 
     private static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    /** A status catapult-api reads: a code ({@code 404}), a class ({@code 4xx}) or {@code none}; else null. */
+    private static String statusFilter(String value) {
+        String trimmed = blankToNull(value);
+        if (trimmed == null) return null;
+        String lower = trimmed.toLowerCase(java.util.Locale.ROOT);
+        return lower.matches("none|[1-5]xx|[1-5]\\d\\d") ? lower : null;
+    }
+
+    /** A duration in milliseconds, 0 or more; else null. */
+    private static Long millis(String value) {
+        String trimmed = blankToNull(value);
+        if (trimmed == null || !trimmed.matches("\\d{1,12}")) return null;
+        return Long.parseLong(trimmed);
+    }
+
+    /** A method: letters only, upper-cased (GET, WS, BGS...); else null. */
+    private static String methodFilter(String value) {
+        String trimmed = blankToNull(value);
+        return trimmed != null && trimmed.matches("[A-Za-z_-]{1,16}") ? trimmed.toUpperCase(java.util.Locale.ROOT) : null;
+    }
+
+    /** true or false; else null. */
+    private static Boolean flag(String value) {
+        String trimmed = oneOf(value, "true", "false");
+        return trimmed == null ? null : Boolean.valueOf(trimmed);
     }
 
     /** {@code value} when it is one of {@code allowed}, else null. */
