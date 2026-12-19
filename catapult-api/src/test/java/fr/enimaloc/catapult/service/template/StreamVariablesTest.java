@@ -119,6 +119,18 @@ class StreamVariablesTest {
     }
 
     @Test
+    void offline_anEventsGame_hasAGame() {
+        when(repository.findById(user.getId())).thenReturn(Optional.empty());
+
+        TemplateValues values = variables.forEvent(user, "Counter-Strike 2");
+
+        assertThat(values.value("GAME_NAME")).isEqualTo("Counter-Strike 2");
+        assertThat(values.condition("HAS_GAME")).isTrue();
+        assertThat(values.condition("IS_NO_GAME")).isFalse();
+        assertThat(values.value("CATEGORY")).isEmpty();
+    }
+
+    @Test
     void eventGame_overridesStreamGame() {
         TemplateValues values = variables.forEvent(user, "Counter-Strike 2");
 

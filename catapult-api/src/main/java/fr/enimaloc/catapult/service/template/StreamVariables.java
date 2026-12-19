@@ -108,7 +108,8 @@ public class StreamVariables {
         @Override
         public Boolean condition(String name) {
             if (!CONDITIONS.contains(name)) return null;
-            if (state == null) return false;
+            // Offline, an event that names its game (a test, an off-stream event) still has one, as GAME_NAME shows
+            if (state == null) return "HAS_GAME".equals(name) && !game.isBlank();
             return switch (name) {
                 case "DROP_ENABLED" -> drop().map(d -> !orEmpty(d.name()).isEmpty()).orElse(false);
                 case "HAS_GAME" -> !state.isNoGame() && !game.isBlank();
