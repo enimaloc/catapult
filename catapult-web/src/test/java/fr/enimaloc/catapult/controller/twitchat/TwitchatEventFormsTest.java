@@ -115,7 +115,8 @@ class TwitchatEventFormsTest {
 
         assertThat(notification.children().get(1)).isInstanceOf(IntegrationNode.Text.class);
         assertThat(((IntegrationNode.Text) notification.children().get(1)).text().args().get(0).toString())
-                .contains("{{title}}", "{{body}}", "{{ctaUrl}}", "{{ctaLabel}}");
+                .contains("{{NOTIFICATION_TITLE}}", "{{NOTIFICATION_BODY}}", "{{NOTIFICATION_URL}}",
+                        "{{NOTIFICATION_LABEL}}");
         assertThat(fr.enimaloc.catapult.common.dto.twitchat.TwitchatEvents.ACTIONS.get("NOTIFICATION")).isEmpty();
     }
 
@@ -126,7 +127,7 @@ class TwitchatEventFormsTest {
 
         assertThat(raid.value()).isEqualTo("RAIDED_BY_MEMBER");
         assertThat(((IntegrationNode.Text) raid.children().get(1)).text().args().get(0).toString())
-                .contains("{{raider}}", "{{games}}", "{{sessionDuration}}");
+                .contains("{{RAIDER}}", "{{GAMES}}", "{{SESSION_DURATION}}");
         assertThat(fr.enimaloc.catapult.common.dto.twitchat.TwitchatEvents.ACTIONS.get("RAIDED_BY_MEMBER")).isEmpty();
     }
 

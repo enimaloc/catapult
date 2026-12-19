@@ -32,6 +32,12 @@ class ErrorCodeTest {
     }
 
     @Test
+    void templateInvalidIsABadRequest() {
+        assertThat(ErrorCode.TEMPLATE_INVALID.code()).isEqualTo("template_invalid");
+        assertThat(ErrorCode.TEMPLATE_INVALID.status()).isEqualTo(400);
+    }
+
+    @Test
     void webhookUrlInvalidIsABadRequest() {
         assertThat(ErrorCode.WEBHOOK_URL_INVALID.code()).isEqualTo("webhook_url_invalid");
         assertThat(ErrorCode.WEBHOOK_URL_INVALID.status()).isEqualTo(400);

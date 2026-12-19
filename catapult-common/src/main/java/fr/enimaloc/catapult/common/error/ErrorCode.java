@@ -46,6 +46,8 @@ public enum ErrorCode {
     STALE(409),
 
     TWITCHAT_INVALID_PAYLOAD(400),
+    /** A text in the template language refused at save; the problem lists {@code problems} (code, place, name, path). */
+    TEMPLATE_INVALID(400),
     TWITCHAT_WIDGET_DISABLED(409),
 
     MINECRAFT_DEVICE_CODE_REFUSED(502),

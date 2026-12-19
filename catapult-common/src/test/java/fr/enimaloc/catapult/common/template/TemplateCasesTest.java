@@ -15,11 +15,11 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** The render cases shared with the JavaScript implementation. */
+/** The render cases shared with the JavaScript implementation; {@link TemplateValidationTest} plays the others. */
 class TemplateCasesTest {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record Case(String name, String text, boolean conditions, Map<String, String> values,
+    record Case(String name, String text, Boolean conditions, Map<String, String> values,
                 Map<String, Boolean> flags, String render) {
     }
 
@@ -50,6 +50,7 @@ class TemplateCasesTest {
             }
         };
 
-        assertThat(Template.parse(c.text(), c.conditions()).render(values)).as(c.text()).isEqualTo(c.render());
+        assertThat(Template.parse(c.text(), Boolean.TRUE.equals(c.conditions())).render(values)).as(c.text())
+                .isEqualTo(c.render());
     }
 }

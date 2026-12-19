@@ -2,6 +2,7 @@ package fr.enimaloc.catapult.common.template;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -41,6 +42,91 @@ public final class Template {
     public static Template parse(String text, boolean conditions) {
         String source = text == null ? "" : text;
         return new Template(source, List.copyOf(new Parser(source, conditions).parse(0, source.length(), 0)));
+    }
+
+    /**
+     * What {@code text} would be refused for in {@code scope}, in the order they appear: unknown names, malformed or
+     * unclosed conditions, ordering on a text literal, conditions where they aren't allowed. Text escaped with
+     * {@code \{{} and what doesn't look like ours (lowercase names, single braces) are never a problem.
+     */
+    public static List<TemplateProblem> check(String text, TemplateScope scope) {
+        String source = text == null ? "" : text;
+        List<TemplateProblem> problems = new ArrayList<>();
+        Parser parser = new Parser(source, true, problems, !scope.conditionsAllowed());
+        List<TemplateNode> nodes = parser.parse(0, source.length(), 0);
+        checkNames(nodes, source, scope, parser, problems);
+        problems.sort(Comparator.comparingInt(TemplateProblem::start));
+        return List.copyOf(problems);
+    }
+
+    private static void checkNames(List<TemplateNode> nodes, String text, TemplateScope scope, Parser parser,
+                                   List<TemplateProblem> problems) {
+        for (TemplateNode node : nodes) {
+            switch (node) {
+                case TemplateNode.Text t -> {
+                    // as typed: nothing to check
+                }
+                case TemplateNode.Variable v -> {
+                    if (!scope.hasVariable(v.name())) {
+                        problems.add(new TemplateProblem(TemplateProblem.Code.UNKNOWN_VARIABLE, v.start(), v.length(),
+                                v.name()));
+                    }
+                }
+                case TemplateNode.Conditional c -> {
+                    // without conditions the parser already refused it whole
+                    if (!scope.conditionsAllowed()) continue;
+                    int from = c.start() + 2;
+                    int question = parser.question(from, c.start() + c.length());
+                    List<TermAt> terms = new ArrayList<>();
+                    new ConditionParser(text.substring(from, question), terms).parse();
+                    terms.forEach(term -> checkTerm(term, from, scope, problems));
+                    checkNames(c.whenTrue(), text, scope, parser, problems);
+                    checkNames(c.whenFalse(), text, scope, parser, problems);
+                }
+            }
+        }
+    }
+
+    /** One term of a condition, {@code offset} where its condition's text starts. */
+    private static void checkTerm(TermAt term, int offset, TemplateScope scope, List<TemplateProblem> problems) {
+        int start = offset + term.start();
+        switch (term.term()) {
+            case Condition.Named n -> {
+                if (!scope.hasCondition(n.name()) && !scope.hasVariable(n.name())) {
+                    problems.add(new TemplateProblem(TemplateProblem.Code.UNKNOWN_CONDITION, start, n.name().length(),
+                            n.name()));
+                }
+            }
+            case Condition.Has h -> {
+                String name = "HAS_" + h.variable();
+                if (!scope.hasCondition(name) && !scope.hasVariable(h.variable())) {
+                    problems.add(new TemplateProblem(TemplateProblem.Code.UNKNOWN_CONDITION, start, name.length(),
+                            name));
+                }
+            }
+            case Condition.Compare c -> {
+                // a named condition isn't a value: only variables compare
+                if (!scope.hasVariable(c.variable())) {
+                    problems.add(new TemplateProblem(TemplateProblem.Code.UNKNOWN_VARIABLE, start,
+                            c.variable().length(), c.variable()));
+                }
+                Condition.Operand operand = c.operand();
+                int operandStart = offset + term.operandStart();
+                if (operand.kind() == Condition.Operand.Kind.VARIABLE && !scope.hasVariable(operand.value())) {
+                    problems.add(new TemplateProblem(TemplateProblem.Code.UNKNOWN_VARIABLE, operandStart,
+                            operand.value().length(), operand.value()));
+                }
+                if (operand.kind() == Condition.Operand.Kind.TEXT && c.operator().ordering()) {
+                    problems.add(new TemplateProblem(TemplateProblem.Code.TEXT_ORDERING, start,
+                            term.end() - term.start(), c.variable()));
+                }
+            }
+            default -> throw new IllegalStateException("Not a term: " + term.term());
+        }
+    }
+
+    /** A term read in a condition's text: {@code [start, end)}, {@code operandStart} its compared side's start. */
+    private record TermAt(Condition term, int start, int end, int operandStart) {
     }
 
     /** The name {@code name} stands for, itself when it isn't an alias. */
@@ -211,10 +297,24 @@ public final class Template {
     private static final class Parser {
         private final String text;
         private final boolean conditions;
+        /** Where the problems found while reading go; null when nobody checks. */
+        private List<TemplateProblem> problems;
+        /** Whether a condition is itself the problem (a title without its experiment). */
+        private final boolean disabled;
 
         Parser(String text, boolean conditions) {
+            this(text, conditions, null, false);
+        }
+
+        Parser(String text, boolean conditions, List<TemplateProblem> problems, boolean disabled) {
             this.text = text;
             this.conditions = conditions;
+            this.problems = problems;
+            this.disabled = disabled;
+        }
+
+        private void report(TemplateProblem.Code code, int start, int length) {
+            if (problems != null) problems.add(new TemplateProblem(code, start, length, null));
         }
 
         /** The nodes of {@code [from, to)}, {@code depth} the conditions it sits in. */
@@ -250,9 +350,13 @@ public final class Template {
                 if (node == null && conditions) {
                     int failed = failedConditionalEnd(open, to);
                     // Written as a condition but doesn't read through: kept as typed up to its matching }}
-                    if (failed > 0) node = new TemplateNode.Text(text.substring(open, failed), open, failed - open);
+                    if (failed > 0) {
+                        node = new TemplateNode.Text(text.substring(open, failed), open, failed - open);
+                        reportFailed(open, failed, to);
+                    }
                 }
                 if (node == null) {
+                    if (problems != null && unclosed(open, to)) report(TemplateProblem.Code.UNCLOSED, open, 2);
                     // Not one of ours: one brace as typed, a variable may start at the next one ({{{GAME}}})
                     pending.append('{');
                     i = open + 1;
@@ -297,8 +401,63 @@ public final class Template {
             int close = skipSpaces(whenFalse[1], to);
             if (!startsWith("}}", close, to)) return null;
             int end = close + 2;
-            return new TemplateNode.Conditional(condition, parse(whenTrue[0], whenTrue[1] - 2, depth + 1),
-                    parse(whenFalse[0], whenFalse[1] - 2, depth + 1), open, end - open);
+            List<TemplateProblem> found = problems;
+            if (disabled) {
+                report(TemplateProblem.Code.CONDITIONS_DISABLED, open, end - open);
+                // refused whole: what is inside doesn't matter
+                problems = null;
+            }
+            try {
+                return new TemplateNode.Conditional(condition, parse(whenTrue[0], whenTrue[1] - 2, depth + 1),
+                        parse(whenFalse[0], whenFalse[1] - 2, depth + 1), open, end - open);
+            } finally {
+                problems = found;
+            }
+        }
+
+        /**
+         * Why the condition written at {@code [open, end)} doesn't read through: a branch's {@code [[} never closed,
+         * else a malformed condition (its condition, a missing branch or {@code :}, too deep).
+         */
+        private void reportFailed(int open, int end, int to) {
+            if (disabled) {
+                report(TemplateProblem.Code.CONDITIONS_DISABLED, open, end - open);
+                return;
+            }
+            int question = question(open + 2, end);
+            if (question >= 0 && new ConditionParser(text.substring(open + 2, question)).parse() != null) {
+                int at = skipSpaces(question + 1, to);
+                int[] whenTrue = branch(at, to);
+                if (whenTrue == null && startsWith("[[", at, to)) {
+                    report(TemplateProblem.Code.UNCLOSED, at, 2);
+                    return;
+                }
+                if (whenTrue != null) {
+                    int colon = skipSpaces(whenTrue[1], to);
+                    if (colon < to && text.charAt(colon) == ':') {
+                        int falseAt = skipSpaces(colon + 1, to);
+                        if (startsWith("[[", falseAt, to) && branch(falseAt, to) == null) {
+                            report(TemplateProblem.Code.UNCLOSED, falseAt, 2);
+                            return;
+                        }
+                    }
+                }
+            }
+            report(TemplateProblem.Code.BAD_CONDITION, open, end - open);
+        }
+
+        /**
+         * Whether the {@code {{} at {@code open}, not one of ours, opens a name ({@code {{NAME}) never closed: no
+         * {@code }}} after it, or another {@code {{} first.
+         */
+        private boolean unclosed(int open, int to) {
+            int at = skipSpaces(open + 2, to);
+            if (at >= to || !(text.charAt(at) >= 'A' && text.charAt(at) <= 'Z' || text.charAt(at) == '@')) {
+                return false;
+            }
+            int close = find("}}", open + 2, to);
+            int next = find("{{", open + 2, to);
+            return close < 0 || next >= 0 && next < close;
         }
 
         /** The first {@code ?} from {@code from} outside a quoted text; -1 when none. */
@@ -403,9 +562,21 @@ public final class Template {
         private int at;
         private int depth;
         private int terms;
+        /** Where the terms read go, with their place; null when nobody asks. */
+        private final List<TermAt> read;
 
         ConditionParser(String text) {
+            this(text, null);
+        }
+
+        ConditionParser(String text, List<TermAt> read) {
             this.text = text;
+            this.read = read;
+        }
+
+        private Condition read(Condition term, int start, int operandStart) {
+            if (read != null) read.add(new TermAt(term, start, at, operandStart));
+            return term;
         }
 
         Condition parse() {
@@ -459,18 +630,23 @@ public final class Template {
             // Bounds the tree, which && and || chains grow one level per term
             if (++terms > MAX_TERMS) return null;
             spaces();
+            int start = at;
             String name = name();
             if (name == null) return null;
+            int nameEnd = at;
             spaces();
             Condition.Operator operator = operator();
             if (operator == null) {
+                at = nameEnd;
                 if (name.startsWith("HAS_") && NAME.matcher(name.substring(4)).matches()) {
-                    return new Condition.Has(name.substring(4));
+                    return read(new Condition.Has(name.substring(4)), start, -1);
                 }
-                return new Condition.Named(name);
+                return read(new Condition.Named(name), start, -1);
             }
+            spaces();
+            int operandStart = at;
             Condition.Operand operand = operand();
-            return operand == null ? null : new Condition.Compare(name, operator, operand);
+            return operand == null ? null : read(new Condition.Compare(name, operator, operand), start, operandStart);
         }
 
         private String name() {
