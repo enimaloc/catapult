@@ -283,6 +283,145 @@ class RealSteamApiClientTest {
         }
     }
 
+    /**
+     * The 2026-12-18 pattern: Steam showed Deadlock (invite-only) to one key of the pool only, so the rotation
+     * saw it once in N polls. The key that saw a member's game is asked again for them while it lasts.
+     */
+    @Nested
+    class KeyAffinity {
+        private static final String DEADLOCK =
+                "{\"steamid\": \"1\", \"personaname\": \"J\", \"gameid\": \"1422450\", \"gameextrainfo\": \"Deadlock\"}";
+        private static final String IDLE = "{\"steamid\": \"1\", \"personaname\": \"J\"}";
+
+        @BeforeEach
+        void pool() {
+            when(rotator.contains(any())).thenReturn(true);
+            when(rotator.isUsable(any())).thenReturn(true);
+        }
+
+        private Optional<SteamApiClient.PlayerSummary> poll(String... ids) {
+            return client.getPlayerSummaries(List.of(ids)).join().get("1");
+        }
+
+        @Test
+        void keyThatSawTheGame_isAskedAgainWhenTheRotationSeesNone_untilItSeesNoGameItself() {
+            when(rotator.nextKey()).thenReturn(Optional.of("k1"), Optional.of("k2"), Optional.of("k3"),
+                    Optional.of("k1"), Optional.of("k2"));
+            respond(summary("k1", "1,2"), players());                 // k1 cannot see Deadlock
+            respond(summary("k2", "1,2"), players(DEADLOCK));         // k2 can: pinned
+            respond(summary("k3", "1,2"), players());                 // k3 cannot either...
+            respond(summary("k2", "1"), players(DEADLOCK));           // ...so k2 is asked again
+            respond(summary("k1", "1,2"), players());
+            respond(summary("k2", "1"), players(IDLE));               // k2 sees no game: released
+            respond(summary("k2", "1,2"), players());                 // no second call any more
+
+            assertThat(poll("1", "2")).isEmpty();
+            assertThat(poll("1", "2")).isPresent();
+            assertThat(poll("1", "2")).isPresent();
+            assertThat(poll("1", "2")).isEmpty();
+            assertThat(poll("1", "2")).isEmpty();
+            steam.verify();
+        }
+
+        @Test
+        void aGameEveryKeySees_costsOneMoreCall_whenItEnds() {
+            String peak = "{\"steamid\": \"1\", \"gameid\": \"3527290\", \"gameextrainfo\": \"PEAK\"}";
+            when(rotator.nextKey()).thenReturn(Optional.of("k1"), Optional.of("k2"), Optional.of("k3"),
+                    Optional.of("k2"));
+            respond(summary("k1", "1"), players(peak));               // pinned to k1
+            respond(summary("k2", "1"), players(peak));               // the rotation sees it: k1 is not asked
+            respond(summary("k3", "1"), players(peak));
+            respond(summary("k2", "1"), players(IDLE));               // the game ends...
+            respond(summary("k1", "1"), players(IDLE));               // ...and k1 confirms: released
+            respond(summary("k2", "1"), players());
+
+            assertThat(poll("1")).isPresent();
+            assertThat(poll("1")).isPresent();
+            assertThat(poll("1")).isPresent();
+            assertThat(poll("1")).isEmpty();
+            assertThat(poll("1")).isEmpty();
+            steam.verify();
+        }
+
+        @Test
+        void aGameSeveralKeysSeeButNotAll_keepsItsPin() {
+            // two pool keys (k1, k2) belong to accounts that own Deadlock, k3 does not
+            when(rotator.nextKey()).thenReturn(Optional.of("k1"), Optional.of("k2"), Optional.of("k3"));
+            respond(summary("k1", "1"), players(DEADLOCK));           // pinned to k1
+            respond(summary("k2", "1"), players(DEADLOCK));           // k2 sees it too: the pin stays
+            respond(summary("k3", "1"), players());
+            respond(summary("k1", "1"), players(DEADLOCK));           // so k3's blind spot is covered
+
+            assertThat(poll("1")).isPresent();
+            assertThat(poll("1")).isPresent();
+            assertThat(poll("1")).isPresent();
+            steam.verify();
+        }
+
+        @Test
+        void fromAGameThePinnedKeySees_toOneItDoesNot_isReleasedThenPinnedToTheKeyThatSeesIt() {
+            String peak = "{\"steamid\": \"1\", \"gameid\": \"3527290\", \"gameextrainfo\": \"PEAK\"}";
+            when(rotator.nextKey()).thenReturn(Optional.of("k1"), Optional.of("k3"), Optional.of("k2"),
+                    Optional.of("k3"));
+            respond(summary("k1", "1"), players(peak));               // pinned to k1, which cannot see Deadlock
+            respond(summary("k3", "1"), players());                   // switched to Deadlock
+            respond(summary("k1", "1"), players(IDLE));               // k1 sees no game: released
+            respond(summary("k2", "1"), players(DEADLOCK));           // pinned to k2
+            respond(summary("k3", "1"), players());
+            respond(summary("k2", "1"), players(DEADLOCK));
+
+            assertThat(poll("1")).isPresent();
+            assertThat(poll("1")).isEmpty();
+            assertThat(poll("1")).isPresent();
+            assertThat(poll("1")).isPresent();
+            steam.verify();
+        }
+
+        @Test
+        void anotherKeysEmptyAnswer_whileThePinnedKeyIsBlocked_doesNotReleaseIt() {
+            when(rotator.nextKey()).thenReturn(Optional.of("k2"), Optional.of("k3"), Optional.of("k1"));
+            respond(summary("k2", "1"), players(DEADLOCK));
+            respond(summary("k3", "1"), players());                   // k2 blocked by a 429: not asked
+            respond(summary("k1", "1"), players());                   // k2 back: asked again
+            respond(summary("k2", "1"), players(DEADLOCK));
+
+            assertThat(poll("1")).isPresent();
+            when(rotator.isUsable("k2")).thenReturn(false);
+            assertThat(poll("1")).isEmpty();
+            when(rotator.isUsable("k2")).thenReturn(true);
+            assertThat(poll("1")).isPresent();
+            steam.verify();
+        }
+
+        @Test
+        void aKeyRemovedFromThePool_isForgotten() {
+            when(rotator.nextKey()).thenReturn(Optional.of("k2"), Optional.of("k1"));
+            respond(summary("k2", "1"), players(DEADLOCK));
+            respond(summary("k1", "1"), players());
+
+            assertThat(poll("1")).isPresent();
+            when(rotator.contains("k2")).thenReturn(false);
+            assertThat(poll("1")).isEmpty();
+            steam.verify();
+        }
+
+        @Test
+        void singleDetectionCall_usesThePin_andAPersonalTokenNeverTouchesIt() {
+            when(rotator.nextKey()).thenReturn(Optional.of("k2"), Optional.of("k1"));
+            respond(summary("k2", "1"), players(DEADLOCK));
+            respond(summary("k2", "1"), players(DEADLOCK));           // the pinned key, not the rotation
+            respond(summary("personal", "1"), players(IDLE));         // a personal token tells nothing of k2
+            respond(summary("k1", "1"), players());
+            respond(summary("k2", "1"), players(DEADLOCK));
+
+            assertThat(client.getPlayerSummary("1", null).join()).isPresent();
+            assertThat(client.getPlayerSummary("1", null).join()).isPresent();
+            assertThat(client.getPlayerSummary("1", "personal").join()).isEmpty();
+            assertThat(poll("1")).isPresent();
+            steam.verify();
+        }
+    }
+
     @Nested
     class ProfileStatus {
         private static final String PUBLIC_ONLINE = "{\"communityvisibilitystate\": 3, \"personastate\": 1}";

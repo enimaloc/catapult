@@ -67,6 +67,16 @@ public class SteamApiKeyRotator {
             .min(Comparator.comparingLong(k -> keyBlockedUntil.getOrDefault(k, 0L)));
     }
 
+    /** Whether {@code key} is still in the pool (blocked or not): a key the admin removed is never used again. */
+    public boolean contains(String key) {
+        return keys.contains(key);
+    }
+
+    /** Whether {@code key} is in the pool and not blocked by a 429 right now. */
+    public boolean isUsable(String key) {
+        return contains(key) && keyBlockedUntil.getOrDefault(key, 0L) <= System.currentTimeMillis();
+    }
+
     public Map<String, Long> getKeyBlockedUntil() {
         return Map.copyOf(keyBlockedUntil);
     }
