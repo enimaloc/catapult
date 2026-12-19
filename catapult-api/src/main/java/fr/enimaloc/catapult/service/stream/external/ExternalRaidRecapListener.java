@@ -60,7 +60,7 @@ public class ExternalRaidRecapListener {
             if (recap.isEmpty()) {
                 return;
             }
-            String hint = !premium && premiumUiGate.isOpenFor(target) ? PREMIUM_HINT : "";
+            String hint = !premium && premiumUiGate.isRolledOutFor(target) ? PREMIUM_HINT : "";
             dispatcher.onRaidedByExternal(target, name, recap.get(), hint);
         } catch (RuntimeException e) {
             log.warn("Could not send the recap of the external raider {} to user {}", event.getFromBroadcasterId(),

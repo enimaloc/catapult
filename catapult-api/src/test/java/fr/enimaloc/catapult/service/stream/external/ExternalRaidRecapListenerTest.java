@@ -72,7 +72,7 @@ class ExternalRaidRecapListenerTest {
     @Test
     void freeMemberGetsPreviewWithoutWatching() {
         when(premium.isPremium(target)).thenReturn(false);
-        when(premiumUiGate.isOpenFor(target)).thenReturn(true);
+        when(premiumUiGate.isRolledOutFor(target)).thenReturn(true);
 
         listener.onRaid(raid());
 
@@ -84,7 +84,7 @@ class ExternalRaidRecapListenerTest {
     @Test
     void freeMemberWithClosedPremiumUiGetsNoHint() {
         when(premium.isPremium(target)).thenReturn(false);
-        when(premiumUiGate.isOpenFor(target)).thenReturn(false);
+        when(premiumUiGate.isRolledOutFor(target)).thenReturn(false);
 
         listener.onRaid(raid());
 
