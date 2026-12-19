@@ -128,13 +128,65 @@ class StreamVariablesTest {
 
     @Test
     void streamValues_readOncePerDispatchBatch() {
+        DropCampaign drop = new DropCampaign("d", "Big drop", "33214", "Factorio", Instant.EPOCH, null, null, null,
+                false, Set.of());
+        when(dropsCatalog.runningFor("42", "33214")).thenReturn(List.of(drop));
+        when(dropsGate.isAvailableReadOnly(user)).thenReturn(true);
+        when(experimentService.isRolledOut(user, "stream.title.guest_stars")).thenReturn(true);
+        when(consent.hasScope(user)).thenReturn(true);
+        when(roster.names(user.getId())).thenReturn(Optional.of("Ann"));
+        when(roster.mentions(user.getId())).thenReturn(Optional.of("@ann"));
+        when(titleStateRepository.findById(user.getId())).thenReturn(Optional.empty());
+
         for (int i = 0; i < 30; i++) {
             TemplateValues values = variables.forEvent(user, null);
             assertThat(values.value("GAME_NAME")).isEqualTo("Factorio");
+            assertThat(values.value("ORIGINAL_TITLE")).isEqualTo("Building");
+            assertThat(values.value("DROP_NAME")).isEqualTo("Big drop");
+            assertThat(values.condition("DROP_ENABLED")).isTrue();
+            assertThat(values.value("GUEST_STARS")).isEqualTo("Ann");
+            assertThat(values.condition("HAS_GUEST_STARS")).isTrue();
             clock.addAndGet(10_000_000); // 10 ms
         }
 
         verify(repository, times(1)).findById(user.getId());
+        verify(dropsGate, times(1)).isAvailableReadOnly(user);
+        verify(experimentService, times(1)).isRolledOut(user, "stream.title.guest_stars");
+        verify(consent, times(1)).hasScope(user);
+        verify(titleStateRepository, times(1)).findById(user.getId());
+    }
+
+    @Test
+    void streamValues_aMessageWithoutThem_readsNoExperimentConsentOrTitle() {
+        when(dropsGate.isAvailableReadOnly(user)).thenReturn(true);
+        when(experimentService.isRolledOut(user, "stream.title.guest_stars")).thenReturn(true);
+        when(consent.hasScope(user)).thenReturn(true);
+
+        for (int i = 0; i < 30; i++) {
+            TemplateValues values = variables.forEvent(user, null);
+            assertThat(values.value("GAME_NAME")).isEqualTo("Factorio");
+            assertThat(values.value("CHANNEL")).isEqualTo("streamer");
+            assertThat(values.condition("HAS_GAME")).isTrue();
+            clock.addAndGet(10_000_000); // 10 ms
+        }
+
+        verify(dropsGate, never()).isAvailableReadOnly(any());
+        verify(experimentService, never()).isRolledOut(any(), anyString());
+        verify(consent, never()).hasScope(any());
+        verify(titleStateRepository, never()).findById(any());
+    }
+
+    @Test
+    void streamValues_theExperimentsAreAskedAgainAfterTheSecond() {
+        assertThat(variables.forEvent(user, null).value("GUEST_STARS")).isEmpty();
+        when(experimentService.isRolledOut(user, "stream.title.guest_stars")).thenReturn(true);
+        when(consent.hasScope(user)).thenReturn(true);
+        when(roster.names(user.getId())).thenReturn(Optional.of("Ann"));
+        assertThat(variables.forEvent(user, null).value("GUEST_STARS")).as("kept a second").isEmpty();
+
+        clock.addAndGet(1_100_000_000L);
+
+        assertThat(variables.forEvent(user, null).value("GUEST_STARS")).isEqualTo("Ann");
     }
 
     @Test
@@ -166,6 +218,7 @@ class StreamVariablesTest {
         assertThat(variables.forEvent(user, null).value("ORIGINAL_TITLE")).isEqualTo("My own");
 
         remembered.setLastSentTitle("Something else");
+        clock.addAndGet(1_100_000_000L); // the remembered title is kept a second
         assertThat(variables.forEvent(user, null).value("ORIGINAL_TITLE")).isEqualTo("Building");
     }
 
@@ -186,6 +239,7 @@ class StreamVariablesTest {
         when(dropsGate.isAvailableReadOnly(user)).thenReturn(true);
         when(experimentService.isRolledOut(user, "stream.title.guest_stars")).thenReturn(true);
         when(consent.hasScope(user)).thenReturn(true);
+        clock.addAndGet(1_100_000_000L); // the closed answers are kept a second
         TemplateValues open = variables.forEvent(user, null);
         assertThat(open.value("DROP_NAME")).isEqualTo("Big drop");
         assertThat(open.value("DROP_END")).isEqualTo("31/12");

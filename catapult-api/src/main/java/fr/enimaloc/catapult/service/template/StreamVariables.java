@@ -28,7 +28,8 @@ import java.util.Set;
  * remembered for the channel ({@link StreamTemplateStates}, kept a second at most) and never from Twitch: a burst of
  * events costs one read. Without a live stream every stream value is empty and every stream condition false;
  * {@code CHANNEL} and {@code BASE_URL} are always there. The drops and the Guest Star guests are read at their
- * sources, for a member whose experiments are open (read-only, nothing is assigned by an event).
+ * sources, for a member whose experiments are open (read-only, nothing is assigned by an event). Nothing is read
+ * that the message doesn't ask for.
  */
 @Service
 @RequiredArgsConstructor
@@ -52,11 +53,11 @@ public class StreamVariables {
 
     /**
      * The values of {@code user}'s event messages. {@code eventGameName}, when the event has a game, is the
-     * {@code GAME_NAME} instead of the stream's.
+     * {@code GAME_NAME} instead of the stream's. Each value is read when a message asks for it, and what it costs
+     * (the experiments, the consent, the remembered title) is kept with the stream's state for a second.
      */
     public TemplateValues forEvent(UserAccount user, String eventGameName) {
-        Optional<StreamTemplateState> state = states.find(user.getId());
-        return new EventValues(user, state.orElse(null), eventGameName);
+        return new EventValues(user, states.read(user.getId()), eventGameName);
     }
 
     /**
@@ -75,34 +76,15 @@ public class StreamVariables {
 
     private final class EventValues implements TemplateValues {
         private final UserAccount user;
+        private final StreamTemplateStates.Read read;
         private final StreamTemplateState state;
         private final String game;
-        private final String channel;
-        private final String baseUrl;
-        private final String dropName;
-        private final String dropEnd;
-        private final String guests;
-        private final String mentions;
-        private Optional<String> original;
 
-        EventValues(UserAccount user, StreamTemplateState state, String eventGameName) {
+        EventValues(UserAccount user, StreamTemplateStates.Read read, String eventGameName) {
             this.user = user;
-            this.state = state;
+            this.read = read;
+            this.state = read.state().orElse(null);
             this.game = eventGameName != null ? eventGameName : state == null ? "" : orEmpty(state.getGameName());
-            this.channel = orEmpty(user.getTwitchUsername());
-            String url = orEmpty(webUrl);
-            this.baseUrl = url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
-            DropCampaign drop = state != null && dropsGate.isAvailableReadOnly(user)
-                    ? dropsCatalog.runningFor(user.getTwitchId(), state.getCategoryId()).stream().findFirst()
-                            .orElse(null)
-                    : null;
-            this.dropName = drop == null ? "" : orEmpty(drop.name());
-            this.dropEnd = drop == null || drop.endAt() == null ? "" : DROP_END.format(drop.endAt());
-            boolean followsGuests = state != null
-                    && experimentService.isRolledOut(user, StreamTitleService.GUEST_STARS_KEY)
-                    && guestStarConsent.hasScope(user);
-            this.guests = followsGuests ? guestStarRoster.names(user.getId()).orElse("") : "";
-            this.mentions = followsGuests ? guestStarRoster.mentions(user.getId()).orElse("") : "";
         }
 
         @Override
@@ -112,12 +94,13 @@ public class StreamVariables {
                 case "CATEGORY" -> state == null ? "" : orEmpty(state.getCategory());
                 case "TITLE" -> state == null ? "" : orEmpty(state.getTitle());
                 case "ORIGINAL_TITLE" -> state == null ? "" : originalTitle();
-                case "DROP_NAME" -> dropName;
-                case "DROP_END" -> dropEnd;
-                case "GUEST_STARS" -> guests;
-                case "@GUEST_STARS" -> mentions;
-                case "CHANNEL" -> channel;
-                case "BASE_URL" -> baseUrl;
+                case "DROP_NAME" -> drop().map(d -> orEmpty(d.name())).orElse("");
+                case "DROP_END" -> drop().filter(d -> d.endAt() != null).map(d -> DROP_END.format(d.endAt()))
+                        .orElse("");
+                case "GUEST_STARS" -> guests();
+                case "@GUEST_STARS" -> followsGuests() ? guestStarRoster.mentions(user.getId()).orElse("") : "";
+                case "CHANNEL" -> orEmpty(user.getTwitchUsername());
+                case "BASE_URL" -> baseUrl();
                 default -> null;
             };
         }
@@ -127,31 +110,54 @@ public class StreamVariables {
             if (!CONDITIONS.contains(name)) return null;
             if (state == null) return false;
             return switch (name) {
-                case "DROP_ENABLED" -> !dropName.isEmpty();
+                case "DROP_ENABLED" -> drop().map(d -> !orEmpty(d.name()).isEmpty()).orElse(false);
                 case "HAS_GAME" -> !state.isNoGame() && !game.isBlank();
                 case "IS_CUSTOM" -> state.isCustom();
                 case "IS_INCOMPLETE" -> state.isIncomplete();
                 case "IS_NO_GAME" -> state.isNoGame();
                 case "HAS_TW" -> state.isTw();
                 case "IS_MATURE" -> state.isMature();
-                default -> !guests.isEmpty();
+                default -> !guests().isEmpty();
             };
         }
 
+        /** The drop running on the stream's category, for a member whose drops are open. */
+        private Optional<DropCampaign> drop() {
+            if (state == null) return Optional.empty();
+            boolean open = read.answer("drops", () -> dropsGate.isAvailableReadOnly(user));
+            if (!open) return Optional.empty();
+            return dropsCatalog.runningFor(user.getTwitchId(), state.getCategoryId()).stream().findFirst();
+        }
+
+        /** Whether the Guest Star guests are followed: the experiment open and the member's consent given. */
+        private boolean followsGuests() {
+            if (state == null) return false;
+            boolean open = read.answer("guestStars",
+                    () -> experimentService.isRolledOut(user, StreamTitleService.GUEST_STARS_KEY));
+            return open && read.answer("guestStarConsent", () -> guestStarConsent.hasScope(user));
+        }
+
+        private String guests() {
+            return followsGuests() ? guestStarRoster.names(user.getId()).orElse("") : "";
+        }
+
+        private String baseUrl() {
+            String url = orEmpty(webUrl);
+            return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+        }
+
         /**
-         * The streamer's own title, read when a message uses it: the one remembered while the title online is still
-         * the last Catapult sent, else the title online itself.
+         * The streamer's own title: the one remembered while the title online is still the last Catapult sent, else
+         * the title online itself.
          */
         private String originalTitle() {
-            if (original == null) {
-                String current = orEmpty(state.getTitle());
-                original = Optional.of(titleStateRepository.findById(user.getId())
-                        .filter(remembered -> current.equals(remembered.getLastSentTitle())
-                                && remembered.getOriginalTitle() != null)
-                        .map(StreamTitleState::getOriginalTitle)
-                        .orElse(current));
-            }
-            return original.get();
+            String current = orEmpty(state.getTitle());
+            Optional<StreamTitleState> remembered = read.answer("titleState",
+                    () -> titleStateRepository.findById(user.getId()));
+            return remembered.filter(title -> current.equals(title.getLastSentTitle())
+                            && title.getOriginalTitle() != null)
+                    .map(StreamTitleState::getOriginalTitle)
+                    .orElse(current);
         }
     }
 
