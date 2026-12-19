@@ -406,11 +406,11 @@ class WebhookServiceTest {
 
     @Test
     void discordContent_unionScope_ofTheSubscribedEventsOnly() {
-        assertThatThrownBy(() -> service.create(user, discord(List.of("stream.started"), "{{ACHIEVEMENT_NAME}}")))
+        assertThatThrownBy(() -> service.create(user, discord(List.of("stream.started"), "{{RAIDER}}")))
                 .isInstanceOfSatisfying(fr.enimaloc.catapult.api.error.TemplateInvalidException.class,
                         e -> assertThat(e.problems()).singleElement().satisfies(p -> {
                             assertThat(p.path()).isNull();
-                            assertThat(p.problem().name()).isEqualTo("ACHIEVEMENT_NAME");
+                            assertThat(p.problem().name()).isEqualTo("RAIDER");
                             assertThat(p.problem().start()).isZero();
                         }));
     }
@@ -440,5 +440,14 @@ class WebhookServiceTest {
         }
         assertThat(fr.enimaloc.catapult.common.template.TemplateCatalog.allEvents())
                 .hasSize(OutboundEventType.values().length);
+    }
+
+    @Test
+    void discordContent_acceptsCardRoutedGameEventVariables() {
+        service.create(user, discord(List.of("stream.started"), "{{ACHIEVEMENT_NAME}} {{KILLS}}"));
+
+        verify(webhooks).save(any());
+        assertThatThrownBy(() -> service.create(user, discord(List.of("stream.started"), "{{NOPE}}")))
+                .isInstanceOf(fr.enimaloc.catapult.api.error.TemplateInvalidException.class);
     }
 }

@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The body a webhook receives for an event: Catapult's generic envelope (a public contract: fields are only ever
@@ -311,26 +312,54 @@ public class WebhookBodies {
      */
     private TemplateValues values(Webhook webhook, OutboundEvent event) {
         Map<String, String> own = eventVariables(event);
-        List<TemplateScope> scopes = new ArrayList<>(subscribedScopes(webhook.getEvents()));
-        scopes.add(TemplateCatalog.event(event.type().wireName()));
         return new EventMessageValues(streamVariables.forEvent(event.user(), EventMessageValues.game(own)), own,
-                TemplateScope.union(scopes.toArray(TemplateScope[]::new)));
+                scope(webhook.getEvents(), event.type().wireName()));
     }
 
-    /** The scopes of the events {@code events} ({@link Webhook#getEvents()}) subscribes to; none when null. */
+    private static final int SCOPE_CACHE_MAX = 256;
+    private static final Map<String, TemplateScope> SCOPES = new ConcurrentHashMap<>();
+
+    /**
+     * The scope of a message of a webhook subscribed to {@code events} ({@link Webhook#getEvents()}), rendering
+     * {@code wire}: the subscribed events', every game event's (cards route them to any webhook, whatever it
+     * subscribes to) and the rendered event's own.
+     */
+    private static TemplateScope scope(String events, String wire) {
+        String key = events + "|" + wire;
+        TemplateScope cached = SCOPES.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        List<TemplateScope> scopes = new ArrayList<>(subscribedScopes(events));
+        scopes.add(TemplateCatalog.event(wire));
+        TemplateScope scope = TemplateScope.union(scopes.toArray(TemplateScope[]::new));
+        if (SCOPES.size() >= SCOPE_CACHE_MAX) {
+            SCOPES.clear();
+        }
+        SCOPES.put(key, scope);
+        return scope;
+    }
+
+    /**
+     * The scopes a message of a webhook subscribed to {@code events} can use: those events', plus every game event's
+     * ({@link OutboundEventType#gameEvent()}), which a card may route to the webhook once it is saved.
+     */
     static List<TemplateScope> subscribedScopes(String events) {
-        if (events == null || events.isBlank()) {
-            return List.of();
-        }
-        if (Webhook.ALL_EVENTS.equals(events)) {
-            return TemplateCatalog.allEvents();
-        }
         List<TemplateScope> scopes = new ArrayList<>();
-        for (String wire : events.split(",")) {
-            try {
-                scopes.add(TemplateCatalog.event(wire.trim()));
-            } catch (IllegalArgumentException e) {
-                // a name saved before a rename subscribes to nothing
+        if (Webhook.ALL_EVENTS.equals(events)) {
+            scopes.addAll(TemplateCatalog.allEvents());
+        } else if (events != null && !events.isBlank()) {
+            for (String wire : events.split(",")) {
+                try {
+                    scopes.add(TemplateCatalog.event(wire.trim()));
+                } catch (IllegalArgumentException e) {
+                    // a name saved before a rename subscribes to nothing
+                }
+            }
+        }
+        for (OutboundEventType type : OutboundEventType.values()) {
+            if (type.gameEvent()) {
+                scopes.add(TemplateCatalog.event(type.wireName()));
             }
         }
         return scopes;
