@@ -1,6 +1,10 @@
 package fr.enimaloc.catapult.service.webhook;
 
 import fr.enimaloc.catapult.api.error.ApiProblem;
+import fr.enimaloc.catapult.api.error.TemplateInvalidException;
+import fr.enimaloc.catapult.common.template.Template;
+import fr.enimaloc.catapult.common.template.TemplateProblem;
+import fr.enimaloc.catapult.common.template.TemplateScope;
 import fr.enimaloc.catapult.common.dto.webhook.WebhookCreatedDto;
 import fr.enimaloc.catapult.common.dto.webhook.WebhookDeliveryDto;
 import fr.enimaloc.catapult.common.dto.webhook.WebhookDto;
@@ -25,6 +29,7 @@ import fr.enimaloc.catapult.security.TokenEncryptionService;
 import fr.enimaloc.catapult.service.premium.PremiumService;
 import fr.enimaloc.catapult.service.premium.PremiumUiGate;
 import fr.enimaloc.catapult.service.stream.SessionRecap;
+import fr.enimaloc.catapult.service.template.StreamVariables;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -72,21 +77,22 @@ public class WebhookService {
     private final WebhookEnqueuer enqueuer;
     private final UserAccountRepository users;
     private final GameEventRouteService routes;
+    private final StreamVariables streamVariables;
     private final Clock clock;
 
     @Autowired
     public WebhookService(WebhookRepository webhooks, WebhookDeliveryRepository deliveries, WebhookGate gate,
                           PremiumService premium, PremiumUiGate premiumUi, WebhookUrlGuard urlGuard,
                           TokenEncryptionService encryption, WebhookEnqueuer enqueuer, UserAccountRepository users,
-                          GameEventRouteService routes) {
+                          GameEventRouteService routes, StreamVariables streamVariables) {
         this(webhooks, deliveries, gate, premium, premiumUi, urlGuard, encryption, enqueuer, users, routes,
-                Clock.systemUTC());
+                streamVariables, Clock.systemUTC());
     }
 
     WebhookService(WebhookRepository webhooks, WebhookDeliveryRepository deliveries, WebhookGate gate,
                    PremiumService premium, PremiumUiGate premiumUi, WebhookUrlGuard urlGuard,
                    TokenEncryptionService encryption, WebhookEnqueuer enqueuer, UserAccountRepository users,
-                   GameEventRouteService routes, Clock clock) {
+                   GameEventRouteService routes, StreamVariables streamVariables, Clock clock) {
         this.webhooks = webhooks;
         this.deliveries = deliveries;
         this.gate = gate;
@@ -97,6 +103,7 @@ public class WebhookService {
         this.enqueuer = enqueuer;
         this.users = users;
         this.routes = routes;
+        this.streamVariables = streamVariables;
         this.clock = clock;
     }
 
@@ -211,6 +218,7 @@ public class WebhookService {
 
     /** Validates {@code request} and copies it onto {@code webhook}; a null URL keeps the saved one. */
     private void apply(Webhook webhook, WebhookRequest request) {
+        UserAccount user = webhook.getUser();
         String name = request.name() == null ? "" : request.name().strip();
         if (name.isEmpty() || name.length() > NAME_MAX) {
             throw new ApiProblem(ErrorCode.INVALID, "The name must hold 1 to " + NAME_MAX + " characters");
@@ -231,6 +239,9 @@ public class WebhookService {
                     + " characters");
         }
         String events = events(request.events());
+        if (content != null) {
+            checkDiscordContent(user, content, events);
+        }
         if (request.url() != null) {
             URI uri = urlGuard.validate(request.url());
             webhook.setUrlEnc(encryption.encrypt(uri.toString()));
@@ -240,6 +251,20 @@ public class WebhookService {
         webhook.setFormat(format);
         webhook.setDiscordContent(content);
         webhook.setEvents(events);
+    }
+
+    /**
+     * Refuses a message using a variable no subscribed event has (the union of their scopes, {@code *} every
+     * event, limited to the member's open experiments); a variable of only some of them renders empty for the rest.
+     */
+    private void checkDiscordContent(UserAccount user, String content, String events) {
+        List<TemplateScope> scopes = WebhookBodies.subscribedScopes(events);
+        TemplateScope scope = TemplateScope.union(scopes.toArray(TemplateScope[]::new))
+                .forExperiments(streamVariables.openExperiments(user));
+        List<TemplateProblem> problems = Template.check(content, scope);
+        if (!problems.isEmpty()) {
+            throw TemplateInvalidException.of(problems);
+        }
     }
 
     private static String events(List<String> events) {

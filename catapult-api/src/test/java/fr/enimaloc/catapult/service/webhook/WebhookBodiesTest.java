@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.webhook;
 
+import fr.enimaloc.catapult.common.template.TemplateValues;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.webhook.Webhook;
 import fr.enimaloc.catapult.domain.webhook.WebhookFormat;
@@ -7,6 +8,7 @@ import fr.enimaloc.catapult.event.outbound.OutboundData;
 import fr.enimaloc.catapult.event.outbound.OutboundEvent;
 import fr.enimaloc.catapult.event.outbound.OutboundEventType;
 import fr.enimaloc.catapult.service.stream.SessionRecap;
+import fr.enimaloc.catapult.service.template.StreamVariables;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -16,16 +18,22 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class WebhookBodiesTest {
 
     private static final Instant AT = Instant.parse("2026-11-30T20:15:00Z");
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    WebhookBodies bodies = new WebhookBodies();
+    StreamVariables streamVariables = mock(StreamVariables.class);
+    WebhookBodies bodies = new WebhookBodies(streamVariables);
     UserAccount user;
     UUID deliveryId = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
@@ -34,6 +42,15 @@ class WebhookBodiesTest {
         user = new UserAccount();
         user.setId(UUID.fromString("00000000-0000-0000-0000-0000000000aa"));
         user.setTwitchUsername("Streamer");
+        when(streamVariables.forEvent(eq(user), any())).thenAnswer(invocation -> stream(invocation.getArgument(1)));
+    }
+
+    /** What StreamVariables gives: the event's game when it has one, else the stream's ("Stream game"). */
+    private TemplateValues stream(String eventGame) {
+        return TemplateValues.of(Map.of("GAME_NAME", eventGame == null ? "Stream game" : eventGame,
+                "CATEGORY", "Cat", "TITLE", "Mon live", "ORIGINAL_TITLE", "Live", "DROP_NAME", "", "DROP_END", "",
+                "GUEST_STARS", "", "@GUEST_STARS", "", "CHANNEL", user.getTwitchUsername(),
+                "BASE_URL", "https://catapult.test"), Map.of("HAS_GAME", true, "IS_MATURE", false));
     }
 
     private Webhook webhook(WebhookFormat format, String content) {
@@ -94,7 +111,7 @@ class WebhookBodiesTest {
 
     @Test
     void discordEmbedAndContent() {
-        JsonNode body = render(webhook(WebhookFormat.DISCORD, "On passe sur {{gameName}} !"), categoryChange(), false);
+        JsonNode body = render(webhook(WebhookFormat.DISCORD, "On passe sur {{GAME_NAME}} !"), categoryChange(), false);
 
         assertThat(body.get("content").asString()).isEqualTo("On passe sur Factorio !");
         assertThat(body.get("allowed_mentions").get("parse").isEmpty()).isTrue();
@@ -117,7 +134,7 @@ class WebhookBodiesTest {
 
     @Test
     void discordContentTruncatedAt2000() {
-        JsonNode body = render(webhook(WebhookFormat.DISCORD, "x".repeat(1995) + "{{gameName}}"), categoryChange(), false);
+        JsonNode body = render(webhook(WebhookFormat.DISCORD, "x".repeat(1995) + "{{GAME_NAME}}"), categoryChange(), false);
 
         assertThat(body.get("content").asString()).hasSize(2000);
     }
@@ -159,9 +176,9 @@ class WebhookBodiesTest {
 
     @Test
     void discordAchievementEmbed() {
-        JsonNode embed = render(webhook(WebhookFormat.DISCORD, "{{achievementName}} sur {{gameName}}"), achievement(),
+        JsonNode embed = render(webhook(WebhookFormat.DISCORD, "{{ACHIEVEMENT_NAME}} sur {{GAME_NAME}}"), achievement(),
                 false).get("embeds").get(0);
-        JsonNode body = render(webhook(WebhookFormat.DISCORD, "{{achievementName}} sur {{gameName}}"), achievement(),
+        JsonNode body = render(webhook(WebhookFormat.DISCORD, "{{ACHIEVEMENT_NAME}} sur {{GAME_NAME}}"), achievement(),
                 false);
 
         assertThat(embed.get("title").asString()).isEqualTo("Succès débloqué : Lancement");
@@ -312,9 +329,54 @@ class WebhookBodiesTest {
 
     @Test
     void discordContentCanUseLiveVariables() {
-        JsonNode body = render(webhook(WebhookFormat.DISCORD, "{{summary}} ({{weapon}}) sur {{gameName}}"),
+        JsonNode body = render(webhook(WebhookFormat.DISCORD, "{{SUMMARY}} ({{WEAPON}}) sur {{GAME_NAME}}"),
                 live(OutboundEventType.KILL_SCORED, "Kill"), false);
 
         assertThat(body.get("content").asString()).isEqualTo("Kill (AK-47) sur Counter-Strike");
+    }
+
+    @Test
+    void discordContent_rendersConditionsAndStreamVariables() {
+        Webhook webhook = webhook(WebhookFormat.DISCORD,
+                "{{ GAME }} / {{TITLE}} {{HAS_GAME ? [[sur {{GAME_NAME}}]] : [[rien]]}} "
+                        + "{{IS_MATURE ? [[18+]] : [[tout public]]}}");
+        webhook.setEvents("*");
+
+        JsonNode body = render(webhook, categoryChange(), false);
+
+        assertThat(body.get("content").asString()).isEqualTo("Factorio / Mon live sur Factorio tout public");
+    }
+
+    @Test
+    void discordContent_unionScope_andEmptyElsewhere() {
+        Webhook webhook = webhook(WebhookFormat.DISCORD, "[{{ACHIEVEMENT_NAME}}] {{PREVIOUS_GAME_NAME}}|{{fooBar}}");
+        webhook.setEvents("*");
+
+        JsonNode started = render(webhook,
+                new OutboundEvent(user, OutboundEventType.STREAM_STARTED, AT, new OutboundData.None()), false);
+        JsonNode unlocked = render(webhook, achievement(), false);
+
+        assertThat(started.get("content").asString()).isEqualTo("[] |{{fooBar}}");
+        assertThat(unlocked.get("content").asString()).isEqualTo("[Lancement] |{{fooBar}}");
+    }
+
+    @Test
+    void discordContent_usesTheRaidAndGameEventsUpperSnakeNames() {
+        OutboundEvent raid = new OutboundEvent(user, OutboundEventType.RAIDED_BY_MEMBER, AT, new OutboundData.Raid(
+                "raider_a", "RaiderA", new SessionRecap(List.of(new SessionRecap.Line("Factorio", "Factorio",
+                Duration.ofMinutes(90))), Duration.ofMinutes(90))));
+
+        assertThat(render(webhook(WebhookFormat.DISCORD, "{{RAIDER}} {{SESSION_DURATION}}"), raid, false)
+                .get("content").asString()).startsWith("RaiderA ");
+        assertThat(render(webhook(WebhookFormat.DISCORD, "{{LP_DELTA}} {{CHAMPION}}"), matchEnded("win"), false)
+                .get("content").asString()).isEqualTo("21 Ahri");
+    }
+
+    @Test
+    void channel_isLoginAsIs() {
+        JsonNode body = render(webhook(WebhookFormat.DISCORD, "{{CHANNEL}}"), categoryChange(), false);
+
+        assertThat(body.get("content").asString()).isEqualTo("Streamer");
+        assertThat(body.get("embeds").get(0).get("url").asString()).isEqualTo("https://twitch.tv/streamer");
     }
 }

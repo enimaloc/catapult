@@ -65,6 +65,7 @@ class WebhookServiceTest {
     @Mock WebhookEnqueuer enqueuer;
     @Mock fr.enimaloc.catapult.repository.account.UserAccountRepository users;
     @Mock GameEventRouteService routes;
+    @Mock fr.enimaloc.catapult.service.template.StreamVariables streamVariables;
 
     WebhookService service;
     UserAccount user;
@@ -72,7 +73,7 @@ class WebhookServiceTest {
     @BeforeEach
     void setUp() {
         service = new WebhookService(webhooks, deliveries, gate, premium, premiumUi, urlGuard, encryption, enqueuer,
-                users, routes, Clock.fixed(NOW, ZoneOffset.UTC));
+                users, routes, streamVariables, Clock.fixed(NOW, ZoneOffset.UTC));
         user = new UserAccount();
         user.setId(UUID.randomUUID());
         user.setTwitchUsername("streamer");
@@ -93,7 +94,7 @@ class WebhookServiceTest {
     }
 
     private static WebhookRequest request(String url) {
-        return new WebhookRequest("Discord", url, "DISCORD", List.of("*"), "On passe sur {{gameName}}", true);
+        return new WebhookRequest("Discord", url, "DISCORD", List.of("*"), "On passe sur {{GAME_NAME}}", true);
     }
 
     private Webhook stored(String name) {
@@ -375,7 +376,7 @@ class WebhookServiceTest {
         ArgumentCaptor<OutboundEvent> event = ArgumentCaptor.forClass(OutboundEvent.class);
         verify(enqueuer).enqueue(eq(webhook), event.capture(), eq(true));
         assertThat(event.getValue().type().wireName()).isEqualTo(wire);
-        assertThat(new WebhookBodies().render(webhook, event.getValue(), UUID.randomUUID(), true)).isNotBlank();
+        assertThat(new WebhookBodies(streamVariables).render(webhook, event.getValue(), UUID.randomUUID(), true)).isNotBlank();
     }
 
     @Test
@@ -390,5 +391,54 @@ class WebhookServiceTest {
     void theProposedSubscriptionListHasNoGameEvent() {
         assertThat(service.stateIfEnabled(user).eventTypes()).contains("stream.started")
                 .doesNotContain("achievement.unlocked", "stats.changed", "stats.threshold_crossed");
+    }
+
+    private static WebhookRequest discord(List<String> events, String content) {
+        return new WebhookRequest("Discord", URL, "DISCORD", events, content, true);
+    }
+
+    @Test
+    void discordContent_unionScope_acceptsAVariableOfOneEvent_withStar() {
+        service.create(user, discord(List.of("*"), "{{ACHIEVEMENT_NAME}} {{HAS_GAME ? [[a]] : [[b]]}}"));
+
+        verify(webhooks).save(any());
+    }
+
+    @Test
+    void discordContent_unionScope_ofTheSubscribedEventsOnly() {
+        assertThatThrownBy(() -> service.create(user, discord(List.of("stream.started"), "{{ACHIEVEMENT_NAME}}")))
+                .isInstanceOfSatisfying(fr.enimaloc.catapult.api.error.TemplateInvalidException.class,
+                        e -> assertThat(e.problems()).singleElement().satisfies(p -> {
+                            assertThat(p.path()).isNull();
+                            assertThat(p.problem().name()).isEqualTo("ACHIEVEMENT_NAME");
+                            assertThat(p.problem().start()).isZero();
+                        }));
+    }
+
+    @Test
+    void discordContent_refusesUnknown_withPosition() {
+        assertThatThrownBy(() -> service.update(user, stored("Discord").getId(),
+                discord(List.of("*"), "salut {{FOO_BAR}}")))
+                .isInstanceOfSatisfying(fr.enimaloc.catapult.api.error.TemplateInvalidException.class,
+                        e -> assertThat(e.problems().getFirst().problem().start()).isEqualTo(6));
+    }
+
+    @Test
+    void discordContent_experimentVariables_onlyWhenOpen() {
+        assertThatThrownBy(() -> service.create(user, discord(List.of("*"), "{{DROP_NAME}}")))
+                .isInstanceOf(fr.enimaloc.catapult.api.error.TemplateInvalidException.class);
+
+        org.mockito.Mockito.when(streamVariables.openExperiments(user))
+                .thenReturn(java.util.Set.of(fr.enimaloc.catapult.common.template.TemplateCatalog.DROPS_EXPERIMENT));
+        service.create(user, discord(List.of("*"), "{{DROP_NAME}}"));
+    }
+
+    @Test
+    void everyOutboundEventHasATemplateScope() {
+        for (OutboundEventType type : OutboundEventType.values()) {
+            assertThat(fr.enimaloc.catapult.common.template.TemplateCatalog.event(type.wireName())).isNotNull();
+        }
+        assertThat(fr.enimaloc.catapult.common.template.TemplateCatalog.allEvents())
+                .hasSize(OutboundEventType.values().length);
     }
 }

@@ -61,7 +61,7 @@
         <div class="webhook-discord-only hidden">
             <label><span th:text="#{channel.webhooks.discord_content}">Message au-dessus de l'embed</span>
                 <textarea name="discordContent" maxlength="2000" rows="3"></textarea></label>
-            <p class="webhook-help" th:text="#{channel.webhooks.discord_content.help}">Variables : {{gameName}}…</p>
+            <p class="webhook-help" th:text="#{channel.webhooks.discord_content.help}">Variables : {{GAME_NAME}}…</p>
         </div>
         <div class="webhook-form-actions">
             <mdui-button id="webhook-cancel" variant="text" th:text="#{channel.webhooks.cancel}">Annuler</mdui-button>

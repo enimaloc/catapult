@@ -161,6 +161,20 @@ class ApiChannelWebhooksControllerTest {
     }
 
     @Test
+    void create_withAnUnknownDiscordVariable_is400TemplateInvalidWithItsProblems() throws Exception {
+        when(service.create(owner, REQUEST)).thenThrow(fr.enimaloc.catapult.api.error.TemplateInvalidException.of(
+                List.of(new fr.enimaloc.catapult.common.template.TemplateProblem(
+                        fr.enimaloc.catapult.common.template.TemplateProblem.Code.UNKNOWN_VARIABLE, 6, 9, "FOO_BAR"))));
+
+        mvc.perform(json(post(base()), BODY, owner))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("template_invalid"))
+                .andExpect(jsonPath("$.problems[0].name").value("FOO_BAR"))
+                .andExpect(jsonPath("$.problems[0].start").value(6))
+                .andExpect(jsonPath("$.problems[0].path").doesNotExist());
+    }
+
+    @Test
     void deletingAUsedWebhookAnswers409WithItsUsages() throws Exception {
         org.mockito.Mockito.doThrow(new fr.enimaloc.catapult.api.error.ApiProblem(
                 fr.enimaloc.catapult.common.error.ErrorCode.WEBHOOK_IN_USE, "In use", java.util.Map.of("usages",

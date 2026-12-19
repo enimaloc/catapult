@@ -1,5 +1,9 @@
 package fr.enimaloc.catapult.service.webhook;
 
+import fr.enimaloc.catapult.common.template.Template;
+import fr.enimaloc.catapult.common.template.TemplateCatalog;
+import fr.enimaloc.catapult.common.template.TemplateScope;
+import fr.enimaloc.catapult.common.template.TemplateValues;
 import fr.enimaloc.catapult.domain.webhook.Webhook;
 import fr.enimaloc.catapult.domain.webhook.WebhookFormat;
 import fr.enimaloc.catapult.event.outbound.GameEventVariables;
@@ -7,12 +11,16 @@ import fr.enimaloc.catapult.event.outbound.OutboundData;
 import fr.enimaloc.catapult.event.outbound.OutboundEvent;
 import fr.enimaloc.catapult.event.outbound.OutboundEventType;
 import fr.enimaloc.catapult.service.stream.SessionRecap;
+import fr.enimaloc.catapult.service.template.EventMessageValues;
+import fr.enimaloc.catapult.service.template.StreamVariables;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -33,6 +41,11 @@ public class WebhookBodies {
     private static final String TEST_MARK = "[test] ";
 
     private final JsonMapper json = JsonMapper.builder().build();
+    private final StreamVariables streamVariables;
+
+    public WebhookBodies(StreamVariables streamVariables) {
+        this.streamVariables = streamVariables;
+    }
 
     public String render(Webhook webhook, OutboundEvent event, UUID deliveryId, boolean test) {
         ObjectNode body = webhook.getFormat() == WebhookFormat.DISCORD
@@ -153,8 +166,8 @@ public class WebhookBodies {
     private ObjectNode discord(Webhook webhook, OutboundEvent event, boolean test) {
         ObjectNode body = json.createObjectNode();
         if (webhook.getDiscordContent() != null && !webhook.getDiscordContent().isBlank()) {
-            String content = render(webhook.getDiscordContent(), variables(event));
-            body.put("content", content.length() > DISCORD_CONTENT_MAX ? content.substring(0, DISCORD_CONTENT_MAX) : content);
+            String content = Template.parse(webhook.getDiscordContent(), true).render(values(webhook, event));
+            body.put("content", truncate(content, DISCORD_CONTENT_MAX));
         }
         ObjectNode embed = body.putArray("embeds").addObject();
         embed.put("title", (test ? TEST_MARK : "") + title(event));
@@ -292,89 +305,64 @@ public class WebhookBodies {
         };
     }
 
-    /** The variables a Discord message may use: the same names as the event's Twitchat variables. */
-    static Map<String, String> variables(OutboundEvent event) {
-        Map<String, String> variables = new LinkedHashMap<>();
-        variables.put("channel", login(event));
-        variables.put("gameName", "");
-        variables.put("previousGameName", "");
-        variables.put("raider", "");
-        variables.put("games", "");
-        variables.put("sessionDuration", "");
-        variables.put("provider", "");
-        variables.put("achievementName", "");
-        variables.put("achievementDescription", "");
-        variables.put("rarity", "");
-        variables.put("points", "");
-        variables.put("statName", "");
-        variables.put("oldValue", "");
-        variables.put("newValue", "");
-        variables.put("threshold", "");
-        variables.put("result", "");
-        variables.put("summary", "");
-        for (String key : GameEventVariables.MATCH_DETAIL_VARIABLES) {
-            variables.put(key, "");
+    /**
+     * What a Discord message is rendered with: the stream's values, then the event's own. A variable of any event the
+     * webhook subscribes to (or of this one) that the event doesn't carry is empty; any other name stays as typed.
+     */
+    private TemplateValues values(Webhook webhook, OutboundEvent event) {
+        Map<String, String> own = eventVariables(event);
+        List<TemplateScope> scopes = new ArrayList<>(subscribedScopes(webhook.getEvents()));
+        scopes.add(TemplateCatalog.event(event.type().wireName()));
+        return new EventMessageValues(streamVariables.forEvent(event.user(), EventMessageValues.game(own)), own,
+                TemplateScope.union(scopes.toArray(TemplateScope[]::new)));
+    }
+
+    /** The scopes of the events {@code events} ({@link Webhook#getEvents()}) subscribes to; none when null. */
+    static List<TemplateScope> subscribedScopes(String events) {
+        if (events == null || events.isBlank()) {
+            return List.of();
         }
+        if (Webhook.ALL_EVENTS.equals(events)) {
+            return TemplateCatalog.allEvents();
+        }
+        List<TemplateScope> scopes = new ArrayList<>();
+        for (String wire : events.split(",")) {
+            try {
+                scopes.add(TemplateCatalog.event(wire.trim()));
+            } catch (IllegalArgumentException e) {
+                // a name saved before a rename subscribes to nothing
+            }
+        }
+        return scopes;
+    }
+
+    /** The variables the event itself carries, by their template names. */
+    static Map<String, String> eventVariables(OutboundEvent event) {
+        Map<String, String> variables = new LinkedHashMap<>();
         switch (event.data()) {
             case OutboundData.CategoryChange change -> {
-                variables.put("gameName", nullToEmpty(change.game().name()));
-                variables.put("previousGameName", change.previous() == null ? "" : nullToEmpty(change.previous().name()));
+                variables.put("GAME_NAME", nullToEmpty(change.game().name()));
+                variables.put("PREVIOUS_GAME_NAME", change.previous() == null ? "" : nullToEmpty(change.previous().name()));
             }
             case OutboundData.Raid raid -> {
-                variables.put("raider", nullToEmpty(raid.raiderDisplayName()));
-                variables.put("games", raid.recap().gamesText());
-                variables.put("sessionDuration", SessionRecap.format(raid.recap().total()));
+                variables.put("RAIDER", nullToEmpty(raid.raiderDisplayName()));
+                variables.put("GAMES", raid.recap().gamesText());
+                variables.put("SESSION_DURATION", SessionRecap.format(raid.recap().total()));
             }
-            case OutboundData.AchievementUnlocked unlocked -> variables.putAll(camelCase(GameEventVariables.of(unlocked)));
-            case OutboundData.StatChanged changed -> variables.putAll(camelCase(GameEventVariables.of(changed)));
-            case OutboundData.ThresholdCrossed crossed -> variables.putAll(camelCase(GameEventVariables.of(crossed)));
-            case OutboundData.MatchEnded ended -> variables.putAll(camelCase(GameEventVariables.of(ended)));
-            case OutboundData.LiveGameEvent live -> camelCase(GameEventVariables.of(live))
-                    // a detail key never replaces the channel
-                    .forEach((key, value) -> {
-                        if (!key.equals("channel")) {
-                            variables.put(key, value);
-                        }
-                    });
+            case OutboundData.AchievementUnlocked unlocked -> variables.putAll(GameEventVariables.of(unlocked));
+            case OutboundData.StatChanged changed -> variables.putAll(GameEventVariables.of(changed));
+            case OutboundData.ThresholdCrossed crossed -> variables.putAll(GameEventVariables.of(crossed));
+            case OutboundData.MatchEnded ended -> variables.putAll(GameEventVariables.of(ended));
+            case OutboundData.LiveGameEvent live -> variables.putAll(GameEventVariables.of(live));
             case OutboundData.None none -> {
-                // only the channel
+                // nothing of its own
             }
         }
         return variables;
     }
 
-    /**
-     * The game event's variables under the names Discord messages still use ({@code LP_DELTA} → {@code lpDelta}).
-     * Bridge for legacy camelCase names until Discord messages use the shared template language.
-     */
-    private static Map<String, String> camelCase(Map<String, String> variables) {
-        Map<String, String> named = new LinkedHashMap<>();
-        variables.forEach((name, value) -> {
-            StringBuilder out = new StringBuilder();
-            boolean upper = false;
-            for (char ch : name.toCharArray()) {
-                if (ch == '_') {
-                    upper = true;
-                } else {
-                    out.append(upper ? ch : Character.toLowerCase(ch));
-                    upper = false;
-                }
-            }
-            named.put(out.toString(), value);
-        });
-        return named;
-    }
-
     private static String name(OutboundData.GameRef game) {
         return game == null ? "" : nullToEmpty(game.name());
-    }
-
-    private static String render(String template, Map<String, String> variables) {
-        String out = template;
-        for (Map.Entry<String, String> variable : variables.entrySet()) {
-            out = out.replace("{{" + variable.getKey() + "}}", variable.getValue());
-        }
-        return out;
     }
 
     private static String gameName(OutboundEvent event) {
