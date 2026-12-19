@@ -16,9 +16,9 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Runs V146 on a real Postgres: every stored text converted to the shared template language, once. */
+/** Runs V148 on a real Postgres: every stored text converted to the shared template language, once. */
 @Testcontainers
-class V146TemplateLanguageMigrationTest {
+class V148TemplateLanguageMigrationTest {
 
     @Container
     private static final PostgreSQLContainer POSTGRES =
@@ -27,7 +27,7 @@ class V146TemplateLanguageMigrationTest {
     private static UUID account(JdbcTemplate jdbc) {
         UUID user = UUID.randomUUID();
         jdbc.update("INSERT INTO user_account (id, twitch_id, twitch_username, created_at, updated_at) "
-                + "VALUES (?, ?, 'login', now(), now())", user, "v146-" + user);
+                + "VALUES (?, ?, 'login', now(), now())", user, "v148-" + user);
         return user;
     }
 
@@ -56,7 +56,7 @@ class V146TemplateLanguageMigrationTest {
         DriverManagerDataSource dataSource =
                 new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
         Flyway.configure().dataSource(dataSource).cleanDisabled(false).load().clean();
-        Flyway.configure().dataSource(dataSource).target("145").load().migrate();
+        Flyway.configure().dataSource(dataSource).target("147").load().migrate();
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         UUID user = account(jdbc);
         jdbc.update("INSERT INTO user_settings (user_id, title_template, no_game_title, incomplete_fallback_title) "
@@ -80,7 +80,7 @@ class V146TemplateLanguageMigrationTest {
 
         MigrateResult first = Flyway.configure().dataSource(dataSource).load().migrate();
 
-        assertThat(first.migrations).anySatisfy(m -> assertThat(m.version).isEqualTo("146"));
+        assertThat(first.migrations).anySatisfy(m -> assertThat(m.version).isEqualTo("148"));
         Map<String, Object> settings = jdbc.queryForMap("SELECT title_template, no_game_title, "
                 + "incomplete_fallback_title FROM user_settings WHERE user_id = ?", user);
         assertThat(settings.get("title_template")).isEqualTo("{{GAME}} - \\{{ GAME }}");

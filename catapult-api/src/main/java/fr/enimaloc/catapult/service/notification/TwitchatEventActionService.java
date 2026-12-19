@@ -253,7 +253,7 @@ public class TwitchatEventActionService {
 
     /**
      * A legacy preset's texts in the template language: written with the old event names, they render as they did
-     * (V146 converted the stored payloads, the presets of accounts not initialized yet are converted here).
+     * (V148 converted the stored payloads, the presets of accounts not initialized yet are converted here).
      */
     private static Map<String, Object> converted(UserAccount user, TwitchatNotificationEventType type,
                                                  Map<String, Object> preset) {

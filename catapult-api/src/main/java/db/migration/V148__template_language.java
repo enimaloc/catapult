@@ -25,9 +25,9 @@ import java.util.function.Function;
  * and logged, without its content. Runs once like any versioned migration: converting a text twice would escape it
  * twice.
  */
-public class V146__template_language extends BaseJavaMigration {
+public class V148__template_language extends BaseJavaMigration {
 
-    private static final Logger log = LoggerFactory.getLogger(V146__template_language.class);
+    private static final Logger log = LoggerFactory.getLogger(V148__template_language.class);
 
     /** The longest title template, Discord message and Twitchat data the columns and the saves accept. */
     private static final int TITLE_MAX = 500;
@@ -44,8 +44,8 @@ public class V146__template_language extends BaseJavaMigration {
         }
         convert(connection, "game_binding", "id", "title", null, (text, row, key) -> title(text));
         convert(connection, "custom_binding", "id", "title", null, (text, row, key) -> title(text));
-        convert(connection, "twitchat_event_action", "id", "data_json", "event_type", V146__template_language::twitchat);
-        convert(connection, "webhook", "id", "discord_content", "events", V146__template_language::discord);
+        convert(connection, "twitchat_event_action", "id", "data_json", "event_type", V148__template_language::twitchat);
+        convert(connection, "webhook", "id", "discord_content", "events", V148__template_language::discord);
     }
 
     /** What a text becomes, given its row's {@code context} column and key; empty when it stays as it is. */

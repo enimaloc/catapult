@@ -12,7 +12,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * The live stream of a channel as the event messages see it, see V145. A flag is false when it is not known (a
+ * The live stream of a channel as the event messages see it, see V147. A flag is false when it is not known (a
  * category changed by hand says nothing of the binding applied).
  */
 @Entity

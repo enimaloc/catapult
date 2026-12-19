@@ -16,7 +16,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** V144's wider line column and the token table's uniqueness, which the H2 tests never execute. */
+/** V146's wider line column and the token table's uniqueness, which the H2 tests never execute. */
 @Testcontainers
 class GsiMigrationTest {
 
