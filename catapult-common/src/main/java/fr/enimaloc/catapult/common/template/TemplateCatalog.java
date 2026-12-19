@@ -62,6 +62,7 @@ public final class TemplateCatalog {
             Map.entry("RAIDER", "SomeStreamer"),
             Map.entry("GAMES", "Elden Ring, Hades"),
             Map.entry("SESSION_DURATION", "2h15"),
+            Map.entry("PREMIUM_HINT", "Full history with Catapult Premium."),
             Map.entry("PROVIDER", "steam"),
             Map.entry("ACHIEVEMENT_NAME", "Elden Lord"),
             Map.entry("ACHIEVEMENT_DESCRIPTION", "Achieved the Elden Lord ending"),
@@ -118,11 +119,17 @@ public final class TemplateCatalog {
     /** What every live game event (Game State Integration) carries before its own detail. */
     private static final List<String> LIVE = List.of("PROVIDER", "SUMMARY");
 
-    /** An event: its Twitchat key, its outbound wire name and the variables it adds to the stream's. */
-    private record Event(String twitchatKey, String wire, List<String> own) {
+    /**
+     * An event: its Twitchat key, its outbound wire name (its scope's name for an event only Twitchat gets) and the
+     * variables it adds to the stream's.
+     */
+    private record Event(String twitchatKey, String wire, List<String> own, boolean twitchatOnly) {
+        Event(String twitchatKey, String wire, List<String> own) {
+            this(twitchatKey, wire, own, false);
+        }
     }
 
-    /** In the order the events are shown; the notification is Twitchat's only. */
+    /** In the order the events are shown; the notification and the raid from outside Catapult are Twitchat's only. */
     private static final List<Event> EVENTS = List.of(
             new Event("CATEGORY_CHANGED_BY_CATAPULT", "category.changed_by_catapult", List.of("PREVIOUS_GAME_NAME")),
             new Event("CATEGORY_CHANGED_MANUALLY", "category.changed_manually", List.of("PREVIOUS_GAME_NAME")),
@@ -131,8 +138,10 @@ public final class TemplateCatalog {
             new Event("BOT_DISABLED", "bot.disabled", List.of()),
             new Event("NO_GAME_DETECTED", "game.none_detected", List.of()),
             new Event("NOTIFICATION", "notification", List.of("NOTIFICATION_TITLE", "NOTIFICATION_BODY",
-                    "NOTIFICATION_URL", "NOTIFICATION_LABEL")),
+                    "NOTIFICATION_URL", "NOTIFICATION_LABEL"), true),
             new Event("RAIDED_BY_MEMBER", "raid.received_from_member", List.of("RAIDER", "GAMES", "SESSION_DURATION")),
+            new Event("RAIDED_BY_EXTERNAL", "raid.received_from_external",
+                    List.of("RAIDER", "GAMES", "SESSION_DURATION", "PREMIUM_HINT"), true),
             new Event("ACHIEVEMENT_UNLOCKED", "achievement.unlocked", List.of("PROVIDER", "ACHIEVEMENT_NAME",
                     "ACHIEVEMENT_DESCRIPTION", "RARITY", "POINTS")),
             new Event("STAT_CHANGED", "stats.changed", STAT),
@@ -161,8 +170,9 @@ public final class TemplateCatalog {
             live("BUILDING_LOST", "building.lost", "BUILDING"),
             live("BUYBACK_USED", "buyback.used"));
 
-    private static final String NOTIFICATION_WIRE = "notification";
     private static final Map<String, TemplateScope> BY_WIRE = new LinkedHashMap<>();
+    /** The scopes of the events only Twitchat gets: no webhook subscribes to them. */
+    private static final Set<String> TWITCHAT_ONLY_WIRES = new HashSet<>();
     private static final Map<String, String> WIRE_BY_TWITCHAT = new LinkedHashMap<>();
     private static final Map<String, List<String>> OWN_BY_TWITCHAT = new LinkedHashMap<>();
 
@@ -174,12 +184,15 @@ public final class TemplateCatalog {
             BY_WIRE.put(event.wire(), new TemplateScope("event:" + event.wire(), variables, STREAM_CONDITIONS, true));
             WIRE_BY_TWITCHAT.put(event.twitchatKey(), event.wire());
             OWN_BY_TWITCHAT.put(event.twitchatKey(), event.own());
+            if (event.twitchatOnly()) TWITCHAT_ONLY_WIRES.add(event.wire());
         }
     }
 
     /**
      * The variable names of the event messages before this language (camelCase), and what they are now. Only the
      * names an event knew; {@code title}, {@code body}, {@code ctaUrl} and {@code ctaLabel} were the notification's.
+     * The raid from outside Catapult's ({@code raider}, {@code games}, {@code sessionDuration}, {@code premiumHint})
+     * came after this language was designed but shipped before it, so they are legacy names too.
      */
     public static final Map<String, String> LEGACY_EVENT_NAMES = legacyEventNames();
 
@@ -229,10 +242,15 @@ public final class TemplateCatalog {
         return OWN_BY_TWITCHAT.getOrDefault(twitchatKey, List.of());
     }
 
-    /** Every outbound event's scope, in order: the ones a webhook can subscribe to (no notification). */
+    /** Every outbound event's scope, in order: the ones a webhook can subscribe to (none only Twitchat gets). */
     public static List<TemplateScope> allEvents() {
-        return BY_WIRE.entrySet().stream().filter(entry -> !entry.getKey().equals(NOTIFICATION_WIRE))
+        return BY_WIRE.entrySet().stream().filter(entry -> !TWITCHAT_ONLY_WIRES.contains(entry.getKey()))
                 .map(Map.Entry::getValue).toList();
+    }
+
+    /** The scope of every event, Twitchat's only ones included, in order. */
+    public static List<TemplateScope> allTwitchatEvents() {
+        return List.copyOf(BY_WIRE.values());
     }
 
     private static Event live(String twitchatKey, String wire, String... detail) {

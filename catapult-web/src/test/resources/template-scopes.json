@@ -2435,4 +2435,75 @@
     "experiment" : "stream.title.guest_stars"
   } ],
   "conditionsAllowed" : true
+}, {
+  "id" : "event:raid.received_from_external",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "RAIDER",
+    "experiment" : null
+  }, {
+    "name" : "GAMES",
+    "experiment" : null
+  }, {
+    "name" : "SESSION_DURATION",
+    "experiment" : null
+  }, {
+    "name" : "PREMIUM_HINT",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
 } ]

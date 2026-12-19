@@ -68,10 +68,11 @@ public final class TwitchatDefaultPayloads {
             Map.entry(TwitchatNotificationEventType.RAIDED_BY_MEMBER, new TwitchatDefaultPayload(
                     "Pendant sa session de stream, {{RAIDER}} a joué à :\n{{GAMES}}", "message", "raid", "Catapult",
                     new LinkedHashMap<>())),
-            // Same lines, but approximate (read from Helix): {{premiumHint}} is empty unless a premium upsell applies.
+            // Same lines, but approximate (read from Helix): {{PREMIUM_HINT}} is empty unless a premium upsell applies.
             Map.entry(TwitchatNotificationEventType.RAIDED_BY_EXTERNAL, new TwitchatDefaultPayload(
-                    "Pendant sa session de stream, {{raider}} a joué à :\n{{games}}\nDonnées approximatives : {{raider}} n'utilise pas Catapult, propose-lui d'essayer ! {{premiumHint}}", "message", "raid", "Catapult",
-                    new LinkedHashMap<>())),
+                    "Pendant sa session de stream, {{RAIDER}} a joué à :\n{{GAMES}}\nDonnées approximatives : "
+                            + "{{RAIDER}} n'utilise pas Catapult, propose-lui d'essayer ! {{PREMIUM_HINT}}",
+                    "message", "raid", "Catapult", new LinkedHashMap<>())),
             Map.entry(TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED, new TwitchatDefaultPayload(
                     "{{ACHIEVEMENT_NAME}} débloqué sur {{GAME_NAME}} !", "message", "achievement", "Catapult",
                     new LinkedHashMap<>())),

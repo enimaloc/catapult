@@ -151,7 +151,8 @@ class TwitchatEventFormsTest {
             assertThat(helpNames(item)).as(item.value()).doesNotContain("GUEST_STARS");
             assertThat(helpNames(open.items().get(i))).as(item.value()).contains("GUEST_STARS", "@GUEST_STARS");
         }
-        assertThat(helpNames(closed.items().get(8))).contains("ACHIEVEMENT_NAME");
+        assertThat(helpNames(closed.items().get(9))).contains("ACHIEVEMENT_NAME");
+        assertThat(helpNames(closed.items().get(8))).contains("RAIDER", "PREMIUM_HINT");
     }
 
     @Test

@@ -432,11 +432,11 @@ class MockAdminControllerTest {
                 .andExpect(flash().attribute("twitchatResult", "1 payload(s) envoyé(s) à Twitchat."));
 
         verify(mockApiService).dispatchTwitchatEvent("RAIDED_BY_EXTERNAL", Map.of(
-                "gameName", "", "previousGameName", "",
-                "raider", "MockExternalRaider",
-                "games", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)",
-                "sessionDuration", "3h30",
-                "premiumHint", "Historique complet avec Catapult Premium."));
+                "GAME_NAME", "", "PREVIOUS_GAME_NAME", "",
+                "RAIDER", "MockExternalRaider",
+                "GAMES", "- Factorio (Factorio) (2h30)\n- Just Chatting (1h)",
+                "SESSION_DURATION", "3h30",
+                "PREMIUM_HINT", "Historique complet avec Catapult Premium."));
     }
 
     @Test

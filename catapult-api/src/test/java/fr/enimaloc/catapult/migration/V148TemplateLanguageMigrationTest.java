@@ -75,6 +75,11 @@ class V148TemplateLanguageMigrationTest {
                         + "\"{{gameName}}\": \"{{action:BIND_GAME_CATEGORY}}\", \"n\": 1.50}");
         UUID started = payload(jdbc, user, "STREAM_STARTED", 0, "{\"message\":\"{{gameName}} \\\\{{TITLE}}\"}");
         UUID plain = payload(jdbc, user, "BOT_ENABLED", 0, "{\"message\":\"no template\"}");
+        // the payload V145 seeds, with the names of its time
+        UUID external = payload(jdbc, user, "RAIDED_BY_EXTERNAL", 0, "{\"message\":\"Pendant sa session de stream, "
+                + "{{raider}} a joué à :\\n{{games}}\\nDonnées approximatives : {{raider}} n'utilise pas Catapult, "
+                + "propose-lui d'essayer ! {{premiumHint}}\",\"style\":\"message\",\"icon\":\"raid\","
+                + "\"user\":{\"name\":\"Catapult\"},\"actions\":[]}");
         UUID discord = webhook(jdbc, user, "match.ended", "{{channel}}: {{result}} {{previousGameName}}{{GAME}}");
         UUID all = webhook(jdbc, user, "*", "{{previousGameName}} {{fooBar}}");
 
@@ -100,6 +105,11 @@ class V148TemplateLanguageMigrationTest {
                 .isEqualTo("{\"message\":\"{{gameName}} \\\\{{TITLE}}\"}");
         assertThat(text(jdbc, "SELECT data_json FROM twitchat_event_action WHERE id = ?", plain))
                 .isEqualTo("{\"message\":\"no template\"}");
+        assertThat(text(jdbc, "SELECT data_json FROM twitchat_event_action WHERE id = ?", external))
+                .isEqualTo("{\"message\":\"Pendant sa session de stream, {{RAIDER}} a joué à :\\n{{GAMES}}\\n"
+                        + "Données approximatives : {{RAIDER}} n'utilise pas Catapult, propose-lui d'essayer ! "
+                        + "{{PREMIUM_HINT}}\",\"style\":\"message\",\"icon\":\"raid\","
+                        + "\"user\":{\"name\":\"Catapult\"},\"actions\":[]}");
         assertThat(text(jdbc, "SELECT discord_content FROM webhook WHERE id = ?", discord))
                 .isEqualTo("{{CHANNEL}}: {{RESULT}} \\{{GAME}}");
         assertThat(text(jdbc, "SELECT discord_content FROM webhook WHERE id = ?", all))

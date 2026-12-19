@@ -81,9 +81,8 @@ public final class LegacyTemplates {
 
     /** An action token as Twitchat payloads get them (a UUID), to check a conversion with. */
     private static final String SAMPLE_TOKEN = "3f2a9c1e-8b7d-4e6f-a5c4-0d1e2f3a4b5c";
-    /** Every name of every event, Twitchat's notification included: a converted event text is checked with them. */
-    private static final TemplateScope EVERY_EVENT = TemplateScope.union(Stream.concat(
-            TemplateCatalog.allEvents().stream(), Stream.of(TemplateCatalog.event("notification")))
+    /** Every name of every event, Twitchat's own included: a converted event text is checked with them. */
+    private static final TemplateScope EVERY_EVENT = TemplateScope.union(TemplateCatalog.allTwitchatEvents().stream()
             .toArray(TemplateScope[]::new));
 
     private LegacyTemplates() {
@@ -580,6 +579,9 @@ public final class LegacyTemplates {
                 Map.entry("NO_GAME_DETECTED", List.of()),
                 Map.entry("NOTIFICATION", List.of("title", "body", "ctaUrl", "ctaLabel")),
                 Map.entry("RAIDED_BY_MEMBER", List.of("raider", "games", "sessionDuration")),
+                // Added to dev after this language was designed but shipped before it: its seeded and
+                // saved payloads use these camelCase names, so they are converted like the older events'.
+                Map.entry("RAIDED_BY_EXTERNAL", List.of("raider", "games", "sessionDuration", "premiumHint")),
                 Map.entry("ACHIEVEMENT_UNLOCKED", List.of("gameName", "provider", "achievementName",
                         "achievementDescription", "rarity", "points")),
                 Map.entry("STAT_CHANGED", List.of("gameName", "provider", "statName", "oldValue", "newValue")),

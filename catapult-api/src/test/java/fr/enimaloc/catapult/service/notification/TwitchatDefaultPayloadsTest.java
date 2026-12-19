@@ -63,7 +63,7 @@ class TwitchatDefaultPayloadsTest {
     void raidedByExternal_isAnApproximateMessageWithoutAction() {
         var payload = TwitchatDefaultPayloads.DEFAULTS.get(TwitchatNotificationEventType.RAIDED_BY_EXTERNAL);
 
-        assertThat(payload.message()).isEqualTo("Pendant sa session de stream, {{raider}} a joué à :\n{{games}}\nDonnées approximatives : {{raider}} n'utilise pas Catapult, propose-lui d'essayer ! {{premiumHint}}");
+        assertThat(payload.message()).isEqualTo("Pendant sa session de stream, {{RAIDER}} a joué à :\n{{GAMES}}\nDonnées approximatives : {{RAIDER}} n'utilise pas Catapult, propose-lui d'essayer ! {{PREMIUM_HINT}}");
         assertThat(payload.style()).isEqualTo("message");
         assertThat(payload.icon()).isEqualTo("raid");
         assertThat(payload.authorName()).isEqualTo("Catapult");

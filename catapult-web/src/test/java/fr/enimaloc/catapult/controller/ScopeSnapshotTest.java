@@ -33,12 +33,12 @@ class ScopeSnapshotTest {
     private static final Path SNAPSHOT = Path.of("src/test/resources/template-scopes.json");
     private static final JsonMapper JSON = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build();
 
-    /** The title (every experiment open, conditions allowed), then every event, the notification included. */
+    /** The title (every experiment open, conditions allowed), then every event, then the ones only Twitchat gets. */
     static List<TemplateScope> catalogue() {
         List<TemplateScope> scopes = new ArrayList<>();
         scopes.add(TemplateCatalog.TITLE);
         scopes.addAll(TemplateCatalog.allEvents());
-        scopes.add(TemplateCatalog.event("notification"));
+        TemplateCatalog.allTwitchatEvents().stream().filter(scope -> !scopes.contains(scope)).forEach(scopes::add);
         return scopes;
     }
 

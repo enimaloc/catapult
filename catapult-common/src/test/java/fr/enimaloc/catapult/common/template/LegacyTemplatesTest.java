@@ -345,7 +345,7 @@ class LegacyTemplatesTest {
         LegacyTemplates.DISCORD_NAMES.stream().filter(name -> !TemplateCatalog.LEGACY_EVENT_NAMES.containsKey(name))
                 .forEach(missing::add);
         for (String event : List.of("CATEGORY_CHANGED_BY_CATAPULT", "NOTIFICATION", "RAIDED_BY_MEMBER",
-                "MATCH_ENDED", "KILL_SCORED", "BOMB_PLANTED", "TIP_RECEIVED")) {
+                "RAIDED_BY_EXTERNAL", "MATCH_ENDED", "KILL_SCORED", "BOMB_PLANTED", "TIP_RECEIVED")) {
             TemplateScope scope = TemplateCatalog.eventForTwitchat(event);
             LegacyTemplates.twitchatNames(event).forEach(name -> {
                 String renamed = TemplateCatalog.LEGACY_EVENT_NAMES.get(name);
@@ -353,5 +353,25 @@ class LegacyTemplatesTest {
             });
         }
         assertThat(missing).isEmpty();
+    }
+
+    @Test
+    void theSeededPayloadOfTheRaidFromOutsideCatapult_sendsTheSameText() {
+        // the message V145 seeds, with the names of its time
+        String legacy = "Pendant sa session de stream, {{raider}} a joué à :\n{{games}}\nDonnées approximatives : "
+                + "{{raider}} n'utilise pas Catapult, propose-lui d'essayer ! {{premiumHint}}";
+        Set<String> oldNames = LegacyTemplates.twitchatNames("RAIDED_BY_EXTERNAL");
+
+        Optional<String> converted = LegacyTemplates.convertEvent(legacy, oldNames);
+
+        assertThat(oldNames).contains("raider", "games", "sessionDuration", "premiumHint");
+        assertThat(converted).contains("Pendant sa session de stream, {{RAIDER}} a joué à :\n{{GAMES}}\nDonnées "
+                + "approximatives : {{RAIDER}} n'utilise pas Catapult, propose-lui d'essayer ! {{PREMIUM_HINT}}");
+        Map<String, String> values = Map.of("raider", "Foo", "games", "- Factorio (1h)", "sessionDuration", "1h",
+                "premiumHint", "Historique complet avec Catapult Premium.");
+        Map<String, String> now = new HashMap<>();
+        values.forEach((name, value) -> now.put(TemplateCatalog.LEGACY_EVENT_NAMES.get(name), value));
+        assertThat(Template.parse(converted.get(), true).render(TemplateValues.of(now, Map.of())))
+                .isEqualTo(LegacyTemplates.legacyEvent(legacy, values, token -> token));
     }
 }

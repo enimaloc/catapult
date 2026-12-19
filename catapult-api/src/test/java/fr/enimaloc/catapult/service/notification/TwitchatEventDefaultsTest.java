@@ -35,7 +35,7 @@ class TwitchatEventDefaultsTest {
     @Test
     void raidedByExternalChatMessage_warnsTheDataIsApproximate() {
         assertThat(TwitchatEventDefaults.chatMessage(RAIDED_BY_EXTERNAL)).isEqualTo(Map.of(
-                "message", "Pendant sa session de stream, {{raider}} a joué à :\n{{games}}\nDonnées approximatives : {{raider}} n'utilise pas Catapult, propose-lui d'essayer ! {{premiumHint}}",
+                "message", "Pendant sa session de stream, {{RAIDER}} a joué à :\n{{GAMES}}\nDonnées approximatives : {{RAIDER}} n'utilise pas Catapult, propose-lui d'essayer ! {{PREMIUM_HINT}}",
                 "style", "message",
                 "icon", "raid",
                 "user", Map.of("name", "Catapult"),

@@ -27,6 +27,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -531,7 +532,7 @@ class TwitchatEventDispatcherTest {
     @Test
     void raidedByExternalFillsItsVariables() {
         when(eventActionService.enabledActions(user, RAIDED_BY_EXTERNAL)).thenReturn(List.of(
-                row("SEND_MESSAGE", "{\"message\":\"{{raider}}|{{games}}|{{sessionDuration}}|{{premiumHint}}\"}")));
+                row("SEND_MESSAGE", "{\"message\":\"{{RAIDER}}|{{GAMES}}|{{SESSION_DURATION}}|{{PREMIUM_HINT}}\"}")));
         Instant raid = Instant.parse("2026-11-20T21:00:00Z");
         SessionRecap recap = SessionRecap.of(List.of(
                 segment("1", "Factorio", "Factorio", raid.minus(Duration.ofMinutes(150)), null)), raid);
@@ -545,9 +546,24 @@ class TwitchatEventDispatcherTest {
     }
 
     @Test
+    void raidedByExternal_theDefaultPayload_rendersTheRaidAndTheHint() {
+        when(eventActionService.enabledActions(user, RAIDED_BY_EXTERNAL)).thenReturn(List.of(row("SEND_MESSAGE",
+                JsonMapper.builder().build().writeValueAsString(TwitchatEventDefaults.chatMessage(RAIDED_BY_EXTERNAL)))));
+        Instant raid = Instant.parse("2026-11-20T21:00:00Z");
+        SessionRecap recap = SessionRecap.of(List.of(
+                segment("1", "Factorio", "Factorio", raid.minus(Duration.ofMinutes(150)), null)), raid);
+
+        dispatcher.onRaidedByExternal(user, "Foo", recap, "Historique complet avec Catapult Premium.");
+
+        assertThat(published().payloads().getFirst().data().get("message")).isEqualTo("Pendant sa session de "
+                + "stream, Foo a joué à :\n- Factorio (Factorio) (2h30)\nDonnées approximatives : Foo n'utilise pas "
+                + "Catapult, propose-lui d'essayer ! Historique complet avec Catapult Premium.");
+    }
+
+    @Test
     void nullPremiumHintIsEmpty() {
         when(eventActionService.enabledActions(user, RAIDED_BY_EXTERNAL)).thenReturn(List.of(
-                row("SEND_MESSAGE", "{\"message\":\"[{{premiumHint}}]\"}")));
+                row("SEND_MESSAGE", "{\"message\":\"[{{PREMIUM_HINT}}]\"}")));
 
         dispatcher.onRaidedByExternal(user, "Foo", new SessionRecap(List.of(), Duration.ZERO), null);
 
@@ -557,7 +573,7 @@ class TwitchatEventDispatcherTest {
     @Test
     void sendTest_raidedByExternal_fillsTheVariablesAndThePremiumHint() {
         dispatcher.sendTest(user, RAIDED_BY_EXTERNAL, List.of(new TwitchatEventActionDto("SEND_MESSAGE", "FORM",
-                "{\"message\":\"{{raider}}|{{games}}|{{sessionDuration}}|{{premiumHint}}\"}", true)));
+                "{\"message\":\"{{RAIDER}}|{{GAMES}}|{{SESSION_DURATION}}|{{PREMIUM_HINT}}\"}", true)));
 
         String message = (String) published().payloads().getFirst().data().get("message");
         assertThat(message.split("\\|")).hasSize(4).allSatisfy(part -> assertThat(part).isNotBlank());

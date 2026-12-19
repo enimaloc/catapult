@@ -22,8 +22,7 @@ class TemplateCatalogTest {
     }
 
     private static Stream<TemplateScope> everyEventScope() {
-        return Stream.concat(TemplateCatalog.allEvents().stream(),
-                Stream.of(TemplateCatalog.eventForTwitchat("NOTIFICATION")));
+        return TemplateCatalog.allTwitchatEvents().stream();
     }
 
     @Test
@@ -74,7 +73,8 @@ class TemplateCatalogTest {
                 "result", "summary", "champion", "kda", "lpDelta", "map", "score", "eloDelta", "pp", "accuracy",
                 "rank", "opponent", "ratingDelta", "kills", "deaths", "assists", "mvps", "mode", "hero", "weapon",
                 "headshot", "roundKill", "streak", "round", "label", "reason", "byMember", "by", "side", "against",
-                "teammate", "level", "ultimate", "item", "team", "snatched", "from", "amount", "building");
+                "teammate", "level", "ultimate", "item", "team", "snatched", "from", "amount", "building",
+                "premiumHint");
         assertThat(TemplateCatalog.LEGACY_EVENT_NAMES).containsOnlyKeys(old);
         old.forEach(name -> assertThat(everyEventScope().anyMatch(scope ->
                 scope.hasVariable(TemplateCatalog.LEGACY_EVENT_NAMES.get(name)))).as(name).isTrue());
@@ -110,8 +110,20 @@ class TemplateCatalogTest {
     @Test
     void everyTwitchatEventHasAScope() {
         TwitchatEvents.ALL.forEach(key -> assertThat(TemplateCatalog.eventForTwitchat(key)).as(key).isNotNull());
-        // every scope but the notification is an outbound event
-        assertThat(TemplateCatalog.allEvents()).hasSize(TwitchatEvents.ALL.size() - 1);
+        // every scope but the notification and the raid from outside Catapult (Twitchat's only) is an outbound event
+        assertThat(TemplateCatalog.allEvents()).hasSize(TwitchatEvents.ALL.size() - 2);
+    }
+
+    @Test
+    void theRaidFromOutsideCatapult_isATwitchatOnlyEventWithItsOwnVariables() {
+        TemplateScope scope = TemplateCatalog.eventForTwitchat("RAIDED_BY_EXTERNAL");
+
+        assertThat(names(scope.variables())).endsWith("CHANNEL", "BASE_URL", "RAIDER", "GAMES", "SESSION_DURATION",
+                "PREMIUM_HINT");
+        assertThat(TemplateCatalog.ownVariables("RAIDED_BY_EXTERNAL"))
+                .containsExactly("RAIDER", "GAMES", "SESSION_DURATION", "PREMIUM_HINT");
+        assertThat(TemplateCatalog.allEvents()).doesNotContain(scope);
+        assertThat(TemplateCatalog.LEGACY_EVENT_NAMES).containsEntry("premiumHint", "PREMIUM_HINT");
     }
 
     @Test
