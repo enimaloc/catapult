@@ -101,7 +101,8 @@ class SimulationRaidRecapTest {
         CatapultCategoryChangeStateService selfChanges = mock(CatapultCategoryChangeStateService.class);
         when(selfChanges.consumeIfMatches(any(), any())).thenReturn(java.util.Optional.empty());
         StreamStateService streamState = new StreamStateService(mock(ChannelEventPublisher.class), twitchat);
-        RaidRecapListener raids = new RaidRecapListener(accounts, sessions, timeline, twitchat, active);
+        RaidRecapListener raids = new RaidRecapListener(accounts, sessions, timeline, twitchat, active,
+                mock(ChannelEventPublisher.class));
         SessionTimelineListener[] timelineListener = new SessionTimelineListener[1];
         // What the application context does: each event reaches the listeners of its type
         ApplicationEventPublisher publisher = event -> {

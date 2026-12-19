@@ -8,6 +8,7 @@ import fr.enimaloc.catapult.service.premium.PremiumService;
 import fr.enimaloc.catapult.service.premium.PremiumUiGate;
 import fr.enimaloc.catapult.service.stream.SessionRecap;
 import fr.enimaloc.catapult.site.SiteRole;
+import fr.enimaloc.catapult.service.notification.ChannelEventPublisher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
@@ -36,6 +37,7 @@ public class ExternalRaidRecapListener {
     private final PremiumService premiumService;
     private final PremiumUiGate premiumUiGate;
     private final SiteRole siteRole;
+    private final ChannelEventPublisher channelEvents;
 
     /** After the other raid listeners: the recap is only a courtesy. */
     @EventListener
@@ -62,6 +64,7 @@ public class ExternalRaidRecapListener {
             }
             String hint = !premium && premiumUiGate.isRolledOutFor(target) ? PREMIUM_HINT : "";
             dispatcher.onRaidedByExternal(target, name, recap.get(), hint);
+            channelEvents.raidRecapReceived(target.getId(), name, true, recap.get(), !hint.isEmpty());
         } catch (RuntimeException e) {
             log.warn("Could not send the recap of the external raider {} to user {}", event.getFromBroadcasterId(),
                     target.getId(), e);

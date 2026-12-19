@@ -8,6 +8,7 @@ import fr.enimaloc.catapult.service.premium.PremiumService;
 import fr.enimaloc.catapult.service.premium.PremiumUiGate;
 import fr.enimaloc.catapult.service.stream.SessionRecap;
 import fr.enimaloc.catapult.site.SiteRole;
+import fr.enimaloc.catapult.service.notification.ChannelEventPublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -38,8 +39,10 @@ class ExternalRaidRecapListenerTest {
     private final PremiumService premium = mock(PremiumService.class);
     private final PremiumUiGate premiumUiGate = mock(PremiumUiGate.class);
     private final SiteRole siteRole = mock(SiteRole.class);
+    private final ChannelEventPublisher channelEvents = mock(ChannelEventPublisher.class);
     private final ExternalRaidRecapListener listener =
-            new ExternalRaidRecapListener(accounts, timeline, dispatcher, premium, premiumUiGate, siteRole);
+            new ExternalRaidRecapListener(accounts, timeline, dispatcher, premium, premiumUiGate, siteRole,
+                    channelEvents);
 
     private UserAccount target;
     private final SessionRecap recap = new SessionRecap(List.of(), Duration.ofHours(1));
@@ -67,6 +70,7 @@ class ExternalRaidRecapListenerTest {
         verify(timeline).watch("raider-id", "raidera", "RaiderA", RAID);
         verify(timeline).recap("raider-id", true, RAID);
         verify(dispatcher).onRaidedByExternal(target, "RaiderA", recap, "");
+        verify(channelEvents).raidRecapReceived(target.getId(), "RaiderA", true, recap, false);
     }
 
     @Test
@@ -79,6 +83,7 @@ class ExternalRaidRecapListenerTest {
         verify(timeline, never()).watch(anyString(), anyString(), anyString(), any());
         verify(timeline).recap("raider-id", false, RAID);
         verify(dispatcher).onRaidedByExternal(target, "RaiderA", recap, ExternalRaidRecapListener.PREMIUM_HINT);
+        verify(channelEvents).raidRecapReceived(target.getId(), "RaiderA", true, recap, true);
     }
 
     @Test
@@ -89,6 +94,7 @@ class ExternalRaidRecapListenerTest {
         listener.onRaid(raid());
 
         verify(dispatcher).onRaidedByExternal(target, "RaiderA", recap, "");
+        verify(channelEvents).raidRecapReceived(target.getId(), "RaiderA", true, recap, false);
     }
 
     @Test
@@ -116,7 +122,7 @@ class ExternalRaidRecapListenerTest {
 
         listener.onRaid(raid());
 
-        verifyNoInteractions(dispatcher);
+        verifyNoInteractions(dispatcher, channelEvents);
     }
 
     @Test
@@ -125,7 +131,7 @@ class ExternalRaidRecapListenerTest {
 
         listener.onRaid(raid());
 
-        verifyNoInteractions(timeline, dispatcher, accounts);
+        verifyNoInteractions(timeline, dispatcher, accounts, channelEvents);
     }
 
     @Test
