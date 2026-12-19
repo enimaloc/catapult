@@ -153,6 +153,37 @@ class ApiChannelActionsControllerTest extends ApiChannelActionsTestSupport {
         }
 
         @Test
+        void title_withAnUnknownVariable_isATemplateProblem() throws Exception {
+            when(streamTitle.isAvailableFor(owner)).thenReturn(true);
+
+            mvc.perform(as(owner, HttpMethod.PUT, "/bindings/" + bindingId + "/title",
+                            "{\"title\":\"{{ NOPE }} live\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("template_invalid"))
+                    .andExpect(jsonPath("$.problems.length()").value(1))
+                    .andExpect(jsonPath("$.problems[0].code").value("UNKNOWN_VARIABLE"))
+                    .andExpect(jsonPath("$.problems[0].start").value(0))
+                    .andExpect(jsonPath("$.problems[0].length").value(10))
+                    .andExpect(jsonPath("$.problems[0].name").value("NOPE"))
+                    .andExpect(jsonPath("$.problems[0].path").doesNotExist());
+            verify(bindingService, never()).setTitle(any(), any(), any());
+        }
+
+        @Test
+        void title_withAConditionOutsideItsExperiment_isATemplateProblem() throws Exception {
+            when(streamTitle.isAvailableFor(owner)).thenReturn(true);
+            when(streamTitle.titleScope(owner)).thenReturn(
+                    fr.enimaloc.catapult.common.template.TemplateCatalog.title(Set.of()));
+
+            mvc.perform(as(owner, HttpMethod.PUT, "/bindings/" + bindingId + "/title",
+                            "{\"title\":\"{{HAS_GAME ? [[a]] : [[b]]}}\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("template_invalid"))
+                    .andExpect(jsonPath("$.problems[0].code").value("CONDITIONS_DISABLED"));
+            verify(bindingService, never()).setTitle(any(), any(), any());
+        }
+
+        @Test
         void vanishedBinding_isNotPublished() throws Exception {
             mvc.perform(as(moderator, HttpMethod.PUT, "/bindings/" + bindingId + "/ignored", "{\"ignored\":true}"))
                     .andExpect(status().isNoContent());

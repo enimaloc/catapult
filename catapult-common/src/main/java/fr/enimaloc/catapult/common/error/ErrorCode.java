@@ -40,15 +40,23 @@ public enum ErrorCode {
     LIMIT_REACHED(409),
     PREMIUM_REQUIRED(403),
     INVALID(400),
+    // a webhook URL that is malformed, not https, or points at a private address
+    WEBHOOK_URL_INVALID(400),
     // a list saved whole was edited from one that changed since
     STALE(409),
 
     TWITCHAT_INVALID_PAYLOAD(400),
+    /** A text in the template language refused at save; the problem lists {@code problems} (code, place, name, path). */
+    TEMPLATE_INVALID(400),
     TWITCHAT_WIDGET_DISABLED(409),
 
     MINECRAFT_DEVICE_CODE_REFUSED(502),
     MINECRAFT_DEVICE_CODE_EXPIRED(400),
-    MINECRAFT_ACCOUNT_IN_USE(409);
+    MINECRAFT_ACCOUNT_IN_USE(409),
+    /** A webhook a game event card still sends to cannot be deleted; the problem lists where. */
+    WEBHOOK_IN_USE(409),
+    /** No game state received for that game in the last 10 minutes (or since catapult-api started). */
+    NO_STATE(404);
 
     /** Name of the problem extension carrying the code. */
     public static final String PROPERTY = "code";

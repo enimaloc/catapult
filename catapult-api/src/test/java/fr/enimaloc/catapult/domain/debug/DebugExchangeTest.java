@@ -37,6 +37,12 @@ class DebugExchangeTest {
     }
 
     @Test
+    void aWebSocketFrameSent_hasNoStatus_andFailsOnlyWithAnError() {
+        assertThat(exchange("WS", Direction.OUT, null, null).isError()).isFalse();
+        assertThat(exchange("WS", Direction.OUT, null, "socket closed").isError()).isTrue();
+    }
+
+    @Test
     void aBrowserObsOrTwitchatEntry_failsOnlyWithAnError_whateverItsStatus() {
         for (String method : new String[]{"OBS", "TWITCHAT"}) {
             assertThat(exchange(method, Direction.OUT, null, null).isError()).as(method).isFalse();

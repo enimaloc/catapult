@@ -411,7 +411,7 @@ class DebugAttributionTest {
         RaidRestoreHold hold = new RaidRestoreHold();
         TwitchService twitch = mock(TwitchService.class);
         StreamStateService streams = mock(StreamStateService.class);
-        CategoryApplier applier = new CategoryApplier(twitch, streams);
+        CategoryApplier applier = new CategoryApplier(twitch, streams, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class));
         CategoryChain chain = new CategoryChain(mock(CustomBindingActivations.class), streams, settings, hold,
                 mock(GameStateService.class), mock(UserAccountRepository.class), applier,
                 mock(RaidRestoreGateService.class), mock(GameBindingLookup.class), mock(ExtensionLayoutApplier.class));

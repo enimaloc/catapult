@@ -11,6 +11,7 @@ import fr.enimaloc.catapult.common.dto.binding.CustomBindingSaveResult;
 import fr.enimaloc.catapult.common.error.ErrorCode;
 import fr.enimaloc.catapult.common.dto.binding.CustomBindingsStateDto;
 import fr.enimaloc.catapult.service.CustomBindingSave;
+import fr.enimaloc.catapult.service.http.ApiError;
 
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -208,6 +209,10 @@ class MockCustomBindings {
         }
         if (request.title() != null && !MockApiService.validTitle(request.title().strip())) {
             return new CustomBindingSave<>(400, null, ErrorCode.INVALID);
+        }
+        ApiError refused = MockTemplates.title(request.title() == null ? null : request.title().strip());
+        if (refused != null) {
+            return new CustomBindingSave<>(400, null, ErrorCode.TEMPLATE_INVALID, refused);
         }
         boolean taken = bindings.stream().anyMatch(b -> !b.id().equals(self) && b.name().toLowerCase(Locale.ROOT).equals(name.toLowerCase(Locale.ROOT)));
         return taken ? new CustomBindingSave<>(409, null, ErrorCode.NAME_TAKEN) : null;

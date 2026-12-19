@@ -12,6 +12,7 @@ import fr.enimaloc.catapult.service.binding.GameStateService;
 import fr.enimaloc.catapult.service.binding.StreamStateService;
 import fr.enimaloc.catapult.service.twitch.TwitchCategory;
 import fr.enimaloc.catapult.service.twitch.TwitchEventSubService;
+import fr.enimaloc.catapult.service.gsi.GsiGame;
 import fr.enimaloc.catapult.simulation.CallKey;
 import fr.enimaloc.catapult.simulation.CallSetting;
 import fr.enimaloc.catapult.simulation.GameSourceResolver;
@@ -24,6 +25,7 @@ import fr.enimaloc.catapult.simulation.SimulationRegistry;
 import fr.enimaloc.catapult.simulation.account.FictitiousAccountService;
 import fr.enimaloc.catapult.simulation.account.FictitiousIdentity;
 import fr.enimaloc.catapult.simulation.account.TwitchUserLookup;
+import fr.enimaloc.catapult.simulation.gsi.SimulatedGsiMatch;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.AccountView;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.ApiCalls;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.BotRequest;
@@ -31,6 +33,7 @@ import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.ChatRequest;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.CallView;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.CreateAccount;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.DataUpdate;
+import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.GsiMatchRequest;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.GuestStarConsentRequest;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.GuestStarsRequest;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.DetectedGameView;
@@ -39,6 +42,8 @@ import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.LiveRequest;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.ManualCategoryRequest;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.PastSegmentRequest;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.PlayRequest;
+import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.ExternalLiveRequest;
+import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.RaidInRequest;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.RaidRequest;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.SegmentView;
 import fr.enimaloc.catapult.simulation.panel.MockPanelDtos.SettingRequest;
@@ -120,6 +125,7 @@ public class MockPanelApiController {
     private final SimulationRegistry registry;
     private final SimulationJournal journal;
     private final SimulationActions actions;
+    private final SimulatedGsiMatch gsiMatch;
     private final GameStateService gameState;
     private final StreamStateService streamState;
     private final ObjectProvider<TwitchEventSubService> eventSub;
@@ -130,13 +136,14 @@ public class MockPanelApiController {
 
     public MockPanelApiController(FictitiousAccountService accounts, SimulationRegistry registry,
                                   SimulationJournal journal, SimulationActions actions,
-                                  GameStateService gameState, StreamStateService streamState,
+                                  SimulatedGsiMatch gsiMatch, GameStateService gameState, StreamStateService streamState,
                                   ObjectProvider<TwitchEventSubService> eventSub, GameSourceResolver games,
                                   TwitchUserLookup twitchUsers, @Value("${app.owner-id:}") String ownerId) {
         this.accounts = accounts;
         this.registry = registry;
         this.journal = journal;
         this.actions = actions;
+        this.gsiMatch = gsiMatch;
         this.gameState = gameState;
         this.streamState = streamState;
         this.eventSub = eventSub;
@@ -260,6 +267,24 @@ public class MockPanelApiController {
         actions.play(account, body.provider(), body.sourceId().trim(), body.name().trim());
     }
 
+    /** Plays a scripted match of {@code cs2} or {@code dota2}: its payloads go through the real GSI ingest. */
+    @PostMapping("/accounts/{id}/gsi-match")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void gsiMatch(@PathVariable UUID id, @RequestBody GsiMatchRequest body) {
+        UserAccount account = account(id);
+        GsiGame game = body.game() == null ? null : GsiGame.ofSlug(body.game()).orElse(null);
+        if (game == null) {
+            throw new ApiProblem(ErrorCode.INVALID, "The game of the match is cs2 or dota2");
+        }
+        gsiMatch.start(account, game);
+    }
+
+    @PostMapping("/accounts/{id}/gsi-match/stop")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void stopGsiMatch(@PathVariable UUID id) {
+        gsiMatch.stop(account(id));
+    }
+
     @PostMapping("/accounts/{id}/stop-playing")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void stopPlaying(@PathVariable UUID id) {
@@ -306,6 +331,29 @@ public class MockPanelApiController {
             throw new ApiProblem(ErrorCode.INVALID, "The raided channel's login is needed");
         }
         actions.raidOut(account, body.toLogin().trim());
+    }
+
+    @PostMapping("/accounts/{id}/raid-in")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void raidIn(@PathVariable UUID id, @RequestBody RaidInRequest body) {
+        UserAccount account = account(id);
+        if (blank(body.fromLogin())) {
+            throw new ApiProblem(ErrorCode.INVALID, "The raiding channel's login is needed");
+        }
+        actions.raidIn(account, body.fromLogin().trim(), blank(body.categoryId()) ? "" : body.categoryId().trim(),
+                blank(body.categoryName()) ? "" : body.categoryName().trim());
+    }
+
+    /** Moves a simulated outside channel live (or offline when the category is blank) without raiding. */
+    @PostMapping("/accounts/{id}/external-live")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void externalLive(@PathVariable UUID id, @RequestBody ExternalLiveRequest body) {
+        account(id);
+        if (blank(body.fromLogin())) {
+            throw new ApiProblem(ErrorCode.INVALID, "The outside channel's login is needed");
+        }
+        actions.setExternalLive(body.fromLogin().trim(), blank(body.categoryId()) ? "" : body.categoryId().trim(),
+                blank(body.categoryName()) ? "" : body.categoryName().trim());
     }
 
     /** A closed period just before the running one; 400 when the account is not live. */

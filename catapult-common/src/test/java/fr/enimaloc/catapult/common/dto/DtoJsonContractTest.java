@@ -168,6 +168,7 @@ class DtoJsonContractTest {
         if (cls == int.class || cls == Integer.class) return 7;
         if (cls == long.class || cls == Long.class) return 7L;
         if (cls == double.class || cls == Double.class) return 0.5;
+        if (cls == java.math.BigDecimal.class) return new java.math.BigDecimal("1.5");
         if (cls == float.class || cls == Float.class) return 0.5f;
         if (cls == boolean.class || cls == Boolean.class) return true;
         if (cls == Instant.class) return Instant.parse("2026-01-02T03:04:05Z");

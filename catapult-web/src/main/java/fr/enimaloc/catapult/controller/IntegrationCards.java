@@ -82,6 +82,15 @@ public final class IntegrationCards {
 
     public static List<IntegrationDto> of(ChannelPageData ch, Map<String, List<TwitchatEventActionDto>> twitchatEvents,
                                           TwitchatEventForms forms) {
+        return of(ch, twitchatEvents, forms, Set.of());
+    }
+
+    /**
+     * The cards of {@code ch}'s owner; {@code eventExperiments} the experiments open to their event messages, for
+     * the Twitchat events' help ({@code MemberTemplateScopes#eventExperiments}).
+     */
+    public static List<IntegrationDto> of(ChannelPageData ch, Map<String, List<TwitchatEventActionDto>> twitchatEvents,
+                                          TwitchatEventForms forms, Set<String> eventExperiments) {
         List<IntegrationDto> cards = new ArrayList<>();
         cards.add(twitch());
         if (ch.steam() != null) {
@@ -137,7 +146,7 @@ public final class IntegrationCards {
             cards.add(obs(ch.obs()));
         }
         if (ch.twitchat() != null) {
-            cards.add(twitchat(ch.twitchat(), forms.eventsSection(twitchatEvents)));
+            cards.add(twitchat(ch.twitchat(), forms.eventsSection(twitchatEvents, eventExperiments)));
         }
         // The grid's cards first, the wide ones below them: the page reads in the order it shows (stable sort).
         cards.sort(Comparator.comparing(IntegrationDto::wide));

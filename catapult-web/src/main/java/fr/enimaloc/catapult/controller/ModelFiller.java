@@ -5,11 +5,13 @@ import fr.enimaloc.catapult.common.dto.premium.PremiumStatusDto;
 import fr.enimaloc.catapult.common.dto.channel.ChannelDto;
 import fr.enimaloc.catapult.common.dto.channel.ChannelListResponse;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatEventActionDto;
+import fr.enimaloc.catapult.common.template.TemplateScope;
 import fr.enimaloc.catapult.controller.twitchat.TwitchatEventForms;
 import fr.enimaloc.catapult.dto.index.FeatureDto;
 import fr.enimaloc.catapult.dto.index.PlatformDto;
 import fr.enimaloc.catapult.dto.index.SpaPage;
 import fr.enimaloc.catapult.service.ApiService;
+import fr.enimaloc.catapult.service.MemberTemplateScopes;
 import fr.enimaloc.catapult.service.debug.DebugMembers;
 import fr.enimaloc.catapult.service.dryrun.DryRunMembers;
 import fr.enimaloc.catapult.service.degraded.DegradedLabels;
@@ -301,6 +303,10 @@ public class ModelFiller {
         var settings = apiService.channelSettings(username);
         model.addAttribute("channelSettings", settings);
         model.addAttribute("settingsUnavailable", settings == null);
+        // The title fields' help and live check: the title as the member's experiments open it
+        TemplateScope titleScope = MemberTemplateScopes.title(settings);
+        model.addAttribute("titleTemplateScope", titleScope);
+        model.addAttribute("titleTemplateScopeJson", TemplateScopes.json(titleScope));
         model.addAttribute("dtddMapping", apiService.dtddMappingStatus(username));
         if (channelPage.isOwner()) {
             // Null when catapult-api fails to give it: the status card then shows no emergency, the rest still counts.
@@ -325,7 +331,12 @@ public class ModelFiller {
             model.addAttribute("summaryUrl", summaryUrl);
             model.addAttribute("commandMigration", CommandMigration.of(commands, summaryUrl,
                     message("channel.commands.migration.empty", null, LocaleContextHolder.getLocale())));
-            var cards = IntegrationCards.of(channelPage, twitchatEvents, twitchatEventForms);
+            Set<String> eventExperiments = MemberTemplateScopes.eventExperiments(settings);
+            if (channelPage.webhooks() != null) {
+                model.addAttribute("discordTemplate",
+                        DiscordMessageScopes.of(channelPage.webhooks().eventTypes(), eventExperiments));
+            }
+            var cards = IntegrationCards.of(channelPage, twitchatEvents, twitchatEventForms, eventExperiments);
             model.addAttribute("integrations", IntegrationCards.integrationsTab(cards));
             model.addAttribute("apiIntegrations", IntegrationCards.apiTab(cards));
             model.addAttribute("notificationChannels", apiService.notificationChannels());

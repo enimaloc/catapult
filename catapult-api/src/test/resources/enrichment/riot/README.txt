@@ -8,3 +8,6 @@ Seen live, the same day: unauthorized.json (account-v1 without a key answers 401
 2026-11-22), and Data Dragon, which needs no key: ddragon-versions.json (the first three entries of
 https://ddragon.leagueoflegends.com/api/versions.json) and ddragon-champions.json (three champions of
 /cdn/16.23.1/data/en_US/champion.json, otherwise as served).
+Added 2026-12-05, built the same way (documented shapes, trimmed to two participants, NOT verified live):
+  lol-match-ids.json (match-v5 matches/by-puuid/{puuid}/ids), lol-match.json (match-v5 matches/{matchId}),
+  tft-match.json (tft match-v1 matches/{matchId}).

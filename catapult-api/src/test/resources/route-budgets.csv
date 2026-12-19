@@ -1,8 +1,8 @@
 method,pattern,vars,caller,sql,notes
 # owner
-GET,/api/internal/users/{userId}/dashboard,,owner,44,
+GET,/api/internal/users/{userId}/dashboard,,owner,46,
 GET,/api/internal/users/{userId}/seen-features,,owner,2,
-GET,/api/internal/users/{userId}/settings,,owner,7,fixed:one settings row and one gate per experimented card; the CCL and TW catalogs are global
+GET,/api/internal/users/{userId}/settings,,owner,9,fixed:one settings row and one gate per experimented card plus two for the event messages' experiments; the CCL and TW catalogs are global
 GET,/api/internal/users/{userId}/dtdd-mapping,,owner,5,fixed:the mapping of the one game the channel plays
 GET,/api/internal/users/{userId}/twitchat-events,,owner,2,
 GET,/api/internal/users/{userId}/chat-commands/enabled,,owner,3,

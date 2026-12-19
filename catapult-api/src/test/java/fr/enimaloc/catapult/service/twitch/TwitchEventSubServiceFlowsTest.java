@@ -1,5 +1,7 @@
 package fr.enimaloc.catapult.service.twitch;
 
+import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
+
 import fr.enimaloc.catapult.site.SiteRoles;
 import fr.enimaloc.catapult.service.debug.DebugRecording;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -71,7 +73,7 @@ class TwitchEventSubServiceFlowsTest {
     private final StreamStateService streamState = mock(StreamStateService.class);
     private final StreamSessionService streamSessions = mock(StreamSessionService.class);
     private final ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
-    private final TwitchatEventDispatcher twitchat = mock(TwitchatEventDispatcher.class);
+    private final OutboundEventPublisher twitchat = mock(OutboundEventPublisher.class);
     private final CatapultCategoryChangeStateService selfChanges = mock(CatapultCategoryChangeStateService.class);
     private final HttpClient httpClient = mock(HttpClient.class);
     private final WebSocket.Builder wsBuilder = mock(WebSocket.Builder.class);
@@ -91,8 +93,9 @@ class TwitchEventSubServiceFlowsTest {
         service = new TwitchEventSubService(tokens, users, tokenService, streamState, publisher, builder.build(),
                 new ObjectMapper(), twitchat, selfChanges, DebugRecording.OFF, SimulationGates.none(), SiteRoles.active(),
                 streamSessions, new fr.enimaloc.catapult.service.stream.StreamCatchUp(streamSessions, streamState,
-                    mock(fr.enimaloc.catapult.service.binding.GameStateService.class), publisher),
-                guestStarEventSub);
+                    mock(fr.enimaloc.catapult.service.binding.GameStateService.class), publisher,
+                    org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)),
+                guestStarEventSub, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class));
         ReflectionTestUtils.setField(service, "twitchClientId", "client-id");
         ReflectionTestUtils.setField(ReflectionTestUtils.getField(service, "connections"), "httpClient", httpClient);
 
@@ -128,7 +131,7 @@ class TwitchEventSubServiceFlowsTest {
     }
 
     private void subscriptionsSucceed() {
-        for (int i = 0; i < 4; i++) helix.expect(requestTo(SUBSCRIPTIONS)).andRespond(withSuccess());
+        for (int i = 0; i < 5; i++) helix.expect(requestTo(SUBSCRIPTIONS)).andRespond(withSuccess());
     }
 
     private static String channelUpdate(String categoryId, String categoryName, String... ccls) {
@@ -238,6 +241,9 @@ class TwitchEventSubServiceFlowsTest {
             helix.expect(requestTo(SUBSCRIPTIONS)).andExpect(content().json("{\"type\": \"channel.raid\", \"version\": \"1\","
                             + " \"condition\": {\"from_broadcaster_user_id\": \"b-1\"}}"))
                     .andRespond(withSuccess());
+            helix.expect(requestTo(SUBSCRIPTIONS)).andExpect(content().json("{\"type\": \"channel.raid\", \"version\": \"1\","
+                            + " \"condition\": {\"to_broadcaster_user_id\": \"b-1\"}}"))
+                    .andRespond(withSuccess());
             json(CHANNELS, """
                     {"data": [{"game_id": "509658", "game_name": "Just Chatting", "content_classification_labels": [
                       {"id": "Gambling", "is_enabled": true}, {"id": "ProfanityVulgarity", "is_enabled": false}]}]}""");
@@ -266,6 +272,8 @@ class TwitchEventSubServiceFlowsTest {
             helix.expect(requestTo(SUBSCRIPTIONS)).andExpect(header("Authorization", "Bearer refreshed"))
                     .andRespond(withSuccess());
             helix.expect(requestTo(SUBSCRIPTIONS)).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+            helix.expect(requestTo(SUBSCRIPTIONS)).andExpect(header("Authorization", "Bearer refreshed"))
+                    .andRespond(withSuccess());
             helix.expect(requestTo(SUBSCRIPTIONS)).andExpect(header("Authorization", "Bearer refreshed"))
                     .andRespond(withSuccess());
             helix.expect(requestTo(CHANNELS)).andExpect(header("Authorization", "Bearer refreshed"))
@@ -314,7 +322,7 @@ class TwitchEventSubServiceFlowsTest {
             verify(publisher).publishEvent(event.capture());
             assertThat(event.getValue()).isInstanceOfSatisfying(ChannelCclChangedEvent.class,
                     e -> assertThat(e.getCclIds()).containsExactly("Gambling"));
-            verify(twitchat, never()).onCategoryChangedManually(any(), anyString(), anyString(), anyString());
+            verify(twitchat, never()).categoryChangedManually(any(), anyString(), anyString(), anyString());
         }
 
         @Test
@@ -328,7 +336,7 @@ class TwitchEventSubServiceFlowsTest {
             verify(publisher).publishEvent(event.capture());
             assertThat(event.getValue()).isInstanceOfSatisfying(ChannelCategoryChangedEvent.class,
                     e -> assertThat(e.getCategoryName()).isEqualTo("Game Two"));
-            verify(twitchat).onCategoryChangedManually(user, "2", "Game Two", "Game One");
+            verify(twitchat).categoryChangedManually(user, "2", "Game Two", "Game One");
         }
     }
 

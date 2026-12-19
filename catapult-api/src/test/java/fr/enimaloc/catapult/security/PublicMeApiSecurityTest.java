@@ -308,7 +308,8 @@ class PublicMeApiSecurityTest {
         @Test
         void preflight_allowsTheApiVersionHeader_onEveryMeFamily() throws Exception {
             for (String path : List.of("/api/me/game", "/api/me/game/summary", "/api/me/bindings/b",
-                    CUSTOM_BINDINGS, ACTIVE)) {
+                    CUSTOM_BINDINGS, ACTIVE, "/api/me/cs2", "/api/me/cs2/stream", "/api/me/dota2",
+                    "/api/me/dota2/stream")) {
                 mvc.perform(options(path)
                                 .header("Origin", ORIGIN)
                                 .header("Access-Control-Request-Method", "GET")

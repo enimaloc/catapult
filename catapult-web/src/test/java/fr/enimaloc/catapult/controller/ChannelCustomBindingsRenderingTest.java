@@ -206,6 +206,11 @@ class ChannelCustomBindingsRenderingTest {
         String overview = panel(render(true, titled), "overview");
 
         assertThat(overview).contains("class=\"custom-binding-title\"", "value=\"{{GAME}} doodles\"");
+        // the title's scope for its live check, and its help under it: the title's variables, never an event's
+        int field = overview.indexOf("class=\"custom-binding-title\"");
+        String help = overview.substring(field, overview.indexOf("</details>", field));
+        assertThat(help).contains("data-template-scope=", "class=\"template-help\"", "{{GAME_NAME}}",
+                "{{ORIGINAL_TITLE}}").doesNotContain("{{CHANNEL}}", "{{ACHIEVEMENT_NAME}}");
     }
 
     @Test

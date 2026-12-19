@@ -35,7 +35,7 @@ class CatapultSetGameFunctionTest {
     private static CategoryChain chainOver(TwitchService twitchService) {
         return new CategoryChain(mock(CustomBindingActivations.class), mock(StreamStateService.class),
             mock(UserSettingsRepository.class), new RaidRestoreHold(), mock(GameStateService.class),
-            mock(UserAccountRepository.class), new CategoryApplier(twitchService, mock(StreamStateService.class)), mock(RaidRestoreGateService.class), mock(GameBindingLookup.class), mock(ExtensionLayoutApplier.class));
+            mock(UserAccountRepository.class), new CategoryApplier(twitchService, mock(StreamStateService.class), org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)), mock(RaidRestoreGateService.class), mock(GameBindingLookup.class), mock(ExtensionLayoutApplier.class));
     }
 
     @Test

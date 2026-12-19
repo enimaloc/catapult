@@ -65,6 +65,19 @@ window.CatapultCustomBindings = (function () {
         return (code && root.dataset[errorKey(code)]) || CatapultChannel.actionFailed(status);
     }
 
+    /**
+     * What a refused save tells: a title refused for its template, each problem on its line (its messages, in the
+     * page's language); else the list's text for its code, or the generic failure with the status.
+     */
+    async function refusalOf(root, response) {
+        let problem = null;
+        try {
+            problem = await response.json();
+        } catch { /* no problem to read: the status tells */ }
+        const messages = Array.isArray(problem?.messages) ? problem.messages.filter(Boolean) : [];
+        return messages.length ? messages.join("\n") : refusalText(root, problem?.code ?? null, response.status);
+    }
+
     /** Posts and answers the response, or null (told) when the request could not be sent. */
     async function post(url, body) {
         try {
@@ -179,9 +192,7 @@ window.CatapultCustomBindings = (function () {
                 title: item.querySelector(".custom-binding-title")?.value ?? null
             });
             if (!response) return;
-            if (!response.ok) {
-                return CatapultChannel.showError(refusalText(list, await readCode(response), response.status));
-            }
+            if (!response.ok) return CatapultChannel.showError(await refusalOf(list, response));
             let answer = null;
             try {
                 answer = await response.json();

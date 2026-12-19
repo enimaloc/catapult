@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import fr.enimaloc.catapult.domain.account.OAuthToken;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.event.ChannelCategoryChangedEvent;
+import fr.enimaloc.catapult.event.ChannelRaidedInEvent;
 import fr.enimaloc.catapult.event.ChannelRaidedOutEvent;
 import fr.enimaloc.catapult.event.ChannelStateResyncedEvent;
 import fr.enimaloc.catapult.event.StreamOfflineEvent;
@@ -22,7 +23,7 @@ import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.service.binding.StreamStateService;
 import fr.enimaloc.catapult.service.stream.StreamSessionService;
 import fr.enimaloc.catapult.service.notification.CatapultCategoryChangeStateService;
-import fr.enimaloc.catapult.service.notification.TwitchatEventDispatcher;
+import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
 import fr.enimaloc.catapult.simulation.SimulatedCalls;
 import fr.enimaloc.catapult.simulation.SimulatedData;
 import fr.enimaloc.catapult.simulation.SimulationGate;
@@ -63,11 +64,12 @@ class TwitchEventSubServiceTest {
     @Mock private UserAccountRepository userAccountRepository;
     @Mock private TwitchTokenService twitchTokenService;
     @Mock private StreamStateService streamStateService;
+    @Mock private fr.enimaloc.catapult.service.template.StreamTemplateStates templateStates;
     @Mock private StreamSessionService streamSessionService;
     @Mock private fr.enimaloc.catapult.service.stream.StreamCatchUp streamCatchUp;
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private RestClient restClient;
-    @Mock private TwitchatEventDispatcher twitchatEventDispatcher;
+    @Mock private OutboundEventPublisher outboundEvents;
     @Mock private CatapultCategoryChangeStateService categoryChangeStateService;
 
     @Mock private RestClient.RequestBodyUriSpec postUriSpec;
@@ -216,6 +218,81 @@ class TwitchEventSubServiceTest {
     }
 
     @Test
+    void channelUpdate_recordsTitleCategoryAndMature() {
+        service.handleMessage(user, token, """
+            {
+              "metadata": { "message_type": "notification", "subscription_type": "channel.update" },
+              "payload": { "event": { "title": "Playing now", "category_id": "33214", "category_name": "Factorio",
+                "content_classification_labels": ["MatureGame"] } }
+            }
+            """, false);
+
+        verify(templateStates).recordChannelUpdate(user, "Playing now", "33214", "Factorio", true);
+    }
+
+    @Test
+    void channelUpdate_withoutLabels_isNotMature() {
+        service.handleMessage(user, token, """
+            {
+              "metadata": { "message_type": "notification", "subscription_type": "channel.update" },
+              "payload": { "event": { "title": "Chill", "category_id": "509658", "category_name": "Just Chatting",
+                "content_classification_labels": [] } }
+            }
+            """, false);
+
+        verify(templateStates).recordChannelUpdate(user, "Chill", "509658", "Just Chatting", false);
+    }
+
+    @Test
+    void streamOnline_seedsState() {
+        helixChannelsAnswers("{\"data\":[{\"title\":\"Going live\",\"game_id\":\"33214\","
+            + "\"game_name\":\"Factorio\",\"content_classification_labels\":"
+            + "[{\"id\":\"MatureGame\",\"is_enabled\":true}]}]}");
+
+        service.handleMessage(user, token, """
+            {
+              "metadata": { "message_type": "notification", "subscription_type": "stream.online" },
+              "payload": { "event": {} }
+            }
+            """, false);
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(streamStateService, templateStates, eventPublisher);
+        order.verify(templateStates).seedGoLive(user, "Going live", "33214", "Factorio", true);
+        order.verify(streamStateService).setLive(user, true);
+        order.verify(eventPublisher).publishEvent(any(StreamOnlineEvent.class));
+    }
+
+    @Test
+    void streamOnline_twitchFailure_stillGoesLive() {
+        helixChannelsAnswers("{}");
+        when(getResponseSpec.body(String.class)).thenThrow(new IllegalStateException("Helix down"));
+
+        service.handleMessage(user, token, """
+            {
+              "metadata": { "message_type": "notification", "subscription_type": "stream.online" },
+              "payload": { "event": {} }
+            }
+            """, false);
+
+        verify(streamStateService).setLive(user, true);
+        verify(eventPublisher).publishEvent(any(StreamOnlineEvent.class));
+        verify(templateStates, org.mockito.Mockito.never()).seedGoLive(any(), any(), any(), any(),
+            org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
+    @Test
+    void streamOffline_clearsState() {
+        service.handleMessage(user, token, """
+            {
+              "metadata": { "message_type": "notification", "subscription_type": "stream.offline" },
+              "payload": { "event": {} }
+            }
+            """, false);
+
+        verify(templateStates).clear(user);
+    }
+
+    @Test
     void handleMessage_streamOffline_setsLiveFalseAndPublishesEvent() {
         String message = """
             {
@@ -253,8 +330,8 @@ class TwitchEventSubServiceTest {
         service.handleMessage(user, token, firstMessage, false);
         service.handleMessage(user, token, secondMessage, false);
 
-        verify(twitchatEventDispatcher).onCategoryChangedByCatapult(user, "222", "New Game", "111", "Old Game");
-        verify(twitchatEventDispatcher, never()).onCategoryChangedManually(any(), any(), any(), any());
+        verify(outboundEvents).categoryChangedByCatapult(user, "222", "New Game", "111", "Old Game");
+        verify(outboundEvents, never()).categoryChangedManually(any(), any(), any(), any());
     }
 
     @Test
@@ -277,8 +354,8 @@ class TwitchEventSubServiceTest {
         service.handleMessage(user, token, firstMessage, false);
         service.handleMessage(user, token, secondMessage, false);
 
-        verify(twitchatEventDispatcher).onCategoryChangedManually(user, "222", "New Game", "Old Game");
-        verify(twitchatEventDispatcher, never()).onCategoryChangedByCatapult(any(), any(), any(), any(), any());
+        verify(outboundEvents).categoryChangedManually(user, "222", "New Game", "Old Game");
+        verify(outboundEvents, never()).categoryChangedByCatapult(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -292,8 +369,8 @@ class TwitchEventSubServiceTest {
 
         service.handleMessage(user, token, message, false);
 
-        // One POST each for stream.online, stream.offline, channel.update, channel.raid
-        verify(restClient, times(4)).post();
+        // One POST each for stream.online, stream.offline, channel.update, channel.raid (out), channel.raid (in)
+        verify(restClient, times(5)).post();
     }
 
     @Test
@@ -312,11 +389,9 @@ class TwitchEventSubServiceTest {
         assertThat(bodies.getAllValues())
             .map(body -> (Map<String, Object>) body)
             .filteredOn(body -> "channel.raid".equals(body.get("type")))
+            .filteredOn(body -> Map.of("from_broadcaster_user_id", "broadcaster-123").equals(body.get("condition")))
             .singleElement()
-            .satisfies(body -> {
-                assertThat(body.get("version")).isEqualTo("1");
-                assertThat(body.get("condition")).isEqualTo(Map.of("from_broadcaster_user_id", "broadcaster-123"));
-            });
+            .satisfies(body -> assertThat(body.get("version")).isEqualTo("1"));
     }
 
     @Test
@@ -381,15 +456,63 @@ class TwitchEventSubServiceTest {
     }
 
     @Test
-    void handleMessage_incomingRaid_isIgnored() {
+    void incomingRaidPublishesRaidedInEvent() {
         service.handleMessage(user, token, """
             {
-              "metadata": { "message_type": "notification", "subscription_type": "channel.raid" },
-              "payload": { "event": { "from_broadcaster_user_id": "999", "to_broadcaster_user_id": "broadcaster-123" } }
+              "metadata": { "message_type": "notification", "subscription_type": "channel.raid",
+                            "message_timestamp": "2026-11-20T21:00:00.123456789Z" },
+              "payload": { "event": { "from_broadcaster_user_id": "42", "from_broadcaster_user_login": "foo",
+                                      "from_broadcaster_user_name": "Foo", "to_broadcaster_user_id": "broadcaster-123" } }
             }
             """, false);
 
+        ArgumentCaptor<ApplicationEvent> events = ArgumentCaptor.forClass(ApplicationEvent.class);
+        verify(eventPublisher, atLeastOnce()).publishEvent(events.capture());
+        assertThat(events.getAllValues()).noneMatch(ChannelRaidedOutEvent.class::isInstance);
+        assertThat(events.getAllValues()).filteredOn(ChannelRaidedInEvent.class::isInstance).singleElement()
+            .satisfies(e -> {
+                ChannelRaidedInEvent raid = (ChannelRaidedInEvent) e;
+                assertThat(raid.getUser()).isEqualTo(user);
+                assertThat(raid.getFromBroadcasterId()).isEqualTo("42");
+                assertThat(raid.getFromBroadcasterLogin()).isEqualTo("foo");
+                assertThat(raid.getFromBroadcasterName()).isEqualTo("Foo");
+                assertThat(raid.getOccurredAt()).isEqualTo(java.time.Instant.parse("2026-11-20T21:00:00.123456789Z"));
+            });
+    }
+
+    @Test
+    void outgoingRaidStillPublishesRaidedOutEvent() {
+        service.handleMessage(user, token, OUTGOING_RAID, false);
+
+        verify(eventPublisher).publishEvent(any(ChannelRaidedOutEvent.class));
+        verify(eventPublisher, never()).publishEvent(any(ChannelRaidedInEvent.class));
+    }
+
+    @Test
+    void aRaidBetweenOtherChannelsIsIgnored() {
+        service.handleMessage(user, token, """
+            {
+              "metadata": { "message_type": "notification", "subscription_type": "channel.raid" },
+              "payload": { "event": { "from_broadcaster_user_id": "1", "to_broadcaster_user_id": "2" } }
+            }
+            """, false);
+
+        verify(eventPublisher, never()).publishEvent(any(ChannelRaidedInEvent.class));
         verify(eventPublisher, never()).publishEvent(any(ChannelRaidedOutEvent.class));
+    }
+
+    @Test
+    void subscriptionsIncludeIncomingRaid() {
+        service.handleMessage(user, token, WELCOME, false);
+
+        ArgumentCaptor<Object> bodies = ArgumentCaptor.forClass(Object.class);
+        verify(postBodySpec, atLeastOnce()).body(bodies.capture());
+        assertThat(bodies.getAllValues())
+            .map(body -> (Map<String, Object>) body)
+            .filteredOn(body -> "channel.raid".equals(body.get("type")))
+            .extracting(body -> body.get("condition"))
+            .containsExactlyInAnyOrder(Map.of("from_broadcaster_user_id", "broadcaster-123"),
+                Map.of("to_broadcaster_user_id", "broadcaster-123"));
     }
 
     @Test
@@ -414,7 +537,8 @@ class TwitchEventSubServiceTest {
         service.handleMessage(user, token, message, false);
 
         verify(streamCatchUp).reconcile(user, Optional.of(new fr.enimaloc.catapult.service.stream.StreamCatchUp
-            .LiveStream("42", java.time.Instant.parse("2026-11-03T10:00:00Z"))));
+            .LiveStream("42", java.time.Instant.parse("2026-11-03T10:00:00Z"),
+                new fr.enimaloc.catapult.service.stream.StreamCatchUp.GoLive(null, "", "", false))));
     }
 
     @Test
@@ -706,7 +830,7 @@ class TwitchEventSubServiceTest {
         event.putArray("content_classification_labels");
         service.injectNotification(user, "channel.update", event);
 
-        verify(twitchatEventDispatcher).onCategoryChangedManually(user, "222", "New Game", "Just Chatting");
+        verify(outboundEvents).categoryChangedManually(user, "222", "New Game", "Just Chatting");
     }
 
     @Test
@@ -893,7 +1017,7 @@ class TwitchEventSubServiceTest {
             });
         // A resync is not a change: no Twitchat notification, no category change event
         assertThat(events.getAllValues()).noneMatch(ChannelCategoryChangedEvent.class::isInstance);
-        verifyNoInteractions(twitchatEventDispatcher);
+        verifyNoInteractions(outboundEvents);
     }
 
     @Test

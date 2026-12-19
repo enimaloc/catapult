@@ -48,7 +48,7 @@ public class ChannelDashboardActions {
         if (!streamTitle.isAvailableFor(channel)) {
             throw new ApiProblem(ErrorCode.FEATURE_DISABLED, "Title settings not available for this channel");
         }
-        bindingService.setTitle(channel, bindingId, StreamTitleService.cleaned(title));
+        bindingService.setTitle(channel, bindingId, StreamTitleService.cleaned(title, streamTitle.titleScope(channel)));
         publishBinding(channel, bindingId);
     }
 

@@ -71,6 +71,21 @@ public class GameMapping {
     @Column(name = "tw")
     private Set<String> tws = new HashSet<>();
 
+    /**
+     * false: the game's events are read from the sources Catapult picks after where it was detected; true: from
+     * {@link #eventProviders} only (provider wire names), even none.
+     */
+    @Column(name = "event_providers_overridden", nullable = false)
+    private boolean eventProvidersOverridden = false;
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(
+        name = "game_mapping_event_provider",
+        joinColumns = @JoinColumn(name = "mapping_id")
+    )
+    @Column(name = "provider")
+    private Set<String> eventProviders = new HashSet<>();
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

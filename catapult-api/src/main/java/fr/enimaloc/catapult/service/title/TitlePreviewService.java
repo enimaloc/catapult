@@ -42,11 +42,12 @@ public class TitlePreviewService {
 
     /**
      * {@code request}'s text rendered; empty when no title would be sent (blank, or a title it uses is unknown). A
-     * text longer than a title is a 400, as when it is saved: never rendered, whatever its nesting.
+     * text a save would refuse (too long, or its language in the member's scope) is refused as when it is saved: never
+     * rendered, whatever its nesting. A stored text it falls back on is rendered as it is.
      */
     @Transactional(readOnly = true)
     public Optional<String> preview(UserAccount user, TitlePreviewRequest request) {
-        String typed = StreamTitleService.cleaned(request.template());
+        String typed = StreamTitleService.cleaned(request.template(), streamTitleService.titleScopeReadOnly(user));
         UserSettings settings = userSettingsRepository.findById(user.getId()).orElseGet(UserSettings::new);
         String kind = request.kind() == null ? "TEMPLATE" : request.kind();
         // An empty own title sends the channel-wide one, as StreamTitleService.titleFor does

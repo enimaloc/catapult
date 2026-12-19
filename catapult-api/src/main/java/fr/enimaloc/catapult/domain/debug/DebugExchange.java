@@ -23,6 +23,9 @@ public class DebugExchange {
      */
     public static final Set<String> CLIENT_METHODS = Set.of("OBS", "TWITCHAT");
 
+    /** A WebSocket frame, sent or received: no answer comes with it, so it never has a status. */
+    public static final String FRAME_METHOD = "WS";
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
@@ -86,7 +89,8 @@ public class DebugExchange {
     /**
      * An outgoing call failed when it got no status (no answer), a status from 400 on, or an error; an incoming
      * message (an EventSub one, a sign-in callback) has no status of its own and failed only when it has an error.
-     * What the browser recorded ({@link #CLIENT_METHODS}) failed only when it has an error.
+     * A WebSocket frame ({@link #FRAME_METHOD}) sent without a status is not a call: it too failed only when it has
+     * an error. What the browser recorded ({@link #CLIENT_METHODS}) failed only when it has an error.
      */
     public boolean isError() {
         if (error != null) {
@@ -96,7 +100,7 @@ public class DebugExchange {
             return false;
         }
         if (status == null) {
-            return direction != Direction.IN;
+            return direction != Direction.IN && !FRAME_METHOD.equals(method);
         }
         return status >= 400;
     }

@@ -1,5 +1,7 @@
 package fr.enimaloc.catapult.service.category;
 
+import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
+
 import fr.enimaloc.catapult.service.premium.PremiumService;
 import fr.enimaloc.catapult.service.category.CategoryTrigger.MappingChanged;
 import fr.enimaloc.catapult.api.ApiUserResolver;
@@ -112,6 +114,7 @@ public class ChannelFixture {
 
     private final ChannelEventPublisher publisher = mock(ChannelEventPublisher.class);
     private final TwitchatEventDispatcher dispatcher = mock(TwitchatEventDispatcher.class);
+    private final OutboundEventPublisher outboundEvents = mock(OutboundEventPublisher.class);
 
     private final GameStateService gameStateService;
     private final StreamStateService streamStateService;
@@ -221,7 +224,7 @@ public class ChannelFixture {
         IgdbService igdbService = mock(IgdbService.class);
         GameBindingLookup lookup = new GameBindingLookup(bindingRepository);
         gameStateService = new GameStateService(publisher);
-        streamStateService = new StreamStateService(publisher, dispatcher);
+        streamStateService = new StreamStateService(publisher, outboundEvents);
         CustomBindingActivations activations =
                 new CustomBindingActivations(activationRepository,
                         mock(fr.enimaloc.catapult.repository.binding.CustomBindingScheduleRefusalRepository.class),
@@ -229,18 +232,19 @@ public class ChannelFixture {
                         streamStateService, experimentService, publisher);
         categoryChain = new CategoryChain(activations, streamStateService, settingsRepository,
                 raidRestoreHold, gameStateService, accountRepository,
-                new CategoryApplier(twitch, streamStateService), new RaidRestoreGateService(experimentService), lookup, mock(ExtensionLayoutApplier.class));
+                new CategoryApplier(twitch, streamStateService, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)), new RaidRestoreGateService(experimentService), lookup, mock(ExtensionLayoutApplier.class));
         bindingService = new BindingService(bindingRepository, igdbService, mock(IgdbGameDetailsService.class),
                 twitch, mock(TwResolverService.class), mappingRepository, lookup, categoryChain,
                 mock(ExtensionLayoutApplier.class), org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class));
-        raidRestoreGameService = new RaidRestoreGameService(categoryChain, new CategoryApplier(twitch, streamStateService),
+        raidRestoreGameService = new RaidRestoreGameService(categoryChain, new CategoryApplier(twitch, streamStateService, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)),
                 raidRestoreHold);
         listener = new GameEventListener(bindingService, streamStateService, publisher,
                 raidRestoreHold, activations, categoryChain);
         customBindingService = new CustomBindingService(customBindingRepository, activations,
                 experimentService, gameStateService, streamStateService, accountRepository,
                 tokenRepository, listener, publisher, categoryChain, mock(ExtensionLayoutApplier.class),
-                mock(PremiumService.class), mock(org.springframework.context.ApplicationEventPublisher.class), new CustomBindingUserLocks());
+                mock(PremiumService.class), mock(org.springframework.context.ApplicationEventPublisher.class), new CustomBindingUserLocks(),
+                new fr.enimaloc.catapult.service.title.StreamTitleService(experimentService, mock(fr.enimaloc.catapult.repository.title.StreamTitleStateRepository.class), mock(fr.enimaloc.catapult.service.drops.DropsGate.class), mock(fr.enimaloc.catapult.service.drops.DropsCatalog.class), mock(fr.enimaloc.catapult.service.gueststar.GuestStarRoster.class), mock(fr.enimaloc.catapult.service.gueststar.GuestStarConsent.class)));
         setGameFunction = new CatapultSetGameFunction(twitch, categoryChain, gameStateService, igdbService,
                 activations);
         twitchatActionExecutor = new TwitchatActionExecutor(actionTokenService, accountRepository, categoryChain,
@@ -278,6 +282,10 @@ public class ChannelFixture {
     /** The category events and Twitch writes, in order. */
     public List<String> journal() {
         return List.copyOf(journal);
+    }
+
+    public OutboundEventPublisher outboundEvents() {
+        return outboundEvents;
     }
 
     public TwitchatEventDispatcher dispatcher() {

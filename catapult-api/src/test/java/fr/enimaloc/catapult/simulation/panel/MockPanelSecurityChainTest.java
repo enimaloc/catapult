@@ -22,6 +22,7 @@ import fr.enimaloc.catapult.simulation.account.FictitiousAccountService;
 import fr.enimaloc.catapult.simulation.account.MockGuard;
 import fr.enimaloc.catapult.simulation.account.MockLoginNonces;
 import fr.enimaloc.catapult.simulation.account.TwitchUserLookup;
+import fr.enimaloc.catapult.simulation.gsi.SimulatedGsiMatch;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -99,6 +100,7 @@ class MockPanelSecurityChainTest {
     @MockitoBean SimulationRegistry registry;
     @MockitoBean SimulationJournal journal;
     @MockitoBean SimulationActions actions;
+    @MockitoBean SimulatedGsiMatch gsiMatch;
     @MockitoBean GameStateService gameState;
     @MockitoBean StreamStateService streamState;
     @MockitoBean TwitchEventSubService eventSub;

@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.stream;
 
+import fr.enimaloc.catapult.domain.stream.ExternalStreamSegment;
 import fr.enimaloc.catapult.domain.stream.StreamCategorySegment;
 import org.junit.jupiter.api.Test;
 
@@ -105,5 +106,36 @@ class SessionRecapTest {
 
         assertThat(recap.gamesText())
                 .isEqualTo("- Catégorie inconnue (Factorio) (20min)\n- Catégorie inconnue (10min)");
+    }
+
+    private static ExternalStreamSegment external(String categoryName, Instant startedAt, Instant endedAt) {
+        ExternalStreamSegment segment = new ExternalStreamSegment();
+        segment.setTwitchId("42");
+        segment.setStreamId("stream-1");
+        segment.setCategoryId("c-" + categoryName);
+        segment.setCategoryName(categoryName);
+        segment.setStartedAt(startedAt);
+        segment.setEndedAt(endedAt);
+        return segment;
+    }
+
+    @Test
+    void externalPeriodsHaveNoGamePart() {
+        List<ExternalStreamSegment> segments = List.of(
+                external("Just Chatting", at(Duration.ZERO), at(Duration.ofMinutes(30))),
+                external("Minecraft", at(Duration.ofMinutes(30)), at(Duration.ofMinutes(90))));
+
+        SessionRecap recap = SessionRecap.of(segments, at(Duration.ofHours(3)));
+
+        assertThat(recap.gamesText()).isEqualTo("- Just Chatting (30min)\n- Minecraft (1h)");
+    }
+
+    @Test
+    void singlePeriodRunsUntilTheGivenInstant() {
+        RecapPeriod period = new RecapPeriod.SinglePeriod("1", "Minecraft", START);
+
+        SessionRecap recap = SessionRecap.of(List.of(period), at(Duration.ofMinutes(45)));
+
+        assertThat(recap.gamesText()).isEqualTo("- Minecraft (45min)");
     }
 }

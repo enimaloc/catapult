@@ -33,6 +33,8 @@ val springCloudContextVersion = "5.0.4"
 dependencies {
     implementation(project(":catapult-common"))
     implementation(project(":catapult-bgs"))
+    // members' webhooks: its Dns hook connects to the very addresses WebhookUrlGuard approved
+    implementation("com.squareup.okhttp3:okhttp:5.4.0")
 
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")

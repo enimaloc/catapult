@@ -1,10 +1,10 @@
 /**
- * Stream title fields (mdui-text-field[data-title-highlight]): the variables Catapult replaces, {{GAME}},
- * {{CATEGORY}}, {{TITLE}}, {{ORIGINAL_TITLE}}, {{DROP_NAME}}, {{DROP_END}}, {{GUEST_STARS}} and {{@GUEST_STARS}} written exactly, shown in the primary
- * color, and a ternary's syntax ({{COND ? [[…]] : [[…]]}}) in the tertiary one; anything else, another way of writing
- * them included, as plain text, as it will be sent. A ternary is read as catapult-api's TitleTemplate reads it: known
- * conditions, !, && before ||, parentheses, a run of ] closing a branch on its last two, ternaries nested in a branch;
- * one that doesn't read through stays plain, up to its matching }}.
+ * Stream title fields (mdui-text-field[data-title-highlight]): their text colored as the template language reads it
+ * (template-language.js), against the field's scope (data-template-scope, the member's title): variables in the
+ * primary color, a condition's syntax in the tertiary one, what the scope refuses in the error color, underlined, the
+ * first problem as the field's error (its data-template-problem-* labels); anything else as plain text, as it will be
+ * sent. Without a scope, only what no scope would accept (a condition that doesn't read through, braces never closed)
+ * is refused.
  *
  * An <input> can't color part of its text: the field's own text is made transparent (its caret, selection and
  * scrolling stay the input's) and a copy of it, colored, is laid over it, out of the pointer's way. The copy goes in
@@ -12,225 +12,35 @@
  * values set by the page's scripts. Until it is in place (or without it, as in a test) the field shows its text as
  * usual.
  *
- * Its suffix counts the text's own characters out of 140, as catapult-api limits them (literalLength): the variables
- * and a ternary's syntax left out, a ternary by its longer branch. Past 140 the field is invalid, with its
- * data-title-too-long message.
+ * Its suffix counts the text's own characters out of 140, as catapult-api limits them (TitleTemplate.literalLength):
+ * the variables and a condition's syntax left out, a condition by its longer branch, what the scope doesn't know as
+ * typed. Past 140 the field is invalid, with its data-title-too-long message.
  */
 window.CatapultTitleHighlight = (function () {
-    const VARIABLES = ["GAME", "CATEGORY", "TITLE", "ORIGINAL_TITLE", "DROP_NAME", "DROP_END", "GUEST_STARS",
-        "@GUEST_STARS"];
-    const CONDITIONS = ["DROP_ENABLED", "HAS_GAME", "IS_CUSTOM", "IS_INCOMPLETE", "IS_NO_GAME", "HAS_TW", "IS_MATURE",
-        "HAS_GUEST_STARS"];
     /** Twitch's limit, on the text a title has of its own. */
     const MAX_LENGTH = 140;
     const SELECTOR = "mdui-text-field[data-title-highlight]";
     // On the field itself: wired once, whichever copy of this script (a reloaded one) sees it
     const ATTACHED = Symbol.for("catapult.titleHighlight");
 
-    /** `text` cut into its plain, variable and ternary syntax parts, in order: [{ text, variable, syntax? }]. */
-    function segments(text) {
-        const parts = [];
-        const push = (part, kind) => {
-            if (!part) return;
-            const last = parts.at(-1);
-            if (kind === "plain" && last && !last.variable && !last.syntax) last.text += part;
-            else if (kind === "syntax") parts.push({ text: part, variable: false, syntax: true });
-            else parts.push({ text: part, variable: kind === "variable" });
-        };
-        cut(text ?? "", push);
-        return parts;
-    }
-
-    /** `text`'s parts given to `push`, as TitleTemplate.expand walks it. */
-    function cut(text, push) {
-        let i = 0;
-        while (i < text.length) {
-            const open = text.indexOf("{{", i);
-            if (open < 0) {
-                push(text.slice(i), "plain");
-                return;
-            }
-            push(text.slice(i, open), "plain");
-            const close = text.indexOf("}}", open + 2);
-            const ternary = ternaryAt(text, open);
-            let failed;
-            if (close >= 0 && VARIABLES.includes(text.slice(open + 2, close))) {
-                push(text.slice(open, close + 2), "variable");
-                i = close + 2;
-            } else if (ternary) {
-                push(text.slice(open, ternary.whenTrue[0]), "syntax");
-                cut(text.slice(ternary.whenTrue[0], ternary.whenTrue[1] - 2), push);
-                push(text.slice(ternary.whenTrue[1] - 2, ternary.whenFalse[0]), "syntax");
-                cut(text.slice(ternary.whenFalse[0], ternary.whenFalse[1] - 2), push);
-                push(text.slice(ternary.whenFalse[1] - 2, ternary.end), "syntax");
-                i = ternary.end;
-            } else if ((failed = failedTernaryEnd(text, open)) > 0) {
-                push(text.slice(open, failed), "plain");
-                i = failed;
-            } else {
-                push("{", "plain");
-                i = open + 1;
-            }
-        }
-    }
-
-    /** The characters `text` puts in a title by itself, as TitleTemplate.literalLength counts them. */
-    function literalLength(text, from = 0, to = (text ?? "").length) {
-        text = text ?? "";
-        const count = (a, b) => [...text.slice(a, b)].length;
-        let length = 0;
-        let i = from;
-        while (i < to) {
-            const open = text.indexOf("{{", i);
-            if (open < 0 || open >= to) {
-                length += count(i, to);
-                break;
-            }
-            length += count(i, open);
-            const close = text.indexOf("}}", open + 2);
-            const ternary = ternaryAt(text, open);
-            let failed;
-            if (close >= 0 && close + 2 <= to && VARIABLES.includes(text.slice(open + 2, close))) {
-                i = close + 2;
-            } else if (ternary && ternary.end <= to) {
-                length += Math.max(literalLength(text, ternary.whenTrue[0], ternary.whenTrue[1] - 2),
-                    literalLength(text, ternary.whenFalse[0], ternary.whenFalse[1] - 2));
-                i = ternary.end;
-            } else if ((failed = failedTernaryEnd(text, open)) > 0 && failed <= to) {
-                length += count(open, failed);
-                i = failed;
-            } else {
-                length++;
-                i = open + 1;
-            }
-        }
-        return length;
-    }
-
-    /** The field's counter and validity, from its text's own length. */
+    /** The field's counter and validity: its first problem, else its text's own length past 140. */
     function count(field) {
-        const length = literalLength(field.value);
+        const scope = CatapultTemplate.scopeOf(field);
+        const length = CatapultTemplate.literalLength(field.value, scope);
+        const problems = CatapultTemplate.check(field.value, scope);
         field.suffix = `${length}/${MAX_LENGTH}`;
-        const message = length > MAX_LENGTH ? (field.dataset.titleTooLong || `${length}/${MAX_LENGTH}`) : "";
+        const message = problems.length ? CatapultTemplate.message(problems[0], field.dataset)
+            : length > MAX_LENGTH ? (field.dataset.titleTooLong || `${length}/${MAX_LENGTH}`) : "";
         if ((field.customValidity ?? "") === message) return;
         field.customValidity = message;
         field.setCustomValidity?.(message);
         field.reportValidity?.();
     }
 
-    /** {{COND ? [[a]] : [[b]]}} at `open`: its branches' [text start, end after ]] ] and its end; null otherwise. */
-    function ternaryAt(text, open) {
-        const question = text.indexOf("?", open + 2);
-        if (question < 0 || !isCondition(text.slice(open + 2, question))) return null;
-        const whenTrue = branch(text, skipSpaces(text, question + 1));
-        if (!whenTrue) return null;
-        const colon = skipSpaces(text, whenTrue[1]);
-        if (text[colon] !== ":") return null;
-        const whenFalse = branch(text, skipSpaces(text, colon + 1));
-        if (!whenFalse) return null;
-        const close = skipSpaces(text, whenFalse[1]);
-        return text.startsWith("}}", close) ? { whenTrue, whenFalse, end: close + 2 } : null;
-    }
-
-    /** [[…]] at `at`, nested pairs counted, a run of ] closing on its last two: [text start, end after ]]], or null. */
-    function branch(text, at) {
-        if (!text.startsWith("[[", at)) return null;
-        let depth = 1;
-        let i = at + 2;
-        while (i < text.length) {
-            if (text.startsWith("[[", i)) {
-                depth++;
-                i += 2;
-            } else if (text.startsWith("]]", i)) {
-                depth--;
-                i += 2;
-                if (depth === 0) {
-                    while (text[i] === "]") i++;
-                    return [at + 2, i];
-                }
-            } else {
-                i++;
-            }
-        }
-        return null;
-    }
-
-    function skipSpaces(text, i) {
-        while (text[i] === " ") i++;
-        return i;
-    }
-
-    /** Whether `text` reads as a condition: or := and ("||" and)*, and := not ("&&" not)*, not := "!" not | atom. */
-    function isCondition(text) {
-        let at = 0;
-        const spaces = () => { while (text[at] === " ") at++; };
-        const take = token => {
-            spaces();
-            if (!text.startsWith(token, at)) return false;
-            at += token.length;
-            return true;
-        };
-        const not = () => {
-            if (take("!")) return not();
-            if (take("(")) return or() && take(")");
-            spaces();
-            const start = at;
-            while (at < text.length && /[A-Z_]/.test(text[at])) at++;
-            return CONDITIONS.includes(text.slice(start, at));
-        };
-        const and = () => {
-            let ok = not();
-            while (ok && take("&&")) ok = not();
-            return ok;
-        };
-        const or = () => {
-            let ok = and();
-            while (ok && take("||")) ok = and();
-            return ok;
-        };
-        const ok = or();
-        spaces();
-        return ok && at === text.length;
-    }
-
-    /** The end of the {{…}} at `open` when written as a ternary (a ? and a [[) that doesn't read through; else -1. */
-    function failedTernaryEnd(text, open) {
-        let depth = 0;
-        let i = open;
-        while (i < text.length - 1) {
-            if (text.startsWith("{{", i)) {
-                depth++;
-                i += 2;
-            } else if (text.startsWith("}}", i)) {
-                depth--;
-                i += 2;
-                if (depth === 0) {
-                    const span = text.slice(open, i);
-                    return span.indexOf("?") > 0 && span.includes("[[") ? i : -1;
-                }
-            } else {
-                i++;
-            }
-        }
-        return -1;
-    }
-
-    /** The mirror's content for `text`: text nodes, a variable in a colored span. */
-    function fill(mirror, text) {
-        const line = document.createElement("span");
+    /** The mirror's content for `text`, colored against the field's scope. */
+    function fill(field, mirror, text) {
+        const line = CatapultTemplate.paint(mirror, text, CatapultTemplate.scopeOf(field));
         line.style.whiteSpace = "pre";
-        for (const part of segments(text)) {
-            if (!part.variable && !part.syntax) {
-                line.append(part.text);
-                continue;
-            }
-            const span = document.createElement("span");
-            span.className = part.syntax ? "title-highlight-syntax" : "title-highlight-variable";
-            span.style.color = part.syntax ? "rgb(var(--mdui-color-tertiary))" : "rgb(var(--mdui-color-primary))";
-            span.textContent = part.text;
-            line.append(span);
-        }
-        mirror.replaceChildren(line);
         return line;
     }
 
@@ -264,7 +74,7 @@ window.CatapultTitleHighlight = (function () {
         if (!input) return;
 
         const mirror = document.createElement("div");
-        mirror.className = "title-highlight";
+        mirror.className = "title-highlight template-highlight";
         Object.assign(mirror.style, {
             position: "absolute",
             pointerEvents: "none",
@@ -277,9 +87,9 @@ window.CatapultTitleHighlight = (function () {
         mirror.setAttribute("aria-hidden", "true");
         field.shadowRoot.append(mirror);
 
-        let line = fill(mirror, field.value);
+        let line = fill(field, mirror, field.value);
         const render = () => {
-            line = fill(mirror, field.value);
+            line = fill(field, mirror, field.value);
             place(field, input, mirror, line);
             count(field);
         };
@@ -327,5 +137,5 @@ window.CatapultTitleHighlight = (function () {
     }))).observe(document.documentElement, { childList: true, subtree: true });
     scan(document);
 
-    return { segments, literalLength };
+    return { scan };
 })();

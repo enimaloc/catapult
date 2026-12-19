@@ -30,6 +30,25 @@ public final class RiotModels {
                            Long lengthSeconds) {
     }
 
+    /** A finished match of the member (League of Legends match-v5 or Teamfight Tactics match-v1). */
+    public sealed interface RiotMatch permits LolMatch, TftMatch {
+        String id();
+    }
+
+    /**
+     * A League of Legends match as the member played it (match-v5): {@code champion} is Riot's champion name (the
+     * Data Dragon id, {@code MonkeyKing}), {@code cs} the minions and monsters killed; the times may be null.
+     */
+    public record LolMatch(String id, Integer queueId, Instant gameStart, Instant gameEnd, Integer durationSeconds,
+                           String champion, int kills, int deaths, int assists, int cs, boolean win)
+            implements RiotMatch {
+    }
+
+    /** A Teamfight Tactics match as the member played it (match-v1): their placement, 1 to 8. */
+    public record TftMatch(String id, Integer queueId, Instant gameStart, Integer durationSeconds, Integer placement)
+            implements RiotMatch {
+    }
+
     /** A champion of Data Dragon: its id (the image name), its name in the asked locale. */
     public record Champion(String id, String name) {
     }

@@ -15,6 +15,7 @@ import fr.enimaloc.catapult.service.binding.GameStateService;
 import fr.enimaloc.catapult.service.binding.StreamStateService;
 import fr.enimaloc.catapult.service.twitch.TwitchCategory;
 import fr.enimaloc.catapult.service.twitch.TwitchEventSubService;
+import fr.enimaloc.catapult.simulation.gsi.SimulatedGsiMatch;
 import fr.enimaloc.catapult.simulation.CallSetting;
 import fr.enimaloc.catapult.simulation.GameSourceResolver;
 import fr.enimaloc.catapult.simulation.SimulatedCalls;
@@ -106,7 +107,7 @@ class MockPanelApiControllerTest {
 
         StaticListableBeanFactory beans = new StaticListableBeanFactory();
         beans.addBean("twitchEventSubService", eventSub);
-        mvc = standaloneSetup(new MockPanelApiController(accounts, registry, journal, actions,
+        mvc = standaloneSetup(new MockPanelApiController(accounts, registry, journal, actions, mock(SimulatedGsiMatch.class),
                 gameState, streamState, beans.getBeanProvider(TwitchEventSubService.class), games, twitchUsers,
                 "12345"))
                 .build();
@@ -283,6 +284,35 @@ class MockPanelApiControllerTest {
         verify(actions).stopPlaying(alice);
         verify(actions).manualCategoryChange(alice, "27471", "Minecraft");
         verify(actions).raidOut(alice, "bob");
+    }
+
+    @Test
+    void raidInGoesToSimulationActionsAndRefusesABlankLogin() throws Exception {
+        mvc.perform(write(post(API + "/accounts/{id}/raid-in", alice.getId()), "{\"fromLogin\":\" foo \"}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(write(post(API + "/accounts/{id}/raid-in", alice.getId()), "{\"fromLogin\":\" \"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(actions).raidIn(alice, "foo", "", "");
+
+        mvc.perform(write(post(API + "/accounts/{id}/raid-in", alice.getId()),
+                        "{\"fromLogin\":\"bar\",\"categoryId\":\" 33214 \",\"categoryName\":\"Fortnite\"}"))
+                .andExpect(status().isNoContent());
+        verify(actions).raidIn(alice, "bar", "33214", "Fortnite");
+    }
+
+    @Test
+    void externalLiveGoesToSimulationActionsAndRefusesABlankLogin() throws Exception {
+        mvc.perform(write(post(API + "/accounts/{id}/external-live", alice.getId()),
+                        "{\"fromLogin\":\" foo \",\"categoryId\":\" 33214 \",\"categoryName\":\"Fortnite\"}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(write(post(API + "/accounts/{id}/external-live", alice.getId()), "{\"fromLogin\":\" foo \"}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(write(post(API + "/accounts/{id}/external-live", alice.getId()), "{\"fromLogin\":\" \"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(actions).setExternalLive("foo", "33214", "Fortnite");
+        verify(actions).setExternalLive("foo", "", "");
     }
 
     @Test

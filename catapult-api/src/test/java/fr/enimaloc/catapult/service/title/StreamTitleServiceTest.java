@@ -1,5 +1,10 @@
 package fr.enimaloc.catapult.service.title;
 
+import fr.enimaloc.catapult.api.error.TemplateInvalidException;
+import fr.enimaloc.catapult.common.template.PathProblem;
+import fr.enimaloc.catapult.common.template.TemplateCatalog;
+import fr.enimaloc.catapult.common.template.TemplateProblem;
+import fr.enimaloc.catapult.common.template.TemplateScope;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.account.UserSettings;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
@@ -17,7 +22,9 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
@@ -308,9 +315,12 @@ class StreamTitleServiceTest {
     }
 
     @Test
-    void render_onlyTheExactFormIsAVariable() {
-        assertThat(StreamTitleService.render("{{GAME}} {{game}} {{ GAME }} {GAME} {{category}} $1", "Doom", "DOOM",
-                Optional.empty(), Optional.empty())).contains("Doom {{game}} {{ GAME }} {GAME} {{category}} $1");
+    void render_readsTheSharedLanguage_lowercaseAndSingleBracesStayAsTyped() {
+        assertThat(StreamTitleService.render("{{GAME}} {{game}} {{ GAME }} {GAME} {{category}} $1 \\{{GAME}}",
+                "Doom", "DOOM", Optional.empty(), Optional.empty()))
+                .contains("Doom {{game}} Doom {GAME} {{category}} $1 {{GAME}}");
+        assertThat(StreamTitleService.render("{{GAME_NAME}} in {{ CATEGORY }}", "Doom", "DOOM",
+                Optional.empty(), Optional.empty())).contains("Doom in DOOM");
     }
 
     @Test
@@ -324,20 +334,108 @@ class StreamTitleServiceTest {
     }
 
     @Test
-    void cleaned_trims_andKeepsVariablesNotWrittenExactlyAsTyped() {
-        assertThat(StreamTitleService.cleaned("  {{ORIGINAL_TITLE}} | {{game}} | {{ STREAMER }} {braces} ok "))
-                .isEqualTo("{{ORIGINAL_TITLE}} | {{game}} | {{ STREAMER }} {braces} ok");
-        assertThat(StreamTitleService.cleaned("   ")).isNull();
-        assertThatThrownBy(() -> StreamTitleService.cleaned("x".repeat(141)))
-                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
+    void cleaned_trims_andKeepsWhatIsNotOursAsTyped() {
+        assertThat(StreamTitleService.cleaned("  {{ORIGINAL_TITLE}} | {{game}} | {braces} ok ", TemplateCatalog.TITLE))
+                .isEqualTo("{{ORIGINAL_TITLE}} | {{game}} | {braces} ok");
+        assertThat(StreamTitleService.cleaned("   ", TemplateCatalog.TITLE)).isNull();
+        assertThat(StreamTitleService.cleaned(null, TemplateCatalog.TITLE)).isNull();
+        assertThatThrownBy(() -> StreamTitleService.cleaned("x".repeat(141), TemplateCatalog.TITLE))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400")
+                .isNotInstanceOf(TemplateInvalidException.class);
     }
 
     @Test
     void cleaned_leavesTheVariablesOutOfTheLimit() {
         String template = "x".repeat(130) + " {{GAME}} {{GUEST_STARS}} {{CATEGORY}}";
-        assertThat(StreamTitleService.cleaned(template)).isEqualTo(template);
-        assertThatThrownBy(() -> StreamTitleService.cleaned("{{GAME}}".repeat(63)))
+        assertThat(StreamTitleService.cleaned(template, TemplateCatalog.TITLE)).isEqualTo(template);
+        assertThatThrownBy(() -> StreamTitleService.cleaned("{{GAME}}".repeat(63), TemplateCatalog.TITLE))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("500");
+    }
+
+    private static List<TemplateProblem> refused(String typed, TemplateScope scope) {
+        try {
+            StreamTitleService.cleaned(typed, scope);
+        } catch (TemplateInvalidException e) {
+            assertThat(e.problems()).allSatisfy(p -> assertThat(p.path()).isNull());
+            return e.problems().stream().map(PathProblem::problem).toList();
+        }
+        throw new AssertionError("not refused: " + typed);
+    }
+
+    @Test
+    void cleaned_refusesUnknownVariable_withPosition() {
+        // positions are in the text as typed, its leading spaces included
+        assertThat(refused("  Live {{ NOPE }} ok", TemplateCatalog.TITLE)).containsExactly(
+                new TemplateProblem(TemplateProblem.Code.UNKNOWN_VARIABLE, 7, 10, "NOPE"));
+        assertThat(refused("{{ STREAMER }}", TemplateCatalog.TITLE)).extracting(TemplateProblem::code)
+                .containsExactly(TemplateProblem.Code.UNKNOWN_VARIABLE);
+    }
+
+    @Test
+    void cleaned_refusesConditionWithoutExperiment() {
+        String typed = "{{HAS_GAME ? [[a]] : [[b]]}}";
+        assertThat(refused(typed, TemplateCatalog.title(Set.of()))).extracting(TemplateProblem::code)
+                .containsExactly(TemplateProblem.Code.CONDITIONS_DISABLED);
+        assertThat(StreamTitleService.cleaned(typed,
+                TemplateCatalog.title(Set.of(StreamTitleService.CONDITIONS_KEY)))).isEqualTo(typed);
+    }
+
+    @Test
+    void cleaned_acceptsGameAlias() {
+        TemplateScope plain = TemplateCatalog.title(Set.of());
+        assertThat(StreamTitleService.cleaned("{{GAME}} | {{GAME_NAME}} | {{ GAME }}", plain))
+                .isEqualTo("{{GAME}} | {{GAME_NAME}} | {{ GAME }}");
+    }
+
+    @Test
+    void cleaned_aTemplateProblemIsReported_beforeTheLiteralLength() {
+        // "{{NOPE}}" would stay as typed (8 characters): the unknown name is what is reported
+        assertThat(refused("x".repeat(135) + "{{NOPE}}", TemplateCatalog.TITLE)).extracting(TemplateProblem::code)
+                .containsExactly(TemplateProblem.Code.UNKNOWN_VARIABLE);
+    }
+
+    @Test
+    void titleScope_followsTheMembersExperiments() {
+        TemplateScope none = service.titleScope(user);
+        assertThat(none.conditionsAllowed()).isFalse();
+        assertThat(none.hasVariable("GAME")).isTrue();
+        assertThat(none.hasVariable("GUEST_STARS")).isFalse();
+        assertThat(none.hasVariable("DROP_NAME")).isFalse();
+        verify(dropsGate, never()).isAvailableFor(user);
+
+        when(experimentService.evaluateGate(user, StreamTitleService.CONDITIONS_KEY)).thenReturn(true);
+        when(experimentService.evaluateGate(user, StreamTitleService.GUEST_STARS_KEY)).thenReturn(true);
+        when(dropsGate.isAvailableFor(user)).thenReturn(true);
+        TemplateScope all = service.titleScope(user);
+        assertThat(all.conditionsAllowed()).isTrue();
+        assertThat(all.hasVariable("@GUEST_STARS")).isTrue();
+        assertThat(all.hasCondition("HAS_GUEST_STARS")).isTrue();
+        assertThat(all.hasVariable("DROP_NAME")).isTrue();
+        assertThat(all.hasCondition("DROP_ENABLED")).isTrue();
+    }
+
+    @Test
+    void titleScope_dropsOnlyWithTheConditions() {
+        when(dropsGate.isAvailableFor(user)).thenReturn(true);
+        assertThat(service.titleScope(user).hasVariable("DROP_NAME")).isFalse();
+    }
+
+    @Test
+    void aStoredTitle_isNeverMeasuredAgainWhenSent() {
+        // Saved before the shared language: an unknown name and more than 140 characters of its own; sent, cut
+        String stored = "{{STREAMER}} " + "x".repeat(150);
+        assertThat(titleFor(binding("Doom", stored), current("Old")))
+                .hasValueSatisfying(t -> assertThat(t).startsWith("{{STREAMER}} x").hasSize(StreamTitleService.MAX_LENGTH));
+    }
+
+    @Test
+    void literalLength_ofALegacyTitle_isCountedAsBefore() {
+        // What stays as typed at render (an unknown name, a condition naming one) counts as typed, as it always did
+        assertThat(TitleTemplate.literalLength("{{NOPE ? [[a]] : [[b]]}}")).isEqualTo(24);
+        assertThat(TitleTemplate.literalLength("{{STREAMER}} ok")).isEqualTo(15);
+        assertThat(TitleTemplate.literalLength("{{HAS_GAME ? [[abc]] : [[{{NOPE}}]]}}")).isEqualTo(8);
+        assertThat(TitleTemplate.literalLength("{{GAME == \"x\" ? [[ab]] : [[c]]}}")).isEqualTo(2);
+        assertThat(TitleTemplate.literalLength("{{NOPE == 1 ? [[ab]] : [[c]]}}")).isEqualTo(30);
     }
 
     @Test
