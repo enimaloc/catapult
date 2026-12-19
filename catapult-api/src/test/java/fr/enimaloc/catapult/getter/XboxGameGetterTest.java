@@ -38,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -504,6 +505,47 @@ class XboxGameGetterTest {
         getter.getCurrentGame(user);
 
         verifyPresenceCalls(1);
+    }
+
+    private static Map<String, Object> peoplehub(Map<String, Object>... details) {
+        return Map.of("people", List.of(Map.of("xuid", "1234567890", "presenceDetails", List.of(details))));
+    }
+
+    @Test
+    void peoplehubVariantReadsPeoplehub() {
+        when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
+        when(realtime.variantFor(user.getId())).thenReturn(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.PEOPLEHUB);
+        doReturn(peoplehub(Map.of("titleId", "1234", "presenceText", "Halo Infinite", "state", "Active",
+                "isGame", true, "isPrimary", true)), titlehub("Game", "9NP1P1WFS0LB"))
+            .when(responseSpec).body(Map.class);
+
+        Optional<DetectedGame> result = getter.getCurrentGame(user);
+
+        assertThat(result).map(DetectedGame::getSourceId).contains("9NP1P1WFS0LB");
+        verify(getSpec).uri(eq(XboxGameGetter.PEOPLEHUB_URL), any(Object[].class));
+        verify(getSpec, never()).uri(contains("userpresence"), any(Object[].class));
+        assertThat(source("rest-peoplehub-no-rta")).isEqualTo(1.0);
+    }
+
+    @Test
+    void otherVariantsKeepUserpresence() {
+        when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
+        when(realtime.variantFor(user.getId())).thenReturn(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.RICHPRESENCE);
+        doReturn(presence(HALO), titlehub("Game", "9NP1P1WFS0LB")).when(responseSpec).body(Map.class);
+
+        getter.getCurrentGame(user);
+
+        verify(getSpec, never()).uri(eq(XboxGameGetter.PEOPLEHUB_URL), any(Object[].class));
+        verifyPresenceCalls(1);
+    }
+
+    @Test
+    void peoplehubEmptyPeopleGivesNoTitle() {
+        when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
+        when(realtime.variantFor(user.getId())).thenReturn(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.PEOPLEHUB);
+        doReturn(Map.of("people", List.of())).when(responseSpec).body(Map.class);
+
+        assertThat(getter.getCurrentGame(user)).isEmpty();
     }
 
     @Test

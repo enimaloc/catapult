@@ -9,6 +9,7 @@ import fr.enimaloc.catapult.service.metrics.ExternalApiObservations;
 import fr.enimaloc.catapult.service.dryrun.DryRunRegistry;
 import fr.enimaloc.catapult.service.xbox.XboxActiveTitle;
 import fr.enimaloc.catapult.service.xbox.XboxPresenceDetails;
+import fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant;
 import fr.enimaloc.catapult.service.xbox.XboxUserTokenService;
 import fr.enimaloc.catapult.service.xbox.rta.XboxPresenceState;
 import fr.enimaloc.catapult.service.xbox.rta.XboxRealtimePresence;
@@ -31,6 +32,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Detects the current game through the Xbox Live presence API, with the user's
@@ -44,6 +47,10 @@ import java.util.stream.Collectors;
 public class XboxGameGetter implements GameGetter {
 
     private static final String PRESENCE_URL = "https://userpresence.xboxlive.com/users/xuid({xuid})";
+    /** The member's own presence through the social hub, read by variant {@link XboxPresenceVariant#PEOPLEHUB}. */
+    static final String PEOPLEHUB_URL =
+        "https://peoplehub.xboxlive.com/users/me/people/xuids({xuid})/decoration/presencedetail";
+    private static final JsonMapper JSON = JsonMapper.builder().build();
     /** Titlehub (not officially documented): the only source of the Store Product ID IGDB expects, since the presence's titleId is not that identifier. */
     private static final String TITLE_DETAIL_URL = "https://titlehub.xboxlive.com/users/xuid({xuid})/titles/titleid({titleId})/decoration/detail";
     /**
@@ -131,6 +138,7 @@ public class XboxGameGetter implements GameGetter {
      * always reads over REST. A REST answer is stored in the state; a failed one is not, so it is asked again.
      */
     private List<XboxActiveTitle> activeTitles(UserAccount user, XboxUserTokenService.XstsSession session) {
+        XboxPresenceVariant variant = variantOf(user);
         Optional<XboxPresenceState> state = realtimePresence.flatMap(realtime -> realtime.stateFor(user.getId()));
         // Debug mode only watches: it reads the presence the same way as without it
         boolean fresh = FreshDetection.required() || (dryRuns != null && dryRuns.isActive(user.getId()));
@@ -142,15 +150,15 @@ public class XboxGameGetter implements GameGetter {
             }
             Optional<List<XboxActiveTitle>> expired = state.get().expiredPresence();
             if (expired.isPresent()) {
-                return reread(user, session, state.get(), expired.get());
+                return reread(user, session, variant, state.get(), expired.get());
             }
         }
         String source = state.isEmpty() ? "rest-no-rta"
             : fresh ? "rest-fresh"
             : state.get().healthy() ? "rest" : "rest-no-rta";
         long generation = state.map(XboxPresenceState::generation).orElse(0L);
-        presenceSource(source);
-        Optional<List<XboxActiveTitle>> fetched = fetchActiveTitles(user, session);
+        presenceSource(restSource(source, variant));
+        Optional<List<XboxActiveTitle>> fetched = fetchActiveTitles(user, session, variant);
         fetched.ifPresent(titles -> state.ifPresent(s -> s.storeIfUnchanged(generation, titles)));
         return fetched.orElse(List.of());
     }
@@ -160,10 +168,11 @@ public class XboxGameGetter implements GameGetter {
      * leaving a game always comes with an RTA event, so only that event may end it.
      */
     private List<XboxActiveTitle> reread(UserAccount user, XboxUserTokenService.XstsSession session,
-                                         XboxPresenceState state, List<XboxActiveTitle> cached) {
+                                         XboxPresenceVariant variant, XboxPresenceState state,
+                                         List<XboxActiveTitle> cached) {
         long generation = state.generation();
-        presenceSource("rest-expired");
-        Optional<List<XboxActiveTitle>> fetched = fetchActiveTitles(user, session);
+        presenceSource(restSource("rest-expired", variant));
+        Optional<List<XboxActiveTitle>> fetched = fetchActiveTitles(user, session, variant);
         if (fetched.isPresent() && !fetched.get().isEmpty()) {
             state.storeIfUnchanged(generation, fetched.get());
             return fetched.get();
@@ -175,6 +184,17 @@ public class XboxGameGetter implements GameGetter {
         return cached;
     }
 
+    /** The member's variant as their socket knows it; {@link XboxPresenceVariant#CONTROL} without one. */
+    private XboxPresenceVariant variantOf(UserAccount user) {
+        XboxPresenceVariant variant = realtimePresence.map(realtime -> realtime.variantFor(user.getId())).orElse(null);
+        return variant == null ? XboxPresenceVariant.CONTROL : variant;
+    }
+
+    /** A REST read's source, naming peoplehub when it is the one read ({@code rest-peoplehub}, {@code rest-peoplehub-expired}...). */
+    private static String restSource(String source, XboxPresenceVariant variant) {
+        return variant == XboxPresenceVariant.PEOPLEHUB ? source.replaceFirst("^rest", "rest-peoplehub") : source;
+    }
+
     private void presenceSource(String source) {
         DetectionTrace.detail("presenceSource", source);
         meterRegistry.counter("catapult.xbox.presence.source", "source", source).increment();
@@ -182,9 +202,21 @@ public class XboxGameGetter implements GameGetter {
 
     /** The presence's active titles over REST; empty when the call failed (a 503 or a 429 skips the whole detection). */
     @SuppressWarnings("unchecked")
-    private Optional<List<XboxActiveTitle>> fetchActiveTitles(UserAccount user, XboxUserTokenService.XstsSession session) {
-        return apiObservations.observe("xbox", "get_presence", () -> {
+    private Optional<List<XboxActiveTitle>> fetchActiveTitles(UserAccount user, XboxUserTokenService.XstsSession session,
+                                                              XboxPresenceVariant variant) {
+        boolean peoplehub = variant == XboxPresenceVariant.PEOPLEHUB;
+        return apiObservations.observe("xbox", peoplehub ? "get_peoplehub_presence" : "get_presence", () -> {
             try {
+                if (peoplehub) {
+                    Map<String, Object> response = restClient.get()
+                        .uri(PEOPLEHUB_URL, session.xuid())
+                        .header("Authorization", "XBL3.0 x=" + session.userHash() + ";" + session.token())
+                        .header("x-xbl-contract-version", "3")
+                        .header("Accept-Language", "en-US")
+                        .retrieve()
+                        .body(Map.class);
+                    return Optional.of(extractPeoplehubTitles(response));
+                }
                 Map<String, Object> response = restClient.get()
                     .uri(PRESENCE_URL + "?level=all", session.xuid())
                     .header("Authorization", "XBL3.0 x=" + session.userHash() + ";" + session.token())
@@ -200,6 +232,18 @@ public class XboxGameGetter implements GameGetter {
                 return Optional.empty();
             }
         });
+    }
+
+    /** The member's games in a peoplehub answer: {@code people[0].presenceDetails}, see {@link XboxPresenceDetails}. */
+    private List<XboxActiveTitle> extractPeoplehubTitles(Map<String, Object> response) {
+        if (response == null) {
+            return List.of();
+        }
+        JsonNode people = JSON.valueToTree(response).get("people");
+        if (people == null || !people.isArray() || people.isEmpty()) {
+            return List.of();
+        }
+        return XboxPresenceDetails.activeTitles(people.get(0).get("presenceDetails"), titleIdBlacklist);
     }
 
     @SuppressWarnings("unchecked")
