@@ -793,7 +793,9 @@ class IndexControllerTest {
                 .contains("id=\"obs-dock-binding-ccl-enabled\"").contains("id=\"obs-dock-binding-tw-enabled\"")
                 .containsPattern("class=\"obs-dock-binding-ccl\" value=\"ccl-b\"[^>]*disabled")
                 .containsPattern("id=\"channel-no-game\" class=\"obs-dock-muted hidden\"")
-                .containsPattern("class=\"obs-dock-muted obs-dock-no-binding hidden\"");
+                .containsPattern("class=\"obs-dock-muted obs-dock-no-binding hidden\"")
+                .contains("id=\"obs-dock-raid-slot\"")
+                .containsPattern("id=\"obs-dock-raid-template\" data-title=\"Raid (de|from) \\{0\\}\"");
     }
 
     /** The tag of the element with that id (its opening tag alone). */

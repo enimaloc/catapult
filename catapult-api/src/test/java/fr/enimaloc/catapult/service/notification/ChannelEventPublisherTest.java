@@ -15,10 +15,12 @@ import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.repository.binding.GameBindingRepository;
 import fr.enimaloc.catapult.service.connections.ProviderConnectionsDto;
 import fr.enimaloc.catapult.service.connections.SteamProfileDto;
+import fr.enimaloc.catapult.service.stream.SessionRecap;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -63,6 +65,22 @@ class ChannelEventPublisherTest {
 
         assertThat(published(ChannelEvents.BOT_TOGGLED))
                 .isEqualTo(new ChannelEvents.BotToggled(ownerId.toString(), "streamername", true));
+    }
+
+    @Test
+    void raidRecapReceived_publishesTheRecapLinesFormatted() {
+        SessionRecap recap = new SessionRecap(List.of(
+                new SessionRecap.Line("Just Chatting", null, Duration.ofMinutes(45)),
+                new SessionRecap.Line("Grand Theft Auto VI", "Grand Theft Auto VI", Duration.ofHours(2))),
+                Duration.ofMinutes(165));
+
+        publisher.raidRecapReceived(ownerId, "RaiderA", true, recap, true);
+
+        assertThat(published(ChannelEvents.RAID_RECAP_RECEIVED)).isEqualTo(new ChannelEvents.RaidRecapReceived(
+                ownerId.toString(), "streamername", "RaiderA", true, List.of(
+                new ChannelEvents.RecapLine("Just Chatting", null, "45min"),
+                new ChannelEvents.RecapLine("Grand Theft Auto VI", "Grand Theft Auto VI", "2h")),
+                "2h45", true));
     }
 
     @Test

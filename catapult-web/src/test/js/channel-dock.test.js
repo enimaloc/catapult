@@ -24,6 +24,7 @@ function hydrate() {
 function dock(withBinding = true) {
     html(`
         <section id="obs-dock">
+            ${RAID_MARKUP}
             <span id="channel-current-game" class="${withBinding ? "" : "hidden"}" data-if="hasGame"
                   data-on="hasGame:GameChangedEvent.sourceName"
                   data-value="textContent:GameChangedEvent.sourceName">${withBinding ? "Valheim" : ""}</span>
@@ -57,6 +58,22 @@ function dock(withBinding = true) {
     hydrate();
     render();
 }
+
+/** The recap's slot and template, as pages/channel-dock.html renders them (French labels). */
+const RAID_MARKUP = `
+    <div id="obs-dock-raid-slot"></div>
+    <template id="obs-dock-raid-template" data-title="Raid de {0}">
+        <div class="obs-dock-card obs-dock-raid">
+            <div class="obs-dock-raid-head">
+                <h3 class="obs-dock-raid-title"></h3>
+                <button class="obs-dock-raid-close" aria-label="Fermer"></button>
+            </div>
+            <ul class="obs-dock-raid-lines"></ul>
+            <p class="obs-dock-raid-total">Durée du live : <span class="obs-dock-raid-total-value"></span></p>
+            <p class="obs-dock-raid-approximate">Approximatif</p>
+            <p class="obs-dock-raid-premium">Premium</p>
+        </div>
+    </template>`;
 
 function flip(el) {
     el.checked = !el.checked;
@@ -399,4 +416,147 @@ it("does nothing outside the dock", async () => {
     await flush();
 
     expect(postJson).not.toHaveBeenCalled();
+});
+
+describe("the recap of a raid on the channel", () => {
+    const RECAP = {
+        raider: "Bob", external: false, total: "2h45", premiumHint: false,
+        lines: [{ category: "Just Chatting", game: null, duration: "45min" },
+            { category: "Grand Theft Auto VI", game: "Grand Theft Auto VI", duration: "2h" }],
+    };
+    const slot = () => byId("obs-dock-raid-slot");
+    let twitchat;
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        twitchat = false;
+        window.CatapultTwitchat = { isTwitchatConnected: () => twitchat };
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        delete window.CatapultTwitchat;
+    });
+
+    it("listens to the recap", () => {
+        expect(CatapultDock.EVENTS).toContain("RaidRecapEvent");
+    });
+
+    it("shows it when no Twitchat is connected", () => {
+        dock();
+        CatapultDock.apply("RaidRecapEvent", RECAP);
+
+        expect(slot().textContent).toContain("Raid de Bob");
+        expect(slot().textContent).toContain("Just Chatting");
+        expect(slot().textContent).toContain("45min");
+        expect(slot().textContent).toContain("Grand Theft Auto VI");
+        expect(slot().querySelector(".obs-dock-raid-total-value").textContent).toBe("2h45");
+        expect(slot().querySelector(".obs-dock-raid-approximate")).toBeNull();
+        expect(slot().querySelector(".obs-dock-raid-premium")).toBeNull();
+    });
+
+    it("never re-renders the dock for it", () => {
+        const refresh = vi.fn(async () => {});
+        window.CatapultChannel.refresh = refresh;
+        dock();
+        CatapultDock.apply("RaidRecapEvent", RECAP);
+        vi.advanceTimersByTime(1000);
+
+        expect(refresh).not.toHaveBeenCalled();
+    });
+
+    it("skips it when Twitchat is connected", () => {
+        twitchat = true;
+        dock();
+        CatapultDock.apply("RaidRecapEvent", RECAP);
+
+        expect(slot().children).toHaveLength(0);
+    });
+
+    it("drops the shown recap when the next raid comes while Twitchat is connected", () => {
+        dock();
+        CatapultDock.apply("RaidRecapEvent", RECAP);
+        twitchat = true;
+        CatapultDock.apply("RaidRecapEvent", { ...RECAP, raider: "Alice" });
+
+        expect(slot().children).toHaveLength(0);
+    });
+
+    it("never stops the switches being wired over a malformed recap", async () => {
+        dock();
+        CatapultDock.apply("RaidRecapEvent", { ...RECAP, lines: [null] });
+        dock();
+        flip(byId("obs-dock-tw-enabled"));
+        await vi.runAllTimersAsync();
+
+        expect(postJson).toHaveBeenCalledWith("/channel/enimaloc/settings/tws", { enabled: true, blockedTws: [] });
+    });
+
+    it("hides it after 5 minutes", () => {
+        dock();
+        CatapultDock.apply("RaidRecapEvent", RECAP);
+        vi.advanceTimersByTime(5 * 60 * 1000 - 1);
+        expect(slot().children).toHaveLength(1);
+
+        vi.advanceTimersByTime(1);
+        expect(slot().children).toHaveLength(0);
+    });
+
+    it("closes it on demand, for good", () => {
+        dock();
+        CatapultDock.apply("RaidRecapEvent", RECAP);
+        slot().querySelector(".obs-dock-raid-close").click();
+        expect(slot().children).toHaveLength(0);
+
+        dock();
+        expect(slot().children).toHaveLength(0);
+    });
+
+    it("replaces it on a new raid", () => {
+        dock();
+        CatapultDock.apply("RaidRecapEvent", RECAP);
+        vi.advanceTimersByTime(4 * 60 * 1000);
+        CatapultDock.apply("RaidRecapEvent", { ...RECAP, raider: "Alice" });
+
+        expect(slot().textContent).toContain("Raid de Alice");
+        expect(slot().textContent).not.toContain("Bob");
+        vi.advanceTimersByTime(2 * 60 * 1000);
+        expect(slot().children).toHaveLength(1);
+    });
+
+    it("keeps it across a re-render", () => {
+        dock();
+        CatapultDock.apply("RaidRecapEvent", RECAP);
+        vi.advanceTimersByTime(60 * 1000);
+
+        dock(false);
+        expect(slot().textContent).toContain("Raid de Bob");
+    });
+
+    it("never interprets names as HTML", () => {
+        dock();
+        CatapultDock.apply("RaidRecapEvent", {
+            ...RECAP, raider: "<img src=x onerror=alert(1)>",
+            lines: [{ category: "<b>Cat</b>", game: null, duration: "1h" }],
+        });
+
+        expect(slot().querySelector("img")).toBeNull();
+        expect(slot().querySelector("b")).toBeNull();
+        expect(slot().textContent).toContain("<img src=x onerror=alert(1)>");
+    });
+
+    it("shows the approximate note and the premium hint", () => {
+        dock();
+        CatapultDock.apply("RaidRecapEvent", { ...RECAP, external: true, premiumHint: true });
+
+        expect(slot().querySelector(".obs-dock-raid-approximate")).not.toBeNull();
+        expect(slot().querySelector(".obs-dock-raid-premium")).not.toBeNull();
+    });
+
+    it("ignores a recap without lines", () => {
+        dock();
+        expect(() => CatapultDock.apply("RaidRecapEvent", { raider: "Bob" })).not.toThrow();
+
+        expect(slot().children).toHaveLength(0);
+    });
 });

@@ -7,6 +7,7 @@ import fr.enimaloc.catapult.event.ChannelConnectionChangedEvent;
 import fr.enimaloc.catapult.event.ChannelLiveStateEvent;
 import fr.enimaloc.catapult.event.ChannelSettingsUpdatedEvent;
 import fr.enimaloc.catapult.event.ChannelUpdatedEvent;
+import fr.enimaloc.catapult.event.RaidRecapEvent;
 import fr.enimaloc.catapult.event.DtddMappingChangedEvent;
 import fr.enimaloc.catapult.event.binding.BindingDeletedEvent;
 import fr.enimaloc.catapult.event.binding.BindingIgnoredStateEvent;
@@ -132,6 +133,11 @@ public class ChannelEventRedisBridge {
                 yield List.of(new GameChangedEvent(login, game.bindingId(), game.sourceType(), game.sourceName()));
             }
             case ChannelEvents.GAME_CLEARED -> List.of(new GameChangedEvent(login, null, null, null));
+            case ChannelEvents.RAID_RECAP_RECEIVED -> {
+                var recap = read(data, ChannelEvents.RaidRecapReceived.class);
+                yield List.of(new RaidRecapEvent(login, recap.raider(), recap.external(),
+                        recap.lines() == null ? List.of() : recap.lines(), recap.total(), recap.premiumHint()));
+            }
             case ChannelEvents.BINDING_UPSERTED -> binding(login, read(data, ChannelEvents.BindingUpserted.class).binding());
             case ChannelEvents.BINDING_DELETED -> List.of(new BindingDeletedEvent(login,
                     read(data, ChannelEvents.BindingDeleted.class).bindingId()));

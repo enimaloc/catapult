@@ -126,6 +126,22 @@ class ChannelEventStreamControllerTest {
     }
 
     @Test
+    void theRaidRecapGoesToTheOwnersStreams_aModeratorsGetNothing() throws Exception {
+        MvcResult owner = subscribe("enimaloc", member("EnimaLoc"));
+        MvcResult moderator = subscribe("enimaloc", member("a-moderator"));
+        var recap = new fr.enimaloc.catapult.event.RaidRecapEvent("enimaloc", "RaiderName", false,
+                java.util.List.of(new fr.enimaloc.catapult.common.event.ChannelEvents.RecapLine("Just Chatting", null,
+                        "45min")), "45min", false);
+
+        controller.onChannelUpdated(recap);
+
+        assertThat(owner.getResponse().getContentAsString()).contains("event:RaidRecapEvent", "RaiderName");
+        assertThat(moderator.getResponse().getContentAsString()).doesNotContain("RaidRecapEvent")
+                .doesNotContain("RaiderName");
+        assertThat(ChannelEventStreamController.forModerators(recap)).isNull();
+    }
+
+    @Test
     void theSpeedrunAccountGoesToTheOwnersStreams_aModeratorsGetNothing() throws Exception {
         MvcResult owner = subscribe("enimaloc", member("EnimaLoc"));
         MvcResult moderator = subscribe("enimaloc", member("a-moderator"));

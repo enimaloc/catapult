@@ -399,6 +399,21 @@ class MockAdminControllerTest {
     }
 
     @Test
+    void sendTwitchatEvent_aRaid_alsoShowsItsSampleRecapOnTheDock() throws Exception {
+        mvc.perform(post("/mock/admin/twitchat").with(csrf()).param("event", "RAIDED_BY_MEMBER"));
+        mvc.perform(post("/mock/admin/twitchat").with(csrf()).param("event", "RAIDED_BY_EXTERNAL"));
+
+        assertThat(events.stream(fr.enimaloc.catapult.event.RaidRecapEvent.class)).extracting(
+                        fr.enimaloc.catapult.event.RaidRecapEvent::username,
+                        fr.enimaloc.catapult.event.RaidRecapEvent::raider,
+                        fr.enimaloc.catapult.event.RaidRecapEvent::external,
+                        fr.enimaloc.catapult.event.RaidRecapEvent::total,
+                        fr.enimaloc.catapult.event.RaidRecapEvent::premiumHint)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(username, "MockRaider", false, "5h15", false),
+                        org.assertj.core.groups.Tuple.tuple(username, "MockExternalRaider", true, "3h30", true));
+    }
+
+    @Test
     void sendTwitchatEvent_achievement_getsASampleAchievement() throws Exception {
         when(mockApiService.dispatchTwitchatEvent(anyString(), anyMap())).thenReturn(1);
 
