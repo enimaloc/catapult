@@ -4,7 +4,7 @@ import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.stream.StreamSession;
 import fr.enimaloc.catapult.event.ChannelRaidedOutEvent;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
-import fr.enimaloc.catapult.service.notification.TwitchatEventDispatcher;
+import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
 import fr.enimaloc.catapult.site.SiteRole;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,7 +29,7 @@ public class RaidRecapListener {
     private final UserAccountRepository accounts;
     private final StreamSessionService sessions;
     private final SessionTimelineService timeline;
-    private final TwitchatEventDispatcher dispatcher;
+    private final OutboundEventPublisher outboundEvents;
     private final SiteRole siteRole;
 
     /** After the other raid listeners (RaidRestoreGameService): the recap is only a courtesy. */
@@ -54,7 +54,7 @@ public class RaidRecapListener {
                 return;
             }
             String raiderName = event.getFromBroadcasterName();
-            dispatcher.onRaidedByMember(target.get(),
+            outboundEvents.raidedByMember(target.get(), raider.getTwitchUsername(),
                     raiderName == null || raiderName.isBlank() ? raider.getTwitchUsername() : raiderName, recap);
         } catch (RuntimeException e) {
             log.warn("Could not send the session recap of user {} to the raided channel {}", raider.getId(),

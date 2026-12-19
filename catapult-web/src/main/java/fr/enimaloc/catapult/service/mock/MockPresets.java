@@ -118,7 +118,7 @@ public final class MockPresets {
             // raid.restore-game and stream.title: the mock has no experiments, the settings are offered
             null, true, List.of(), List.of(), false, null, true, null, null, true, true, true,
             // stream.title.guest_stars: offered too, its consent still to give
-            "NEEDS_CONSENT");
+            "NEEDS_CONSENT", MockTemplates.EVERY_EXPERIMENT);
 
     private MockPresets() {
     }

@@ -34,6 +34,7 @@ class StreamCatchUpTest {
     private StreamStateService streamState;
     private GameStateService gameState;
     private ApplicationEventPublisher publisher;
+    private fr.enimaloc.catapult.service.template.StreamTemplateStates templateStates;
     private java.time.Clock clock;
     private StreamCatchUp catchUp;
     private UserAccount user;
@@ -44,8 +45,9 @@ class StreamCatchUpTest {
         streamState = mock(StreamStateService.class);
         gameState = mock(GameStateService.class);
         publisher = mock(ApplicationEventPublisher.class);
+        templateStates = mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class);
         clock = java.time.Clock.fixed(STARTED.plus(java.time.Duration.ofHours(1)), java.time.ZoneOffset.UTC);
-        catchUp = new StreamCatchUp(sessions, streamState, gameState, publisher, clock);
+        catchUp = new StreamCatchUp(sessions, streamState, gameState, publisher, templateStates, clock);
         user = new UserAccount();
         user.setId(UUID.randomUUID());
     }
@@ -126,8 +128,42 @@ class StreamCatchUpTest {
     }
 
     @Test
+    void missedStart_seedsTheStateBeforeGoingLive() {
+        when(sessions.find(user)).thenReturn(Optional.empty());
+        when(sessions.find(user)).thenReturn(Optional.of(session("7", STARTED.plusSeconds(60))));
+        Instant later = STARTED.plusSeconds(1800);
+        var seed = new StreamCatchUp.GoLive("Going live", "33214", "Factorio", true);
+
+        catchUp.reconcile(user, Optional.of(new StreamCatchUp.LiveStream("8", later, seed)));
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(templateStates, streamState, publisher);
+        order.verify(templateStates).seedGoLive(user, "Going live", "33214", "Factorio", true);
+        order.verify(streamState).setLive(user, true);
+        order.verify(publisher).publishEvent(any(StreamOnlineEvent.class));
+    }
+
+    @Test
+    void missedStart_withoutSeedData_stillGoesLive() {
+        when(sessions.find(user)).thenReturn(Optional.of(session("7", STARTED.plusSeconds(60))));
+
+        catchUp.reconcile(user, Optional.of(new StreamCatchUp.LiveStream("8", STARTED.plusSeconds(1800))));
+
+        verifyNoInteractions(templateStates);
+        verify(streamState).setLive(user, true);
+    }
+
+    @Test
+    void missedEnd_clearsTheState() {
+        when(sessions.find(user)).thenReturn(Optional.of(session("7", null)));
+
+        catchUp.reconcile(user, Optional.empty());
+
+        verify(templateStates).clear(user);
+    }
+
+    @Test
     void offline_sessionStartedMomentsAgo_isTreatedAsHelixLag() {
-        StreamCatchUp recent = new StreamCatchUp(sessions, streamState, gameState, publisher,
+        StreamCatchUp recent = new StreamCatchUp(sessions, streamState, gameState, publisher, templateStates,
             java.time.Clock.fixed(STARTED.plusSeconds(60), java.time.ZoneOffset.UTC));
         when(sessions.find(user)).thenReturn(Optional.of(session("7", null)));
 

@@ -1,0 +1,25 @@
+<!--/*@thymesVar id="scope" type="fr.enimaloc.catapult.common.template.TemplateScope"*/-->
+<!--/* A template field's help, under it: what its text may use there (the scope catapult-api checks it against, the
+     member's experiments applied), from the shared catalogue: each variable with its description and an example of
+     its value, the named conditions only where conditions are read. Each entry carries its name
+     (data-template-name), for a page that narrows the scope as the form changes (channel-webhooks.js). */-->
+<details th:fragment="help(scope, extraClass)" class="template-help" th:classappend="${extraClass}">
+    <summary th:text="#{template.help.title}">Variables</summary>
+    <ul class="template-help-list">
+        <li th:each="def : ${scope.variables()}" th:data-template-name="${def.name()}">
+            <code>{{<th:block th:text="${def.name()}">GAME_NAME</th:block>}}</code>
+            <span th:text="#{${def.descriptionKey()}}">The game detected</span>
+            <span th:if="${def.example() != null}" class="template-help-example"
+                  th:text="#{template.help.example(${def.example()})}">e.g. Elden Ring</span>
+        </li>
+    </ul>
+    <th:block th:if="${scope.conditionsAllowed() and !scope.conditions().isEmpty()}">
+        <p class="template-help-conditions" th:text="#{template.help.conditions}">Conditions</p>
+        <ul class="template-help-list">
+            <li th:each="def : ${scope.conditions()}" th:data-template-name="${def.name()}">
+                <code th:text="${def.name()}">HAS_GAME</code>
+                <span th:text="#{${def.descriptionKey()}}">A game is detected</span>
+            </li>
+        </ul>
+    </th:block>
+</details>

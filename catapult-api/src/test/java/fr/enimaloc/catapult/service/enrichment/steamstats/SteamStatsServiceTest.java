@@ -304,4 +304,105 @@ class SteamStatsServiceTest {
         assertThat(MAPPER.writeValueAsString(Status.NOT_OWNED)).isEqualTo("\"not_owned\"");
         assertThat(MAPPER.readValue("\"no_achievements\"", Status.class)).isEqualTo(Status.NO_ACHIEVEMENTS);
     }
+
+    private static final FetchBudget REFUSING = new FetchBudget() {
+        @Override
+        public boolean tryAcquire() {
+            return false;
+        }
+
+        @Override
+        public java.time.Duration retryAfter() {
+            return java.time.Duration.ofSeconds(5);
+        }
+    };
+
+    @Test
+    void freshReadsAchievementsStraightFromSteamEveryTime() {
+        SteamFresh first = service.fresh(user, APP, Locale.FRANCE, java.util.Set.of(), FetchBudget.UNLIMITED).orElseThrow();
+        service.fresh(user, APP, Locale.FRANCE, java.util.Set.of(), FetchBudget.UNLIMITED);
+
+        verify(client, times(2)).playerAchievements(anyString(), eq(APP), anyString(), any());
+        assertThat(first.unlocked()).hasSize(6);
+        assertThat(first.unlocked().getFirst().name()).isEqualTo("Name1");
+        assertThat(first.unlocked().get(2).rarity()).isEqualByComparingTo("0.4");
+        assertThat(first.stats()).isEmpty();
+        verify(client, never()).userStats(anyString(), anyString(), any());
+    }
+
+    @Test
+    void freshReadsTheAskedStatsNamedFromTheSchema() {
+        when(client.schema(eq(APP), anyString())).thenReturn(Optional.of(new SteamAchievementSchema(List.of(),
+                List.of(new SteamAchievementSchema.StatDefinition("total_kills", "Kills")))));
+        when(client.playerAchievements(anyString(), eq(APP), anyString(), any()))
+                .thenReturn(SteamPlayerAchievements.of(Status.NO_ACHIEVEMENTS));
+        when(client.userStats("7656", APP, null)).thenReturn(Optional.of(Map.of("total_kills", new BigDecimal("42"),
+                "other", BigDecimal.ONE)));
+
+        SteamFresh fresh = service.fresh(user, APP, Locale.FRANCE, java.util.Set.of("total_kills"),
+                FetchBudget.UNLIMITED).orElseThrow();
+
+        assertThat(fresh.unlocked()).isEmpty();
+        assertThat(fresh.stats()).containsExactly(Map.entry("total_kills", new BigDecimal("42")));
+        assertThat(fresh.statNames()).containsEntry("total_kills", "Kills");
+    }
+
+    @Test
+    void freshWithThePoolAsksTheSharedBudgetFirst() {
+        assertThatThrownBy(() -> service.fresh(user, APP, Locale.FRANCE, java.util.Set.of(), REFUSING))
+                .isInstanceOf(UpstreamBudgetExceededException.class);
+        verify(client, never()).playerAchievements(anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void freshWithAPersonalKeyNeverAsksTheSharedBudget() {
+        user.setSteamPersonalToken("enc");
+        when(encryption.decrypt("enc")).thenReturn("mine");
+
+        assertThat(service.fresh(user, APP, Locale.FRANCE, java.util.Set.of(), REFUSING)).isPresent();
+    }
+
+    @Test
+    void freshOfAPrivateProfileIsEmpty() {
+        when(client.playerAchievements(anyString(), eq(APP), anyString(), any()))
+                .thenReturn(SteamPlayerAchievements.of(Status.PRIVATE));
+
+        assertThat(service.fresh(user, APP, Locale.FRANCE, java.util.Set.of(), FetchBudget.UNLIMITED)).isEmpty();
+    }
+
+    @Test
+    void schemaStatsComeFromTheCachedSchema() {
+        when(client.schema(eq(APP), anyString())).thenReturn(Optional.of(new SteamAchievementSchema(List.of(),
+                List.of(new SteamAchievementSchema.StatDefinition("total_kills", "Kills")))));
+
+        service.schemaStats(APP, Locale.FRANCE);
+
+        assertThat(service.schemaStats(APP, Locale.FRANCE)).extracting(SteamAchievementSchema.StatDefinition::name)
+                .containsExactly("total_kills");
+        verify(client, times(1)).schema(eq(APP), anyString());
+    }
+
+    @Test
+    void aSchemaCachedBeforeTheStatsWereReadDoesNotHideThem() {
+        // A schema cached by an older version, stats unknown to it, still fresh: under the old key
+        GameEnrichmentCacheEntry old = new GameEnrichmentCacheEntry();
+        old.setSource("steam-schema");
+        old.setLookupKey("app:" + APP + ":french");
+        old.setPayload("{\"achievements\":[]}");
+        old.setFetchedAt(java.time.Instant.now());
+        store.put(old.getSource() + "|" + old.getLookupKey(), old);
+        when(client.schema(eq(APP), anyString())).thenReturn(Optional.of(new SteamAchievementSchema(List.of(),
+                List.of(new SteamAchievementSchema.StatDefinition("rocket_launched", "Fusées lancées")))));
+
+        assertThat(service.schemaStats(APP, Locale.FRANCE)).extracting(SteamAchievementSchema.StatDefinition::name)
+                .containsExactly("rocket_launched");
+    }
+
+    @Test
+    void freshWithoutTheSchemaIsAnOutageNotAnEmptyReading() {
+        when(client.schema(eq(APP), anyString())).thenThrow(new SteamStatsUnavailableException("down"));
+
+        assertThatThrownBy(() -> service.fresh(user, APP, Locale.FRANCE, java.util.Set.of(), FetchBudget.UNLIMITED))
+                .isInstanceOf(SteamStatsUnavailableException.class);
+    }
 }

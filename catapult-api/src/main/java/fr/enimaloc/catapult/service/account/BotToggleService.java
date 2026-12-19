@@ -3,7 +3,7 @@ package fr.enimaloc.catapult.service.account;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.service.notification.ChannelEventPublisher;
-import fr.enimaloc.catapult.service.notification.TwitchatEventDispatcher;
+import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
 import fr.enimaloc.catapult.service.twitch.EventSubService;
 import fr.enimaloc.catapult.service.twitch.TwitchChatService;
 import lombok.RequiredArgsConstructor;
@@ -32,7 +32,7 @@ public class BotToggleService {
     private final TwitchChatService twitchChatService;
     private final EventSubService twitchEventSubService;
     private final ChannelEventPublisher channelEventPublisher;
-    private final TwitchatEventDispatcher twitchatEventDispatcher;
+    private final OutboundEventPublisher outboundEvents;
 
     /**
      * Pauses the bot because its Twitch token is dead (the refresh, or the call retried after it, failed), in a
@@ -65,7 +65,7 @@ public class BotToggleService {
             twitchEventSubService.disconnect(user);
         }
         channelEventPublisher.botToggled(user.getId(), enabled);
-        twitchatEventDispatcher.onBotToggled(user, enabled);
+        outboundEvents.botToggled(user, enabled);
         log.info("botEnabled set to {} for user {}", enabled, user.getId());
     }
 }

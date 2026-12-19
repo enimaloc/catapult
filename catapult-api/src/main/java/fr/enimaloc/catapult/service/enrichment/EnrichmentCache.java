@@ -195,6 +195,13 @@ public class EnrichmentCache {
     }
 
     /** How long a "known absent" answer of {@code source} is trusted. */
+    /** How long {@code entry} is served as fresh after its fetch; null when its source is no longer known. */
+    public Duration ttlOf(GameEnrichmentCacheEntry entry) {
+        return EnrichmentSource.fromKey(entry.getSource())
+                .map(source -> entry.getPayload() == null ? absentTtl(source) : properties.source(source).ttl())
+                .orElse(null);
+    }
+
     Duration absentTtl(EnrichmentSource source) {
         return source.personal() ? properties.personalAbsentTtl() : properties.absentTtl();
     }

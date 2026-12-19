@@ -6,6 +6,7 @@ import fr.enimaloc.catapult.event.StreamOfflineEvent;
 import fr.enimaloc.catapult.event.StreamOnlineEvent;
 import fr.enimaloc.catapult.service.binding.GameStateService;
 import fr.enimaloc.catapult.service.binding.StreamStateService;
+import fr.enimaloc.catapult.service.template.StreamTemplateStates;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -25,12 +26,20 @@ import java.util.Optional;
 public class StreamCatchUp {
 
     /** The stream Twitch reports as live. */
-    public record LiveStream(String id, Instant startedAt) {}
+    public record LiveStream(String id, Instant startedAt, GoLive seed) {
+        public LiveStream(String id, Instant startedAt) {
+            this(id, startedAt, null);
+        }
+    }
+
+    /** What the live stream has on Twitch, to seed the stream state with; {@code mature} as Twitch flags it. */
+    public record GoLive(String title, String categoryId, String categoryName, boolean mature) {}
 
     private final StreamSessionService streamSessionService;
     private final StreamStateService streamStateService;
     private final GameStateService gameStateService;
     private final ApplicationEventPublisher eventPublisher;
+    private final StreamTemplateStates templateStates;
     private final Clock clock;
 
     /** Helix /streams can trail EventSub by a few minutes: an offline answer this soon after a start is not an end. */
@@ -38,16 +47,20 @@ public class StreamCatchUp {
 
     @Autowired
     public StreamCatchUp(StreamSessionService streamSessionService, StreamStateService streamStateService,
-                         GameStateService gameStateService, ApplicationEventPublisher eventPublisher) {
-        this(streamSessionService, streamStateService, gameStateService, eventPublisher, Clock.systemUTC());
+                         GameStateService gameStateService, ApplicationEventPublisher eventPublisher,
+                         StreamTemplateStates templateStates) {
+        this(streamSessionService, streamStateService, gameStateService, eventPublisher, templateStates,
+                Clock.systemUTC());
     }
 
     StreamCatchUp(StreamSessionService streamSessionService, StreamStateService streamStateService,
-                  GameStateService gameStateService, ApplicationEventPublisher eventPublisher, Clock clock) {
+                  GameStateService gameStateService, ApplicationEventPublisher eventPublisher,
+                  StreamTemplateStates templateStates, Clock clock) {
         this.streamSessionService = streamSessionService;
         this.streamStateService = streamStateService;
         this.gameStateService = gameStateService;
         this.eventPublisher = eventPublisher;
+        this.templateStates = templateStates;
         this.clock = clock;
     }
 
@@ -62,6 +75,7 @@ public class StreamCatchUp {
         } else if (session.isPresent() && session.get().isOngoing()) {
             log.info("Catching up the end of the stream of user {} missed while away", user.getId());
             streamStateService.setLive(user, false);
+            templateStates.clear(user);
             // The real end time is unknown here, so the moment of the catch-up stands in for it
             streamSessionService.recordEnd(user, clock.instant());
             eventPublisher.publishEvent(new StreamOfflineEvent(this, user));
@@ -83,6 +97,11 @@ public class StreamCatchUp {
         } else {
             log.info("Catching up the start of stream {} of user {} missed while away", stream.id(), user.getId());
             streamSessionService.recordStart(user, stream.id(), stream.startedAt());
+            // Before the stream is marked live: the messages of its start read the state
+            GoLive seed = stream.seed();
+            if (seed != null) {
+                templateStates.seedGoLive(user, seed.title(), seed.categoryId(), seed.categoryName(), seed.mature());
+            }
             streamStateService.setLive(user, true);
             eventPublisher.publishEvent(new StreamOnlineEvent(this, user));
         }

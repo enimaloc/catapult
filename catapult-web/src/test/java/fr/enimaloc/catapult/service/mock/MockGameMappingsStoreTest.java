@@ -164,4 +164,18 @@ class MockGameMappingsStoreTest {
         assertThat(created.status()).isEqualTo(201);
         assertThat(created.body().mapping().ignoredByDefault()).isTrue();
     }
+
+    @Test
+    void create_withOnlyTheEventSources_keepsThem_withoutCategory_andRefusesAnUnknownOne() {
+        var created = store.create(new GameMappingRequest("STEAM", "1118310", null, null, null, null, false, false,
+                null, java.util.Set.of("retroachievements")), "me");
+
+        assertThat(created.status()).isEqualTo(201);
+        assertThat(created.body().mapping().eventProviders()).containsExactly("retroachievements");
+        assertThat(created.body().mapping().twitchGameId()).isNull();
+        assertThat(store.update(created.body().mapping().id(), new GameMappingRequest("STEAM", "1118310", "1", "One",
+                null, null, false, false, null, null), "me").body().mapping().eventProviders()).isNull();
+        assertThat(store.create(new GameMappingRequest("STEAM", "1118311", "1", "One", null, null, false, false,
+                null, java.util.Set.of("gog")), "me").status()).isEqualTo(400);
+    }
 }

@@ -1,0 +1,2509 @@
+[ {
+  "id" : "title",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:category.changed_by_catapult",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PREVIOUS_GAME_NAME",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:category.changed_manually",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PREVIOUS_GAME_NAME",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:stream.started",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:bot.enabled",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:bot.disabled",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:game.none_detected",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:raid.received_from_member",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "RAIDER",
+    "experiment" : null
+  }, {
+    "name" : "GAMES",
+    "experiment" : null
+  }, {
+    "name" : "SESSION_DURATION",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:achievement.unlocked",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "ACHIEVEMENT_NAME",
+    "experiment" : null
+  }, {
+    "name" : "ACHIEVEMENT_DESCRIPTION",
+    "experiment" : null
+  }, {
+    "name" : "RARITY",
+    "experiment" : null
+  }, {
+    "name" : "POINTS",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:stats.changed",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "STAT_NAME",
+    "experiment" : null
+  }, {
+    "name" : "OLD_VALUE",
+    "experiment" : null
+  }, {
+    "name" : "NEW_VALUE",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:stats.threshold_crossed",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "STAT_NAME",
+    "experiment" : null
+  }, {
+    "name" : "OLD_VALUE",
+    "experiment" : null
+  }, {
+    "name" : "NEW_VALUE",
+    "experiment" : null
+  }, {
+    "name" : "THRESHOLD",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:match.ended",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "RESULT",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "CHAMPION",
+    "experiment" : null
+  }, {
+    "name" : "KDA",
+    "experiment" : null
+  }, {
+    "name" : "LP_DELTA",
+    "experiment" : null
+  }, {
+    "name" : "MAP",
+    "experiment" : null
+  }, {
+    "name" : "SCORE",
+    "experiment" : null
+  }, {
+    "name" : "ELO_DELTA",
+    "experiment" : null
+  }, {
+    "name" : "PP",
+    "experiment" : null
+  }, {
+    "name" : "ACCURACY",
+    "experiment" : null
+  }, {
+    "name" : "RANK",
+    "experiment" : null
+  }, {
+    "name" : "OPPONENT",
+    "experiment" : null
+  }, {
+    "name" : "RATING_DELTA",
+    "experiment" : null
+  }, {
+    "name" : "KILLS",
+    "experiment" : null
+  }, {
+    "name" : "DEATHS",
+    "experiment" : null
+  }, {
+    "name" : "ASSISTS",
+    "experiment" : null
+  }, {
+    "name" : "MVPS",
+    "experiment" : null
+  }, {
+    "name" : "MODE",
+    "experiment" : null
+  }, {
+    "name" : "HERO",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:kill.scored",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "WEAPON",
+    "experiment" : null
+  }, {
+    "name" : "HEADSHOT",
+    "experiment" : null
+  }, {
+    "name" : "ROUND_KILL",
+    "experiment" : null
+  }, {
+    "name" : "STREAK",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:player.died",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "SCORE",
+    "experiment" : null
+  }, {
+    "name" : "ROUND",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:assist.made",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:multikill.scored",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "KILLS",
+    "experiment" : null
+  }, {
+    "name" : "LABEL",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:killstreak.reached",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "STREAK",
+    "experiment" : null
+  }, {
+    "name" : "LABEL",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:round.won",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "SCORE",
+    "experiment" : null
+  }, {
+    "name" : "REASON",
+    "experiment" : null
+  }, {
+    "name" : "ROUND",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:round.lost",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "SCORE",
+    "experiment" : null
+  }, {
+    "name" : "REASON",
+    "experiment" : null
+  }, {
+    "name" : "ROUND",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:mvp.earned",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:bomb.planted",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "BY_MEMBER",
+    "experiment" : null
+  }, {
+    "name" : "BY",
+    "experiment" : null
+  }, {
+    "name" : "SIDE",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:bomb.defused",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "BY_MEMBER",
+    "experiment" : null
+  }, {
+    "name" : "BY",
+    "experiment" : null
+  }, {
+    "name" : "SIDE",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:bomb.exploded",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "BY_MEMBER",
+    "experiment" : null
+  }, {
+    "name" : "BY",
+    "experiment" : null
+  }, {
+    "name" : "SIDE",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:clutch.won",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "AGAINST",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:opening.kill",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "WEAPON",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:teammate.ace",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "TEAMMATE",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:match.started",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "MAP",
+    "experiment" : null
+  }, {
+    "name" : "MODE",
+    "experiment" : null
+  }, {
+    "name" : "HERO",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:hero.level_up",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "LEVEL",
+    "experiment" : null
+  }, {
+    "name" : "ULTIMATE",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:item.purchased",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "ITEM",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:roshan.killed",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "TEAM",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:aegis.picked_up",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "SNATCHED",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:tip.received",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "FROM",
+    "experiment" : null
+  }, {
+    "name" : "AMOUNT",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:building.lost",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  }, {
+    "name" : "BUILDING",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:buyback.used",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "PROVIDER",
+    "experiment" : null
+  }, {
+    "name" : "SUMMARY",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:notification",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "NOTIFICATION_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "NOTIFICATION_BODY",
+    "experiment" : null
+  }, {
+    "name" : "NOTIFICATION_URL",
+    "experiment" : null
+  }, {
+    "name" : "NOTIFICATION_LABEL",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+}, {
+  "id" : "event:raid.received_from_external",
+  "variables" : [ {
+    "name" : "GAME_NAME",
+    "experiment" : null
+  }, {
+    "name" : "CATEGORY",
+    "experiment" : null
+  }, {
+    "name" : "TITLE",
+    "experiment" : null
+  }, {
+    "name" : "ORIGINAL_TITLE",
+    "experiment" : null
+  }, {
+    "name" : "DROP_NAME",
+    "experiment" : "drops"
+  }, {
+    "name" : "DROP_END",
+    "experiment" : "drops"
+  }, {
+    "name" : "GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "@GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  }, {
+    "name" : "CHANNEL",
+    "experiment" : null
+  }, {
+    "name" : "BASE_URL",
+    "experiment" : null
+  }, {
+    "name" : "RAIDER",
+    "experiment" : null
+  }, {
+    "name" : "GAMES",
+    "experiment" : null
+  }, {
+    "name" : "SESSION_DURATION",
+    "experiment" : null
+  }, {
+    "name" : "PREMIUM_HINT",
+    "experiment" : null
+  } ],
+  "conditions" : [ {
+    "name" : "DROP_ENABLED",
+    "experiment" : "drops"
+  }, {
+    "name" : "HAS_GAME",
+    "experiment" : null
+  }, {
+    "name" : "IS_CUSTOM",
+    "experiment" : null
+  }, {
+    "name" : "IS_INCOMPLETE",
+    "experiment" : null
+  }, {
+    "name" : "IS_NO_GAME",
+    "experiment" : null
+  }, {
+    "name" : "HAS_TW",
+    "experiment" : null
+  }, {
+    "name" : "IS_MATURE",
+    "experiment" : null
+  }, {
+    "name" : "HAS_GUEST_STARS",
+    "experiment" : "stream.title.guest_stars"
+  } ],
+  "conditionsAllowed" : true
+} ]

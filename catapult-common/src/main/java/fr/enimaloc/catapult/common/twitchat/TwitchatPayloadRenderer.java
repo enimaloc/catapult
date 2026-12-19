@@ -2,6 +2,9 @@ package fr.enimaloc.catapult.common.twitchat;
 
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatActionType;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatPayload;
+import fr.enimaloc.catapult.common.template.Template;
+import fr.enimaloc.catapult.common.template.TemplateValues;
+import fr.enimaloc.catapult.common.template.ValueUnavailableException;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -16,7 +19,10 @@ import java.util.regex.Pattern;
 
 /**
  * Turns configured payloads into what Twitchat receives, for one occurrence of an event:
- * {{variable}} and {{action:TYPE}} replaced in every string of the data. An action placeholder
+ * {{action:TYPE}} replaced in every string of the data, then the string rendered as a {@link Template}
+ * with its conditions ({{GAME_NAME}}, {{HAS_GAME ? [[…]] : [[…]]}}); a name the values don't know stays
+ * as typed, a value that can't be read right now renders empty. Actions come first so that no value can
+ * smuggle in an action placeholder. An action placeholder
  * resolves to the raw signed token of that Catapult action, minted once per type and only when
  * referenced. A payload referencing an action that doesn't apply right now (or an unknown or
  * malformed one) is skipped whole — never sent with the placeholder — except the buttons of a
@@ -29,17 +35,16 @@ public final class TwitchatPayloadRenderer {
     // Permissive on purpose: any {{action:...}}-shaped text must be recognized as an attempted
     // placeholder (keyword in any case, spaces, unknown or wrong-case type) so the payload is
     // skipped, not shipped as is. The type itself still has to match exactly to resolve.
-    private static final Pattern ACTION = Pattern.compile("\\{\\{\\s*(?i:action)\\s*:\\s*([^}]*?)\\s*\\}\\}");
-    private static final Pattern VARIABLE = Pattern.compile("\\{\\{\\s*([A-Za-z]+)\\s*\\}\\}");
+    static final Pattern ACTION = Pattern.compile("\\{\\{\\s*(?i:action)\\s*:\\s*([^}]*?)\\s*\\}\\}");
 
-    private final Map<String, String> variables;
+    private final TemplateValues values;
     private final Set<TwitchatActionType> applicable;
     private final Function<TwitchatActionType, String> tokenMinter;
     private final Map<TwitchatActionType, String> tokens = new EnumMap<>(TwitchatActionType.class);
 
-    public TwitchatPayloadRenderer(Map<String, String> variables, Set<TwitchatActionType> applicable,
+    public TwitchatPayloadRenderer(TemplateValues values, Set<TwitchatActionType> applicable,
                                    Function<TwitchatActionType, String> tokenMinter) {
-        this.variables = variables;
+        this.values = new Readable(values);
         this.applicable = applicable;
         this.tokenMinter = tokenMinter;
     }
@@ -98,10 +103,25 @@ public final class TwitchatPayloadRenderer {
     }
 
     private String substituteVariables(String text) {
-        return VARIABLE.matcher(text).replaceAll(match -> {
-            String value = variables.get(match.group(1));
-            return Matcher.quoteReplacement(value == null ? match.group() : value);
-        });
+        return Template.parse(text, true).render(values);
+    }
+
+    /** {@code values} where a value that can't be read right now is empty: a message still goes without it. */
+    private record Readable(TemplateValues values) implements TemplateValues {
+
+        @Override
+        public String value(String name) {
+            try {
+                return values.value(name);
+            } catch (ValueUnavailableException e) {
+                return "";
+            }
+        }
+
+        @Override
+        public Boolean condition(String name) {
+            return values.condition(name);
+        }
     }
 
     private static TwitchatActionType parse(String name) {

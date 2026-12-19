@@ -1,8 +1,10 @@
 package fr.enimaloc.catapult.service.account;
 
 import fr.enimaloc.catapult.api.error.ApiProblem;
+import fr.enimaloc.catapult.api.error.TemplateInvalidException;
 import fr.enimaloc.catapult.common.dto.channel.TitleSettingsRequest;
 import fr.enimaloc.catapult.common.dto.channel.TwitchExtensionsDto;
+import fr.enimaloc.catapult.common.template.TemplateCatalog;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.account.UserSettings;
 import fr.enimaloc.catapult.domain.binding.ExtensionSlotSetting;
@@ -49,6 +51,7 @@ class ChannelSettingsServiceTest {
         settings.setUserId(channel.getId());
         settings.getNoGameExtensionSlots().add(new ExtensionSlotSetting(TwitchExtensionsDto.Type.OVERLAY, 1, "old", "Old"));
         when(settingsRepository.findById(channel.getId())).thenReturn(Optional.of(settings));
+        when(streamTitle.titleScope(channel)).thenReturn(TemplateCatalog.TITLE);
     }
 
     @Test
@@ -130,6 +133,29 @@ class ChannelSettingsServiceTest {
         assertThatThrownBy(() -> service.saveTitle(channel, new TitleSettingsRequest(true, "x".repeat(141))))
                 .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
                 .hasMessageContaining("400");
+        verify(settingsRepository, never()).save(any());
+    }
+
+    @Test
+    void saveTitle_refusesATemplateWithAnUnknownVariable() {
+        when(streamTitle.isAvailableFor(channel)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.saveTitle(channel, new TitleSettingsRequest(true, "Live {{STREAMER}}")))
+                .isInstanceOf(TemplateInvalidException.class);
+        verify(settingsRepository, never()).save(any());
+    }
+
+    @Test
+    void titles_areCheckedAgainstTheChannelsOwnScope() {
+        when(streamTitle.isAvailableFor(channel)).thenReturn(true);
+        when(streamTitle.titleScope(channel)).thenReturn(TemplateCatalog.title(Set.of()));
+
+        assertThatThrownBy(() -> service.saveIncompleteFallback(channel,
+                new fr.enimaloc.catapult.common.dto.channel.IncompleteFallbackRequest(
+                        "1", "Art", Set.of(), "{{HAS_GAME ? [[a]] : [[b]]}}")))
+                .isInstanceOf(TemplateInvalidException.class);
+        assertThatThrownBy(() -> service.saveTitle(channel, new TitleSettingsRequest(true, "{{GUEST_STARS}}")))
+                .isInstanceOf(TemplateInvalidException.class);
         verify(settingsRepository, never()).save(any());
     }
 }

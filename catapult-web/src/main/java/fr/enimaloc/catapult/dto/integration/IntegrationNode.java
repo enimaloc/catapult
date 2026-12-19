@@ -1,5 +1,7 @@
 package fr.enimaloc.catapult.dto.integration;
 
+import fr.enimaloc.catapult.common.template.TemplateScope;
+
 import java.util.List;
 import java.util.Objects;
 
@@ -142,6 +144,13 @@ public sealed interface IntegrationNode {
     record TextField(Attrs attrs, Message text, String inputType, Object value, boolean multiline) implements IntegrationNode {
         public String type() {
             return "text-field";
+        }
+    }
+
+    /** The help of a template field: its scope's variables and conditions (fragments/template-help.html). */
+    record TemplateHelp(Attrs attrs, TemplateScope scope) implements IntegrationNode {
+        public String type() {
+            return "template-help";
         }
     }
 

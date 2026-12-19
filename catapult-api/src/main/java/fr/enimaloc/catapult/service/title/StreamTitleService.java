@@ -1,5 +1,10 @@
 package fr.enimaloc.catapult.service.title;
 
+import fr.enimaloc.catapult.api.error.TemplateInvalidException;
+import fr.enimaloc.catapult.common.template.Template;
+import fr.enimaloc.catapult.common.template.TemplateCatalog;
+import fr.enimaloc.catapult.common.template.TemplateProblem;
+import fr.enimaloc.catapult.common.template.TemplateScope;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.account.UserSettings;
 import fr.enimaloc.catapult.domain.binding.CustomBinding;
@@ -20,20 +25,26 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /**
  * The stream title sent with a category, behind experiment {@value #EXPERIMENT_KEY}: the binding's own title (a
- * game's, a custom binding's, a fallback's), else the channel-wide template. A template's variables are written
- * {@code {{NAME}}} exactly: {@code {{GAME}}} the game detected (a custom binding's name, nothing without a game),
- * {@code {{CATEGORY}}} the Twitch category's name, {@code {{TITLE}}} the title the stream has just before the change,
- * {@code {{ORIGINAL_TITLE}}} the one the streamer set themselves, before Catapult changed it, {@code {{GUEST_STARS}}} the
- * Guest Star guests on air (experiment {@value #GUEST_STARS_KEY}); anything else (another
- * case, spaces, another name) stays as typed. Nothing while the streamer hasn't turned it on, so their title is left alone.
+ * game's, a custom binding's, a fallback's), else the channel-wide template. A template is written in the shared
+ * template language ({@link Template}) with the title's names ({@link TemplateCatalog#TITLE}): {@code {{GAME}}}
+ * (or {@code {{GAME_NAME}}}) the game detected (a custom binding's name, nothing without a game), {@code {{CATEGORY}}}
+ * the Twitch category's name, {@code {{TITLE}}} the title the stream has just before the change,
+ * {@code {{ORIGINAL_TITLE}}} the one the streamer set themselves, before Catapult changed it, {@code {{GUEST_STARS}}}
+ * the Guest Star guests on air (experiment {@value #GUEST_STARS_KEY}). A text is checked when it is saved, against
+ * what the member's experiments offer ({@link #titleScope}); a text saved before is rendered as it is, a name it
+ * doesn't know staying as typed. Nothing while the streamer hasn't turned it on, so their title is left alone.
  */
 @Slf4j
 @Service
@@ -264,25 +275,56 @@ public class StreamTitleService {
     }
 
     /**
-     * A title or template as typed: trimmed, null when blank; a 400 when {@link #lengthProblem} finds one.
+     * What a title {@code user} writes may use: the title's variables and conditions their experiments open, the
+     * conditions themselves only with {@value #CONDITIONS_KEY} ({@link #conditionsAvailableFor}), the drops only with
+     * the conditions, as the titles have always read them. Asked by the saves: may assign the channel.
      */
-    public static String cleaned(String typed) {
-        if (!hasText(typed)) return null;
-        String title = typed.strip();
-        String problem = lengthProblem(title);
-        if (problem != null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, problem);
-        return title;
+    public TemplateScope titleScope(UserAccount user) {
+        return titleScope(conditionsAvailableFor(user), () -> dropsGate.isAvailableFor(user),
+                guestStarsAvailableFor(user));
+    }
+
+    /** {@link #titleScope} read-only, never assigning: for a read-only path (the preview). */
+    public TemplateScope titleScopeReadOnly(UserAccount user) {
+        return titleScope(conditionsAvailableReadOnly(user), () -> dropsGate.isAvailableReadOnly(user),
+                guestStarsAvailableReadOnly(user));
+    }
+
+    private static TemplateScope titleScope(boolean conditions, BooleanSupplier drops,
+                                            boolean guestStars) {
+        Set<String> open = new HashSet<>();
+        if (conditions) {
+            open.add(TemplateCatalog.TITLE_CONDITIONS_EXPERIMENT);
+            if (drops.getAsBoolean()) open.add(TemplateCatalog.DROPS_EXPERIMENT);
+        }
+        if (guestStars) open.add(TemplateCatalog.GUEST_STARS_EXPERIMENT);
+        return TemplateCatalog.title(open);
     }
 
     /**
-     * Why a trimmed title or template can't be kept, or null: more than {@value #MAX_LENGTH} characters of its own
-     * (its variables left out, {@link TitleTemplate#literalLength}), or more than
-     * {@value TitleTemplate#MAX_TEMPLATE_LENGTH} as typed.
+     * A title or template as typed: trimmed, null when blank; a {@link TemplateInvalidException} when its language
+     * is refused in {@code scope}, a 400 when it is too long ({@link #problem}).
      */
-    public static String lengthProblem(String title) {
+    public static String cleaned(String typed, TemplateScope scope) {
+        if (!hasText(typed)) return null;
+        String problem = problem(typed, scope);
+        if (problem != null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, problem);
+        return typed.strip();
+    }
+
+    /**
+     * Why a title or template as typed can't be kept for its length, or null: more than
+     * {@value TitleTemplate#MAX_TEMPLATE_LENGTH} characters as typed (trimmed), or more than {@value #MAX_LENGTH} of
+     * its own ({@link TitleTemplate#literalLength}). Between the two, its language is checked in {@code scope}: a
+     * {@link TemplateInvalidException} for what it refuses, placed in {@code typed} as it is (untrimmed).
+     */
+    public static String problem(String typed, TemplateScope scope) {
+        String title = typed.strip();
         if (title.codePointCount(0, title.length()) > TitleTemplate.MAX_TEMPLATE_LENGTH) {
             return "A title is at most " + TitleTemplate.MAX_TEMPLATE_LENGTH + " characters as typed";
         }
+        List<TemplateProblem> problems = Template.check(typed, scope);
+        if (!problems.isEmpty()) throw TemplateInvalidException.of(problems);
         if (TitleTemplate.literalLength(title) > MAX_LENGTH) {
             return "A title is at most " + MAX_LENGTH + " characters, its variables left out";
         }

@@ -12,6 +12,9 @@
     </div>
 
     <div th:replace="~{pages/channel-tab/integrations :: grid('channel-connections', ${integrations})}"></div>
+
+    <div th:if="${channelPage.webhooks() != null}" class="webhooks-section"
+         th:insert="~{pages/channel-tab/webhooks :: section(${channelPage.webhooks()})}"></div>
 </template>
 </mdui-tab-panel>
 
@@ -90,6 +93,7 @@
                      th:type="${n.inputType()}" th:label="${text}"
                      th:value="${n.value()}" th:rows="${n.multiline()} ? 3 : null"
                      th:attr="autosize=${n.multiline()} ? 'autosize' : null"></mdui-text-field>
+    <th:block th:case="'template-help'"><details th:replace="~{fragments/template-help :: help(${n.scope()}, ${n.attrs().className()})}"></details></th:block>
     <input th:case="'hidden'" type="hidden" th:id="${n.attrs().id()}" th:classappend="${n.attrs().className()}"
            th:data-field="${n.attrs().field()}" th:value="${n.value()}"/>
     <mdui-button th:case="'text-button'" variant="text" th:id="${n.attrs().id()}"

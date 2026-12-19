@@ -9,6 +9,7 @@ import fr.enimaloc.catapult.service.enrichment.EnrichmentCache;
 import fr.enimaloc.catapult.service.enrichment.EnrichmentProperties;
 import fr.enimaloc.catapult.service.enrichment.EnrichmentSource;
 import fr.enimaloc.catapult.service.enrichment.FetchBudget;
+import fr.enimaloc.catapult.service.enrichment.UpstreamBudgetExceededException;
 import fr.enimaloc.catapult.service.enrichment.GameNames;
 import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.Achievement;
 import fr.enimaloc.catapult.service.enrichment.steamstats.PersonalStats.AchievementSummary;
@@ -215,6 +216,37 @@ public class RetroAchievementsStatsService {
         }
         return Optional.of(new PlatformStats(Status.OK, id, null, null, lastPlayed, AchievementSummary.of(all),
                 detail ? all : null, extra));
+    }
+
+    /**
+     * The member's progress on {@code gameId} straight from RetroAchievements (past the cache), for the game events:
+     * every achievement and the points in {@code extra}. A call with the pool's key is first asked of
+     * {@code pooled}. Empty when the member has no account or key, or RetroAchievements does not know the game.
+     *
+     * @throws fr.enimaloc.catapult.service.enrichment.UpstreamBudgetExceededException when {@code pooled} refuses
+     * @throws RaUnavailableException when RetroAchievements cannot answer
+     */
+    public Optional<PlatformStats> freshGame(UserAccount user, int gameId, FetchBudget pooled) {
+        Optional<Member> found = member(user, EnrichmentSource.RA_PROGRESS);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        Member member = found.get();
+        Optional<RaGameProgress> progress = withKey(member, key -> {
+            if (!key.personal() && !pooled.tryAcquire()) {
+                throw new UpstreamBudgetExceededException(pooled.retryAfter());
+            }
+            return client.progress(gameId, member.row.getUserUlid(), key);
+        });
+        if (progress.isEmpty()) {
+            return Optional.empty();
+        }
+        RaGameProgress game = progress.get();
+        List<Achievement> all = game.achievements() == null ? List.of()
+                : game.achievements().stream().map(a -> achievement(a, game.numDistinctPlayers())).toList();
+        return Optional.of(new PlatformStats(all.isEmpty() ? Status.NO_ACHIEVEMENTS : Status.OK,
+                String.valueOf(gameId), null, null, null, all.isEmpty() ? null : AchievementSummary.of(all), all,
+                extra(game)));
     }
 
     /**

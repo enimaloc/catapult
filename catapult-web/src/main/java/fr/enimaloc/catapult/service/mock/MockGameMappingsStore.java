@@ -6,6 +6,7 @@ import fr.enimaloc.catapult.common.dto.admin.GameMappingDto;
 import fr.enimaloc.catapult.common.dto.admin.GameMappingRequest;
 import fr.enimaloc.catapult.common.dto.admin.GameMappingResult;
 import fr.enimaloc.catapult.common.dto.admin.IgdbGameOption;
+import fr.enimaloc.catapult.common.dto.gameevents.GameEventProviders;
 import fr.enimaloc.catapult.service.http.ApiClient;
 
 import java.time.Clock;
@@ -128,7 +129,7 @@ class MockGameMappingsStore {
 
     synchronized ApiClient.Result<GameMappingResult> create(GameMappingRequest request, String updatedBy) {
         if (request == null || invalid(request.sourceType(), request.sourceId(), request.twitchGameId(),
-                request.ignoredByDefault(), request.igdbId())) {
+                categoryOptional(request), request.igdbId()) || unknownEventProvider(request)) {
             return new ApiClient.Result<>(400, null);
         }
         String sourceId = request.sourceId().trim();
@@ -140,7 +141,7 @@ class MockGameMappingsStore {
         GameMappingDto mapping = new GameMappingDto(UUID.randomUUID(), request.sourceType(), sourceId,
                 game == null ? null : game.sourceName(), category[0], category[1],
                 request.ccls(), request.tws(), game == null ? 0 : game.streamerCount(), clock.instant(), updatedBy,
-                request.ignoredByDefault(), request.igdbId(), igdbName(request.igdbId()));
+                request.ignoredByDefault(), request.igdbId(), igdbName(request.igdbId()), request.eventProviders());
         mappings.add(mapping);
         return new ApiClient.Result<>(201, result(mapping, request.applyLive()));
     }
@@ -150,14 +151,15 @@ class MockGameMappingsStore {
         int index = indexOf(id);
         if (index < 0) return new ApiClient.Result<>(404, null);
         GameMappingDto current = mappings.get(index);
-        if (request == null || unresolved(request.twitchGameId(), request.ignoredByDefault(), request.igdbId())) {
+        if (request == null || unresolved(request.twitchGameId(), categoryOptional(request), request.igdbId())
+                || unknownEventProvider(request)) {
             return new ApiClient.Result<>(400, null);
         }
         String[] category = category(request);
         GameMappingDto changed = new GameMappingDto(id, current.sourceType(), current.sourceId(), current.sourceName(),
                 category[0], category[1], request.ccls(), request.tws(),
                 current.bindingCount(), clock.instant(), updatedBy, request.ignoredByDefault(),
-                request.igdbId(), igdbName(request.igdbId()));
+                request.igdbId(), igdbName(request.igdbId()), request.eventProviders());
         mappings.set(index, changed);
         return new ApiClient.Result<>(200, result(changed, request.applyLive()));
     }
@@ -176,17 +178,17 @@ class MockGameMappingsStore {
     }
 
     /**
-     * No category is only valid for a game ignored by default, or one pinned to an IGDB game whose Twitch category
+     * No category is only valid for a game ignored by default or choosing its event sources, or one pinned to an IGDB game whose Twitch category
      * can be deduced, as catapult-api checks it.
      */
-    private static boolean invalid(String sourceType, String sourceId, String twitchGameId, boolean ignoredByDefault,
+    private static boolean invalid(String sourceType, String sourceId, String twitchGameId, boolean categoryOptional,
                                    String igdbId) {
         return blank(sourceType) || "MANUAL".equalsIgnoreCase(sourceType)
-                || blank(sourceId) || unresolved(twitchGameId, ignoredByDefault, igdbId);
+                || blank(sourceId) || unresolved(twitchGameId, categoryOptional, igdbId);
     }
 
-    private static boolean unresolved(String twitchGameId, boolean ignoredByDefault, String igdbId) {
-        if (!blank(twitchGameId) || ignoredByDefault) return false;
+    private static boolean unresolved(String twitchGameId, boolean categoryOptional, String igdbId) {
+        if (!blank(twitchGameId) || categoryOptional) return false;
         IgdbGame game = igdbGame(igdbId);
         return game == null || game.twitchId() == null;
     }
@@ -196,6 +198,16 @@ class MockGameMappingsStore {
         if (!blank(request.twitchGameId())) return new String[]{request.twitchGameId(), request.twitchGameName()};
         IgdbGame game = request.ignoredByDefault() ? null : igdbGame(request.igdbId());
         return game == null ? new String[]{null, null} : new String[]{game.twitchId(), game.twitchName()};
+    }
+
+    /** Ignored by default, or only choosing its event sources, a game needs no category, as catapult-api checks it. */
+    private static boolean categoryOptional(GameMappingRequest request) {
+        return request.ignoredByDefault() || request.eventProviders() != null;
+    }
+
+    private static boolean unknownEventProvider(GameMappingRequest request) {
+        return request.eventProviders() != null
+                && !request.eventProviders().stream().allMatch(GameEventProviders::known);
     }
 
     private static boolean blank(String s) {

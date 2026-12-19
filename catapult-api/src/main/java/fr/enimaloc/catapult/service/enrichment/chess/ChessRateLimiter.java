@@ -63,6 +63,27 @@ public class ChessRateLimiter {
         if (!acquired) {
             throw refused(site);
         }
+        return runHolding(site, slot, request);
+    }
+
+    /**
+     * Runs {@code request} only when the site's slot is free right now, and frees it after; never waits (the game
+     * events poller's calls).
+     *
+     * @throws ChessUnavailableException when the site is paused or its slot is taken
+     */
+    public <T> T tryCall(ChessSite site, Supplier<T> request) {
+        if (paused(site)) {
+            throw refused(site);
+        }
+        Semaphore slot = slots.get(site);
+        if (!slot.tryAcquire()) {
+            throw refused(site);
+        }
+        return runHolding(site, slot, request);
+    }
+
+    private <T> T runHolding(ChessSite site, Semaphore slot, Supplier<T> request) {
         try {
             if (paused(site)) {
                 throw refused(site);
@@ -86,6 +107,6 @@ public class ChessRateLimiter {
     }
 
     private static ChessUnavailableException refused(ChessSite site) {
-        return new ChessUnavailableException("the " + site + " rate limit does not allow a request now");
+        return new ChessUnavailableException.NotSent("the " + site + " rate limit does not allow a request now");
     }
 }

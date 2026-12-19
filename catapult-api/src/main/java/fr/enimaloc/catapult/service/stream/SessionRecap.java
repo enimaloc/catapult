@@ -1,7 +1,5 @@
 package fr.enimaloc.catapult.service.stream;
 
-import fr.enimaloc.catapult.domain.stream.StreamCategorySegment;
-
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -32,10 +30,10 @@ public record SessionRecap(List<Line> lines, Duration total) {
      * Sums the periods per pair; a period still running counts until {@code until}. The name shown for a pair is the
      * category name of its first period.
      */
-    public static SessionRecap of(List<StreamCategorySegment> segments, Instant until) {
+    public static SessionRecap of(List<? extends RecapPeriod> segments, Instant until) {
         Map<Pair, Line> byPair = new LinkedHashMap<>();
         Duration total = Duration.ZERO;
-        for (StreamCategorySegment segment : segments) {
+        for (RecapPeriod segment : segments) {
             Instant end = segment.getEndedAt() != null ? segment.getEndedAt() : until;
             Duration spent = Duration.between(segment.getStartedAt(), end);
             if (spent.isNegative()) {

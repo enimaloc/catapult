@@ -1,5 +1,7 @@
 package fr.enimaloc.catapult.service.binding;
 
+import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
+
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.service.notification.TwitchatEventDispatcher;
@@ -15,12 +17,12 @@ import static org.mockito.Mockito.verifyNoInteractions;
 class StreamStateServiceTest {
 
     private StreamStateService service;
-    private TwitchatEventDispatcher twitchatEventDispatcher;
+    private OutboundEventPublisher twitchatEventDispatcher;
     private UserAccount user;
 
     @BeforeEach
     void setUp() {
-        twitchatEventDispatcher = org.mockito.Mockito.mock(TwitchatEventDispatcher.class);
+        twitchatEventDispatcher = org.mockito.Mockito.mock(OutboundEventPublisher.class);
         service = new StreamStateService(
                 org.mockito.Mockito.mock(fr.enimaloc.catapult.service.notification.ChannelEventPublisher.class),
                 twitchatEventDispatcher);
@@ -93,7 +95,7 @@ class StreamStateServiceTest {
 
         service.setLive(botEnabledUser, true);
 
-        verify(twitchatEventDispatcher).onStreamStarted(botEnabledUser);
+        verify(twitchatEventDispatcher).streamStarted(botEnabledUser);
     }
 
     @Test

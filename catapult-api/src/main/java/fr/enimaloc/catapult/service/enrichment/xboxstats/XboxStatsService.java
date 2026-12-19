@@ -202,6 +202,25 @@ public class XboxStatsService {
                 gamerscore(title, all)));
     }
 
+    /**
+     * Every achievement of {@code titleId} straight from Xbox (past the cache), for the game events; empty when the
+     * member has no Xbox link, Xbox refused their achievements lately, or the source is off.
+     *
+     * @throws XboxStatsUnavailableException when Xbox cannot answer
+     */
+    public Optional<List<Achievement>> freshAchievements(UserAccount user, String titleId, Locale locale) {
+        if (tokens.isEmpty() || !enabled() || !linked(user) || refused(achievementsRefused, user.getId())) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(client.achievements(user.getId(), session(user).get(), titleId, locale).stream()
+                    .map(XboxStatsService::masked).toList());
+        } catch (XboxStatsForbiddenException e) {
+            achievementsRefused.put(user.getId(), clock.instant());
+            return Optional.empty();
+        }
+    }
+
     private Long minutes(UserAccount user, String titleId, String key, Supplier<XstsSession> session,
                          FetchBudget budget) {
         if (refused(playtimeRefused, user.getId())) {

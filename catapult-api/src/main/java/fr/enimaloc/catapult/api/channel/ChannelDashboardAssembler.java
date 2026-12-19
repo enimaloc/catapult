@@ -131,6 +131,9 @@ public class ChannelDashboardAssembler {
     private final fr.enimaloc.catapult.service.hypixel.HypixelAccountService hypixelAccounts;
     private final fr.enimaloc.catapult.service.supercell.SupercellAccountService supercellAccounts;
     private final fr.enimaloc.catapult.service.gueststar.GuestStarConsent guestStarConsent;
+    private final fr.enimaloc.catapult.service.webhook.WebhookService webhookService;
+    private final fr.enimaloc.catapult.service.gameevents.GameEventsGate gameEventsGate;
+    private final fr.enimaloc.catapult.service.template.StreamVariables streamVariables;
 
     @Value("${xbox.enabled:false}")
     private boolean xboxEnabled;
@@ -195,7 +198,9 @@ public class ChannelDashboardAssembler {
                 owner ? chessAccounts.data(channel) : null,
                 owner ? osuLinks.data(channel) : null,
                 owner ? hypixelAccounts.data(channel) : null,
-                owner ? supercellAccounts.data(channel) : null);
+                owner ? supercellAccounts.data(channel) : null,
+                owner ? webhookService.stateIfEnabled(channel) : null,
+                owner && gameEventsGate.enabled(channel) ? Boolean.TRUE : null);
     }
 
     /** The source value of the "with drops" filter. */
@@ -393,7 +398,9 @@ public class ChannelDashboardAssembler {
                 streamTitle.previewAvailableFor(channel),
                 titleConditions,
                 titleDrops,
-                titleGuestStars);
+                titleGuestStars,
+                // The event messages' own, as their save is checked and their values read (read-only, never assigns)
+                streamVariables.openExperiments(channel));
     }
 
     // --- DTDD mapping ----------------------------------------------------------------------------

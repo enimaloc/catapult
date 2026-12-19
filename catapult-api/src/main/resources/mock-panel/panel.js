@@ -389,6 +389,13 @@ $('play-form').addEventListener('submit', (event) => {
 $('stop').addEventListener('click', () =>
   act('Stopped playing', () => call('POST', '/accounts/' + state.selected + '/stop-playing')));
 
+document.querySelectorAll('#gsi-match [data-game]').forEach((button) =>
+  button.addEventListener('click', () => act('Match started', () =>
+    call('POST', '/accounts/' + state.selected + '/gsi-match', {game: button.dataset.game}))));
+
+$('gsi-stop').addEventListener('click', () =>
+  act('Match stopped', () => call('POST', '/accounts/' + state.selected + '/gsi-match/stop')));
+
 $('category-form').addEventListener('submit', (event) => {
   event.preventDefault();
   act('Category changed on Twitch', () => call('POST', '/accounts/' + state.selected + '/manual-category', {
@@ -413,6 +420,23 @@ $('raid-form').addEventListener('submit', (event) => {
   event.preventDefault();
   act('Raid sent', () => call('POST', '/accounts/' + state.selected + '/raid-out', {
     toLogin: $('raid-login').value.trim(),
+  }));
+});
+
+$('raid-in-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  act('Incoming raid sent', () => call('POST', '/accounts/' + state.selected + '/raid-in', {
+    fromLogin: $('raid-in-login').value.trim(),
+    categoryId: $('raid-in-category-id').value.trim(),
+    categoryName: $('raid-in-category-name').value.trim(),
+  }));
+});
+
+$('external-live-btn').addEventListener('click', () => {
+  act('Outside channel updated', () => call('POST', '/accounts/' + state.selected + '/external-live', {
+    fromLogin: $('raid-in-login').value.trim(),
+    categoryId: $('raid-in-category-id').value.trim(),
+    categoryName: $('raid-in-category-name').value.trim(),
   }));
 });
 

@@ -8,6 +8,7 @@ import java.util.Map;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.CATEGORY_CHANGED_BY_CATAPULT;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.NO_GAME_DETECTED;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.NOTIFICATION;
+import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.RAIDED_BY_EXTERNAL;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.RAIDED_BY_MEMBER;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.STREAM_STARTED;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,7 +17,7 @@ class TwitchatEventDefaultsTest {
 
     @Test
     void seedsEveryHistoricalEvent_notificationsAndRaids_butNotNoGameDetected() {
-        assertThat(TwitchatEventDefaults.SEEDED).hasSize(7).contains(NOTIFICATION, RAIDED_BY_MEMBER)
+        assertThat(TwitchatEventDefaults.SEEDED).hasSize(8).contains(NOTIFICATION, RAIDED_BY_MEMBER, RAIDED_BY_EXTERNAL)
                 .doesNotContain(NO_GAME_DETECTED);
     }
 
@@ -24,7 +25,17 @@ class TwitchatEventDefaultsTest {
     @Test
     void raidedByMemberChatMessage_listsTheRaidersGames() {
         assertThat(TwitchatEventDefaults.chatMessage(RAIDED_BY_MEMBER)).isEqualTo(Map.of(
-                "message", "Pendant sa session de stream, {{raider}} a joué à :\n{{games}}",
+                "message", "Pendant sa session de stream, {{RAIDER}} a joué à :\n{{GAMES}}",
+                "style", "message",
+                "icon", "raid",
+                "user", Map.of("name", "Catapult"),
+                "actions", List.of()));
+    }
+
+    @Test
+    void raidedByExternalChatMessage_warnsTheDataIsApproximate() {
+        assertThat(TwitchatEventDefaults.chatMessage(RAIDED_BY_EXTERNAL)).isEqualTo(Map.of(
+                "message", "Pendant sa session de stream, {{RAIDER}} a joué à :\n{{GAMES}}\nDonnées approximatives : {{RAIDER}} n'utilise pas Catapult, propose-lui d'essayer ! {{PREMIUM_HINT}}",
                 "style", "message",
                 "icon", "raid",
                 "user", Map.of("name", "Catapult"),
@@ -35,7 +46,7 @@ class TwitchatEventDefaultsTest {
     @Test
     void notificationChatMessage_showsTitleBodyAndLink() {
         assertThat(TwitchatEventDefaults.chatMessage(NOTIFICATION)).isEqualTo(Map.of(
-                "message", "[Catapult] {{title}} — {{body}} {{ctaUrl}}",
+                "message", "[Catapult] {{NOTIFICATION_TITLE}} — {{NOTIFICATION_BODY}} {{NOTIFICATION_URL}}",
                 "style", "message",
                 "icon", "info",
                 "user", Map.of("name", "Catapult"),
@@ -45,15 +56,15 @@ class TwitchatEventDefaultsTest {
     @Test
     void defaultChatMessage_matchesTheFormerHardcodedNotification() {
         assertThat(TwitchatEventDefaults.chatMessage(CATEGORY_CHANGED_BY_CATAPULT)).isEqualTo(Map.of(
-                "message", "Catapult a changé la catégorie en {{gameName}}.",
+                "message", "Catapult a changé la catégorie en {{GAME_NAME}}.",
                 "style", "message",
                 "icon", "change",
                 "user", Map.of("name", "Catapult"),
                 "actions", List.of(
                         Map.of("label", "Revert", "actionType", "url", "theme", "secondary",
-                                "url", "{{baseUrl}}/widget/twitchat/action/{{action:REVERT_CATEGORY}}"),
+                                "url", "{{BASE_URL}}/widget/twitchat/action/{{action:REVERT_CATEGORY}}"),
                         Map.of("label", "Désactiver le bot", "actionType", "url", "theme", "alert",
-                                "url", "{{baseUrl}}/widget/twitchat/action/{{action:DISABLE_BOT}}"))));
+                                "url", "{{BASE_URL}}/widget/twitchat/action/{{action:DISABLE_BOT}}"))));
     }
 
     @Test

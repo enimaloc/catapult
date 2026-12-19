@@ -45,6 +45,8 @@ class MockDebugStoreTest {
         assertThat(MockDebugStore.isError("WS", "IN", null, null)).isFalse();
         assertThat(MockDebugStore.isError("WS", "IN", null, "invalid")).isTrue();
         assertThat(MockDebugStore.isError("GET", "OUT", null, null)).isTrue();
+        assertThat(MockDebugStore.isError("WS", "OUT", null, null)).isFalse();
+        assertThat(MockDebugStore.isError("WS", "OUT", null, "closed")).isTrue();
         assertThat(MockDebugStore.isError("GET", "OUT", 200, null)).isFalse();
         assertThat(MockDebugStore.isError("GET", "OUT", 500, null)).isTrue();
     }

@@ -25,7 +25,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = ChannelActionsController.class)
-@Import(WebSecurityConfig.class)
+@Import({WebSecurityConfig.class, TemplateTexts.class})
 @RecordApplicationEvents
 class ChannelActionsControllerTest {
 
@@ -763,7 +763,8 @@ class ChannelActionsControllerTest {
 
     @Test
     void saveTitleSettings_callsApiServiceWithParsedBody() throws Exception {
-        when(apiService.saveTitleSettings("enimaloc", true, "Playing {{GAME}}")).thenReturn(204);
+        when(apiService.saveTitleSettings("enimaloc", true, "Playing {{GAME}}"))
+                .thenReturn(new fr.enimaloc.catapult.service.http.ApiClient.Result<>(204, null));
 
         mvc.perform(post("/channel/enimaloc/settings/title").with(csrf())
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
@@ -775,12 +776,48 @@ class ChannelActionsControllerTest {
 
     @Test
     void bindingTitle_passesCatapultApisGateOn() throws Exception {
-        when(apiService.bindingTitle("enimaloc", "b1", "{{GAME}} blind")).thenReturn(403);
+        when(apiService.bindingTitle("enimaloc", "b1", "{{GAME}} blind"))
+                .thenReturn(new fr.enimaloc.catapult.service.http.ApiClient.Result<>(403, null));
 
         mvc.perform(post("/channel/enimaloc/bindings/b1/title").with(csrf())
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"{{GAME}} blind\"}"))
                 .andExpect(status().isForbidden());
+    }
+
+    /** A title catapult-api refuses for its language: each problem told in the member's language, with its position. */
+    @Test
+    void titles_refusedForTheirTemplate_tellEachProblemTranslated() throws Exception {
+        var refused = new fr.enimaloc.catapult.service.http.ApiClient.Result<Void>(400, null, TemplateTexts.unknownNope());
+        when(apiService.saveTitleSettings("enimaloc", true, "{{NOPE}}")).thenReturn(refused);
+        when(apiService.bindingTitle("enimaloc", "b1", "{{NOPE}}")).thenReturn(refused);
+        when(apiService.saveNoGameSettings(org.mockito.ArgumentMatchers.eq("enimaloc"), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean(),
+                org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anyBoolean(),
+                org.mockito.ArgumentMatchers.eq("{{NOPE}}"))).thenReturn(refused);
+        when(apiService.saveIncompleteFallbackSettings(org.mockito.ArgumentMatchers.eq("enimaloc"), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("{{NOPE}}"))).thenReturn(refused);
+
+        for (String[] call : List.of(
+                new String[]{"/channel/enimaloc/settings/title", "{\"enabled\":true,\"template\":\"{{NOPE}}\"}"},
+                new String[]{"/channel/enimaloc/bindings/b1/title", "{\"title\":\"{{NOPE}}\"}"},
+                new String[]{"/channel/enimaloc/settings/no-game", "{\"ccls\":[],\"applyOnStreamStart\":false,"
+                        + "\"applyOnNoGame\":false,\"applyOnStreamEnd\":false,\"title\":\"{{NOPE}}\"}"},
+                new String[]{"/channel/enimaloc/settings/incomplete-fallback", "{\"ccls\":[],\"title\":\"{{NOPE}}\"}"})) {
+            mvc.perform(post(call[0]).with(csrf()).locale(java.util.Locale.ENGLISH)
+                            .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(call[1]))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.code")
+                            .value("template_invalid"))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.messages[0]")
+                            .value("Unknown variable NOPE (position 1)"));
+        }
+        mvc.perform(post("/channel/enimaloc/settings/title").with(csrf()).locale(java.util.Locale.FRENCH)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"enabled\":true,\"template\":\"{{NOPE}}\"}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.messages[0]")
+                        .value("Variable inconnue NOPE (position 1)"));
     }
 
     @Test

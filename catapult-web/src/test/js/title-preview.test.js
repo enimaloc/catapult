@@ -33,6 +33,26 @@ function field(value, preview = `data-preview-kind="BINDING" data-binding-id="b1
 const text = () => document.querySelector(".title-preview-text").textContent;
 
 describe("title preview", () => {
+    it("reads the field above the variables help the pages put between them", async () => {
+        html(`<div>
+            <input class="title" value="Live {{GAME_NAME}}">
+            <details class="template-help"><summary>Variables</summary></details>
+            <p class="title-preview" data-title-preview data-preview-kind="TEMPLATE" data-none="(left as it is)">
+              Preview: <span class="title-preview-text"></span></p>
+          </div>`);
+        await settle();
+
+        expect(posted.mock.calls[0][1].template).toBe("Live {{GAME_NAME}}");
+        expect(text()).toBe("rendered: Live {{GAME_NAME}}");
+
+        const input = document.querySelector(".title");
+        input.value = "Chill {{GAME_NAME}}";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        vi.advanceTimersByTime(400);
+        await settle();
+        expect(text()).toBe("rendered: Chill {{GAME_NAME}}");
+    });
+
     it("shows the field's title at once, asking with its kind and binding", async () => {
         field("Live {{GAME}}");
         await settle();

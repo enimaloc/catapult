@@ -1,14 +1,19 @@
 package fr.enimaloc.catapult.service.notification;
 
+import fr.enimaloc.catapult.api.error.TemplateInvalidException;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatEventActionDto;
+import fr.enimaloc.catapult.common.template.TemplateCatalog;
+import fr.enimaloc.catapult.common.template.TemplateProblem;
 import fr.enimaloc.catapult.common.twitchat.TwitchatCatalog;
 import fr.enimaloc.catapult.common.twitchat.TwitchatPayloadValidator;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatEventAction;
+import fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatPayloadMode;
 import fr.enimaloc.catapult.domain.twitchat.TwitchatWidgetSettings;
 import fr.enimaloc.catapult.repository.twitchat.TwitchatEventActionRepository;
 import fr.enimaloc.catapult.repository.twitchat.TwitchatWidgetSettingsRepository;
+import fr.enimaloc.catapult.service.template.StreamVariables;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,8 +26,10 @@ import org.springframework.jdbc.core.RowCallbackHandler;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
+import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.ACHIEVEMENT_UNLOCKED;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.NO_GAME_DETECTED;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.RAIDED_BY_MEMBER;
 import static fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.STREAM_STARTED;
@@ -34,6 +41,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -44,6 +52,7 @@ class TwitchatEventActionServiceTest {
     @Mock TwitchatEventActionRepository repository;
     @Mock TwitchatWidgetSettingsRepository widgetSettingsRepository;
     @Mock JdbcTemplate jdbc;
+    @Mock StreamVariables streamVariables;
 
     TwitchatEventActionService service;
     UserAccount user;
@@ -53,12 +62,65 @@ class TwitchatEventActionServiceTest {
     void setUp() {
         TwitchatCatalog catalog = TwitchatCatalog.load();
         service = new TwitchatEventActionService(repository, widgetSettingsRepository, jdbc,
-                new TwitchatPayloadValidator(catalog));
+                new TwitchatPayloadValidator(catalog), streamVariables);
         user = new UserAccount();
         user.setId(UUID.randomUUID());
         settings = new TwitchatWidgetSettings();
         settings.setUser(user);
         settings.setEnabled(true);
+        lenient().when(streamVariables.openExperiments(user)).thenReturn(Set.of());
+    }
+
+    @Test
+    void replace_withAnUnknownVariable_isRefusedWithItsJsonPath_touchingNothing() {
+        assertThatThrownBy(() -> service.replace(user, STREAM_STARTED, List.of(
+                new TwitchatEventActionDto("SEND_MESSAGE", "RAW", "{\"message\":\"{{GAME_NAME}}\"}", true),
+                new TwitchatEventActionDto("SEND_MESSAGE", "RAW", "{\"message\":\"on {{NOPE}}\"}", true))))
+                .isInstanceOfSatisfying(TemplateInvalidException.class, e ->
+                        assertThat(e.problems()).singleElement().satisfies(problem -> {
+                            assertThat(problem.path()).isEqualTo("$[1].message");
+                            assertThat(problem.problem().code()).isEqualTo(TemplateProblem.Code.UNKNOWN_VARIABLE);
+                            assertThat(problem.problem().name()).isEqualTo("NOPE");
+                            assertThat(problem.problem().start()).isEqualTo(3);
+                        }));
+        verify(repository, never()).deleteAllOfEvent(any(), any());
+    }
+
+    @Test
+    void replace_acceptsTheEventsVariables_theStreams_andConditions() {
+        service.replace(user, ACHIEVEMENT_UNLOCKED, List.of(new TwitchatEventActionDto("SEND_MESSAGE", "RAW", """
+                {"message":"{{ACHIEVEMENT_NAME}} {{CHANNEL}} {{TITLE}} {{POINTS >= 10 ? [[!]] : [[]]}}",
+                 "url":"{{BASE_URL}}/a/{{action:DISABLE_BOT}}"}""", true)));
+
+        verify(repository).deleteAllOfEvent(user, ACHIEVEMENT_UNLOCKED);
+    }
+
+    @Test
+    void replace_anotherEventsVariable_isRefused() {
+        assertThatThrownBy(() -> service.replace(user, STREAM_STARTED, List.of(
+                new TwitchatEventActionDto("SEND_MESSAGE", "RAW", "{\"message\":\"{{ACHIEVEMENT_NAME}}\"}", true))))
+                .isInstanceOf(TemplateInvalidException.class);
+    }
+
+    @Test
+    void replace_anExperimentsVariable_onlyWithTheExperiment() {
+        List<TwitchatEventActionDto> drops = List.of(
+                new TwitchatEventActionDto("SEND_MESSAGE", "RAW", "{\"message\":\"{{DROP_NAME}}\"}", true));
+
+        assertThatThrownBy(() -> service.replace(user, STREAM_STARTED, drops))
+                .isInstanceOf(TemplateInvalidException.class);
+
+        when(streamVariables.openExperiments(user)).thenReturn(Set.of(TemplateCatalog.DROPS_EXPERIMENT));
+        service.replace(user, STREAM_STARTED, drops);
+        verify(repository).deleteAllOfEvent(user, STREAM_STARTED);
+    }
+
+    @Test
+    void validate_ofATest_refusesTheTemplatesToo() {
+        assertThatThrownBy(() -> service.validate(user, STREAM_STARTED, List.of(
+                new TwitchatEventActionDto("SEND_MESSAGE", "RAW", "{\"{{NOPE}}\":1}", true))))
+                .isInstanceOfSatisfying(TemplateInvalidException.class, e ->
+                        assertThat(e.problems()).extracting(problem -> problem.path()).containsExactly("$[0]['{{NOPE}}']"));
     }
 
     @Test
@@ -152,12 +214,41 @@ class TwitchatEventActionServiceTest {
 
         ArgumentCaptor<TwitchatEventAction> saved = ArgumentCaptor.forClass(TwitchatEventAction.class);
         verify(repository, atLeastOnce()).save(saved.capture());
-        assertThat(saved.getAllValues()).hasSize(7)
+        assertThat(saved.getAllValues()).hasSize(8)
                 .allSatisfy(a -> assertThat(a.getAction()).isEqualTo("CUSTOM_CHAT_MESSAGE"));
         assertThat(saved.getAllValues()).filteredOn(a -> a.getEventType() == STREAM_STARTED)
                 .singleElement().satisfies(a -> assertThat(a.getDataJson()).contains("Custom live"));
         assertThat(settings.isEventActionsInitialized()).isTrue();
         verify(widgetSettingsRepository).save(settings);
+    }
+
+    @Test
+    void ensureInitialized_convertsALegacyPresetsTexts_toTheTemplateLanguage() {
+        when(widgetSettingsRepository.findById(user.getId())).thenReturn(Optional.of(settings));
+        when(repository.existsByUser(user)).thenReturn(false);
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class))).thenReturn(true);
+        doAnswer(invocation -> {
+            RowCallbackHandler handler = invocation.getArgument(1);
+            java.sql.ResultSet rs = org.mockito.Mockito.mock(java.sql.ResultSet.class);
+            when(rs.getString("event_type")).thenReturn("CATEGORY_CHANGED_MANUALLY");
+            when(rs.getString("payload_json")).thenReturn("{\"message\":\"Now {{gameName}} on {{ channel }} "
+                    + "{{HAS_GAME ? [[a]] : [[b]]}}\",\"actions\":[{\"label\":\"{{previousGameName}}\","
+                    + "\"url\":\"{{baseUrl}}/a/{{action:BIND_GAME_CATEGORY}}\"}]}");
+            handler.processRow(rs);
+            return null;
+        }).when(jdbc).query(anyString(), any(RowCallbackHandler.class), eq(user.getId()));
+
+        service.ensureInitialized(user);
+
+        ArgumentCaptor<TwitchatEventAction> saved = ArgumentCaptor.forClass(TwitchatEventAction.class);
+        verify(repository, atLeastOnce()).save(saved.capture());
+        assertThat(saved.getAllValues())
+                .filteredOn(a -> a.getEventType() == TwitchatNotificationEventType.CATEGORY_CHANGED_MANUALLY)
+                .singleElement().satisfies(a -> assertThat(a.getDataJson())
+                        .contains("Now {{GAME_NAME}} on {{ CHANNEL }} \\\\{{HAS_GAME ? [[a]] : [[b]]}}")
+                        .contains("\"label\":\"{{PREVIOUS_GAME_NAME}}\"")
+                        .contains("{{BASE_URL}}/a/{{action:BIND_GAME_CATEGORY}}")
+                        .doesNotContain("gameName", "channel", "baseUrl"));
     }
 
     @Test
@@ -168,7 +259,7 @@ class TwitchatEventActionServiceTest {
 
         service.ensureInitialized(user);
 
-        verify(repository, org.mockito.Mockito.times(7)).save(any());
+        verify(repository, org.mockito.Mockito.times(8)).save(any());
         verify(jdbc, never()).query(anyString(), any(RowCallbackHandler.class), eq(user.getId()));
     }
 
@@ -187,7 +278,7 @@ class TwitchatEventActionServiceTest {
 
         service.ensureInitialized(user);
 
-        verify(repository, org.mockito.Mockito.times(7)).save(any());
+        verify(repository, org.mockito.Mockito.times(8)).save(any());
         assertThat(settings.isEventActionsInitialized()).isTrue();
     }
 
@@ -241,7 +332,7 @@ class TwitchatEventActionServiceTest {
         verify(repository).save(saved.capture());
         assertThat(saved.getValue().getEventType()).isEqualTo(fr.enimaloc.catapult.domain.twitchat.TwitchatNotificationEventType.NOTIFICATION);
         assertThat(saved.getValue().isEnabled()).isTrue();
-        assertThat(saved.getValue().getDataJson()).contains("{{title}}");
+        assertThat(saved.getValue().getDataJson()).contains("{{NOTIFICATION_TITLE}}");
     }
 
     @Test
@@ -271,7 +362,7 @@ class TwitchatEventActionServiceTest {
         assertThat(saved.getValue().getEventType()).isEqualTo(RAIDED_BY_MEMBER);
         assertThat(saved.getValue().getAction()).isEqualTo("CUSTOM_CHAT_MESSAGE");
         assertThat(saved.getValue().isEnabled()).isTrue();
-        assertThat(saved.getValue().getDataJson()).contains("{{raider}}").contains("{{games}}");
+        assertThat(saved.getValue().getDataJson()).contains("{{RAIDER}}").contains("{{GAMES}}");
     }
 
     @Test

@@ -6,6 +6,7 @@ import fr.enimaloc.catapult.common.dto.admin.DebugExchangeDto;
 import fr.enimaloc.catapult.common.dto.admin.DebugExchangeSummaryDto;
 import fr.enimaloc.catapult.common.dto.admin.MemberDebugStateDto;
 import fr.enimaloc.catapult.domain.debug.DebugExchange;
+import fr.enimaloc.catapult.repository.debug.DebugExchangeCriteria;
 import fr.enimaloc.catapult.service.debug.MemberDebugAdmin;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -72,6 +73,10 @@ public class ApiAdminMemberDebugController {
     /**
      * The member's exchanges, newest first. {@code direction} is IN or OUT, {@code outcome} error or success
      * (error: what {@link DebugExchange#isError()} says); {@code from} and {@code to} bound the time inclusively.
+     * {@code status} is a code ({@code 404}), a class ({@code 4xx}) or {@code none}; {@code minDurationMs} and
+     * {@code maxDurationMs} bound the duration inclusively; {@code method} is matched exactly; {@code q} is looked
+     * for, ignoring case, in the URL and the operation; {@code filtered} keeps only (true) or leaves out (false)
+     * the members' shares of a grouped call. 400 for a value it cannot read.
      */
     @GetMapping("/exchanges")
     public AdminPage<DebugExchangeSummaryDto> exchanges(
@@ -81,11 +86,18 @@ public class ApiAdminMemberDebugController {
             @RequestParam(required = false) String outcome,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Long minDurationMs,
+            @RequestParam(required = false) Long maxDurationMs,
+            @RequestParam(required = false) String method,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) Boolean filtered,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "" + DEFAULT_PAGE_SIZE) int size) {
-        DebugExchange.Direction dir = parseDirection(direction);
-        Boolean errorsOnly = parseOutcome(outcome);
-        return debugAdmin.exchanges(id, service, dir, errorsOnly, from, to, page, size);
+        DebugExchangeCriteria criteria = new DebugExchangeCriteria(blankToNull(service), parseDirection(direction),
+                parseOutcome(outcome), from, to, parseStatus(status), minDurationMs, maxDurationMs,
+                blankToNull(method), blankToNull(q), filtered);
+        return debugAdmin.exchanges(id, criteria, page, size);
     }
 
     /** 404 when the exchange is another member's. */
@@ -109,6 +121,21 @@ public class ApiAdminMemberDebugController {
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown direction");
         }
+    }
+
+    private static DebugExchangeCriteria.StatusFilter parseStatus(String status) {
+        if (status == null || status.isBlank()) {
+            return null;
+        }
+        try {
+            return DebugExchangeCriteria.StatusFilter.parse(status);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown status");
+        }
+    }
+
+    private static String blankToNull(String text) {
+        return text == null || text.isBlank() ? null : text.trim();
     }
 
     /** true: errors only, false: successes only, null: both. */

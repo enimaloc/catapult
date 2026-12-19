@@ -1,5 +1,6 @@
 package fr.enimaloc.catapult.service.enrichment.chess;
 
+import java.time.YearMonth;
 import java.util.List;
 
 /**
@@ -22,4 +23,16 @@ public interface ChessClient {
      * found.
      */
     LichessUser lichessUser(String username);
+
+    /**
+     * The games {@code username} finished on Chess.com in {@code month} (UTC), oldest first, as its monthly archive
+     * lists them. Never waits for the site's slot: refused at once when it is taken.
+     */
+    List<ChesscomFinishedGame> chesscomArchive(String username, YearMonth month);
+
+    /**
+     * The last {@code max} games {@code username} finished on Lichess, newest first (an aborted game is not one).
+     * Never waits for the site's slot: refused at once when it is taken.
+     */
+    List<LichessGame> lichessGames(String username, int max);
 }

@@ -1,8 +1,10 @@
 package fr.enimaloc.catapult.service.enrichment.osu;
 
+import fr.enimaloc.catapult.service.enrichment.UpstreamBudgetExceededException;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -48,6 +50,22 @@ class OsuPlayerPacerTest {
 
         assertThatThrownBy(() -> pacer.pace(key, () -> "never")).isInstanceOf(OsuUnavailableException.class)
                 .hasMessageContaining("less than a minute");
+    }
+
+    @Test
+    void aReadRefusedBeforeAnyRequest_isNotRemembered() {
+        AtomicInteger calls = new AtomicInteger();
+        assertThatThrownBy(() -> pacer.pace(key, () -> {
+            calls.incrementAndGet();
+            throw new OsuExceptions.NotSent();
+        })).isInstanceOf(OsuUnavailableException.class);
+        assertThatThrownBy(() -> pacer.pace(key, () -> {
+            calls.incrementAndGet();
+            throw new UpstreamBudgetExceededException(Duration.ofSeconds(5));
+        })).isInstanceOf(UpstreamBudgetExceededException.class);
+
+        // nothing was sent to osu!: the next read goes at once
+        assertThat(pacer.<String>pace(key, () -> "me-" + calls.incrementAndGet())).isEqualTo("me-3");
     }
 
     @Test

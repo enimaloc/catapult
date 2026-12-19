@@ -12,6 +12,8 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -30,12 +32,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import(UserApiTokenService.class)
+@RecordApplicationEvents
 class UserApiTokenServiceTest {
 
     @Autowired UserApiTokenService service;
     @Autowired UserApiTokenRepository repository;
     @Autowired TestEntityManager em;
     @Autowired JdbcTemplate jdbc;
+    @Autowired ApplicationEvents events;
 
     private UserAccount user(String login) {
         UserAccount user = new UserAccount();
@@ -175,5 +179,26 @@ class UserApiTokenServiceTest {
 
         assertThat(service.authenticate("catr_" + full.token().substring(4))).isEmpty();
         assertThat(service.authenticate("cat_" + read.token().substring(5))).isEmpty();
+    }
+
+    /** Whatever was opened with the member's tokens (GSI streams) is closed: reopening it checks the new ones. */
+    @Test
+    void revokingATokenClosesTheMembersStreams() {
+        UserAccount user = user("one");
+        service.regenerate(user, ApiTokenScope.READ);
+        events.clear();
+
+        service.revoke(user, ApiTokenScope.READ);
+
+        assertThat(events.stream(ApiTokensChangedEvent.class)).containsExactly(new ApiTokensChangedEvent(user.getId()));
+    }
+
+    @Test
+    void regeneratingATokenClosesTheMembersStreams() {
+        UserAccount user = user("one");
+
+        service.regenerate(user, ApiTokenScope.FULL);
+
+        assertThat(events.stream(ApiTokensChangedEvent.class)).containsExactly(new ApiTokensChangedEvent(user.getId()));
     }
 }

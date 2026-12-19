@@ -4,6 +4,7 @@ import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.service.binding.StreamStateService;
 import fr.enimaloc.catapult.service.category.CategoryOutcome.Reason;
+import fr.enimaloc.catapult.service.template.StreamTemplateStates;
 import fr.enimaloc.catapult.service.twitch.ChannelUpdateOutcome;
 import fr.enimaloc.catapult.service.twitch.TwitchService;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +27,7 @@ class CategoryApplierTest {
 
     @Mock private TwitchService twitchService;
     @Mock private StreamStateService streamStateService;
+    @Mock private StreamTemplateStates templateStates;
 
     private CategoryApplier applier;
     private UserAccount user;
@@ -33,7 +35,7 @@ class CategoryApplierTest {
 
     @BeforeEach
     void setUp() {
-        applier = new CategoryApplier(twitchService, streamStateService);
+        applier = new CategoryApplier(twitchService, streamStateService, templateStates);
         user = new UserAccount();
         user.setId(UUID.randomUUID());
         binding = new GameBinding();
@@ -52,6 +54,20 @@ class CategoryApplierTest {
     @Test
     void updateChannel_applied() {
         assertThat(update(ChannelUpdateOutcome.APPLIED)).isEqualTo(CategoryOutcome.applied(CategoryRule.GAME_BINDING));
+    }
+
+    @Test
+    void categoryApplied_recordsBindingFlags() {
+        update(ChannelUpdateOutcome.APPLIED);
+
+        verify(templateStates).recordCategoryApplied(user, binding);
+    }
+
+    @Test
+    void categoryNotApplied_recordsNothing() {
+        update(ChannelUpdateOutcome.FAILED);
+
+        verifyNoInteractions(templateStates);
     }
 
     @Test

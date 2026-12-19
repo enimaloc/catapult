@@ -2,6 +2,9 @@ package fr.enimaloc.catapult.common.twitchat;
 
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatEventActionDto;
 import fr.enimaloc.catapult.common.dto.twitchat.TwitchatValidationError;
+import fr.enimaloc.catapult.common.template.PathProblem;
+import fr.enimaloc.catapult.common.template.Template;
+import fr.enimaloc.catapult.common.template.TemplateScope;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -11,13 +14,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Checks payloads against the catalog: a known action, a JSON object, and in FORM mode the
  * schema of its fields (required, type, choices, rows). RAW mode is the streamer's override and
  * only needs to be a JSON object. A select fed live from Twitchat ({@code source}) accepts any
  * value, the list being unknown here; a value containing a {{placeholder}} passes as a number.
- * A required field the form hides ({@code showIf} unmet) isn't required.
+ * A required field the form hides ({@code showIf} unmet) isn't required. The template language of
+ * every string, keys included, is checked apart ({@link #checkTemplates}): it needs the event's scope.
  */
 public final class TwitchatPayloadValidator {
 
@@ -26,6 +32,7 @@ public final class TwitchatPayloadValidator {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final TypeReference<LinkedHashMap<String, Object>> OBJECT = new TypeReference<>() {
     };
+    private static final Pattern SIMPLE_KEY = Pattern.compile("[A-Za-z_$][A-Za-z0-9_$]*");
 
     private final TwitchatCatalog catalog;
 
@@ -67,6 +74,54 @@ public final class TwitchatPayloadValidator {
             }
         }
         return errors;
+    }
+
+    /**
+     * What the template language refuses in {@code data}'s strings, keys included, in {@code scope}, each with the
+     * JSON path of its string ({@code $.message}, {@code $.actions[0].label}, {@code $.user['a.b']}; a key's
+     * problem has the path of its member). An {@code {{action:TYPE}}} placeholder is the renderer's, never a
+     * problem; numbers, booleans and nulls hold no template.
+     */
+    public List<PathProblem> checkTemplates(Map<String, Object> data, TemplateScope scope) {
+        List<PathProblem> problems = new ArrayList<>();
+        checkTemplates("$", data, scope, problems);
+        return problems;
+    }
+
+    private static void checkTemplates(String path, Object node, TemplateScope scope, List<PathProblem> problems) {
+        switch (node) {
+            case Map<?, ?> map -> map.forEach((key, value) -> {
+                String member = path + step(String.valueOf(key));
+                checkTemplates(member, String.valueOf(key), scope, problems);
+                checkTemplates(member, value, scope, problems);
+            });
+            case List<?> list -> {
+                for (int i = 0; i < list.size(); i++) {
+                    checkTemplates(path + "[" + i + "]", list.get(i), scope, problems);
+                }
+            }
+            case String text -> Template.check(withoutActions(text), scope)
+                    .forEach(problem -> problems.add(new PathProblem(path, problem)));
+            case null, default -> {
+                // no template
+            }
+        }
+    }
+
+    /** {@code text} with each action placeholder blanked out, keeping every other character where it is. */
+    private static String withoutActions(String text) {
+        Matcher matcher = TwitchatPayloadRenderer.ACTION.matcher(text);
+        if (!matcher.find()) return text;
+        StringBuilder out = new StringBuilder(text);
+        do {
+            for (int i = matcher.start(); i < matcher.end(); i++) out.setCharAt(i, ' ');
+        } while (matcher.find());
+        return out.toString();
+    }
+
+    private static String step(String key) {
+        return SIMPLE_KEY.matcher(key).matches() ? "." + key
+                : "['" + key.replace("\\", "\\\\").replace("'", "\\'") + "']";
     }
 
     /** {@code dataJson} as an ordered map; IllegalArgumentException unless it's a JSON object. */

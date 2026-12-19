@@ -1,10 +1,13 @@
 package fr.enimaloc.catapult.simulation;
 
+import fr.enimaloc.catapult.event.outbound.OutboundEventPublisher;
+
 import fr.enimaloc.catapult.site.SiteRoles;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fr.enimaloc.catapult.domain.account.OAuthToken;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GetterConfig;
+import fr.enimaloc.catapult.event.ChannelRaidedInEvent;
 import fr.enimaloc.catapult.event.ChannelRaidedOutEvent;
 import fr.enimaloc.catapult.event.StreamOfflineEvent;
 import fr.enimaloc.catapult.event.StreamOnlineEvent;
@@ -34,6 +37,8 @@ import fr.enimaloc.catapult.service.twitch.TwitchEventSubService;
 import fr.enimaloc.catapult.service.twitch.TwitchService;
 import fr.enimaloc.catapult.service.twitch.TwitchTokenService;
 import fr.enimaloc.catapult.simulation.SimulatedData.SimulatedPresence;
+import fr.enimaloc.catapult.simulation.twitch.SimulatedExternalStreamsClient;
+import fr.enimaloc.catapult.service.stream.external.ExternalStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -72,7 +77,7 @@ class SimulationActionsTest {
     UserAccountRepository accounts = mock(UserAccountRepository.class);
     OAuthTokenRepository tokens = mock(OAuthTokenRepository.class);
     ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
-    TwitchatEventDispatcher twitchat = mock(TwitchatEventDispatcher.class);
+    OutboundEventPublisher twitchat = mock(OutboundEventPublisher.class);
     CatapultCategoryChangeStateService selfChanges = mock(CatapultCategoryChangeStateService.class);
     SchedulerService scheduler = mock(SchedulerService.class);
     GetterConfigRepository getterConfigs = mock(GetterConfigRepository.class);
@@ -83,6 +88,8 @@ class SimulationActionsTest {
     StreamSessionService sessions = mock(StreamSessionService.class);
     SessionTimelineService timeline = mock(SessionTimelineService.class);
     SimulationJournal journal = new SimulationJournal();
+    SimulatedExternalStreamsClient externalStreams = new SimulatedExternalStreamsClient(
+            org.mockito.Mockito.mock(fr.enimaloc.catapult.service.stream.external.HelixExternalStreamsClient.class));
 
     SimulationRegistry registry;
     TwitchEventSubService eventSub;
@@ -121,11 +128,12 @@ class SimulationActionsTest {
                 publisher, RestClient.create(), new ObjectMapper(), twitchat, selfChanges, DebugRecording.OFF,
                 beans.getBeanProvider(SimulationGate.class), SiteRoles.active(),
                 sessions, mock(fr.enimaloc.catapult.service.stream.StreamCatchUp.class),
-                beans.getBeanProvider(fr.enimaloc.catapult.service.gueststar.GuestStarEventSub.class));
+                beans.getBeanProvider(fr.enimaloc.catapult.service.gueststar.GuestStarEventSub.class),
+                org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class));
         beans.addBean("twitchEventSubService", eventSub);
         actions = new SimulationActions(registry, journal, beans.getBeanProvider(TwitchEventSubService.class),
                 scheduler, getterConfigs, botToggle, twitch, publisher, systemAccount, accounts, sessions, timeline,
-                "owner-1");
+                externalStreams, "owner-1");
     }
 
     private List<ApplicationEvent> published() {
@@ -271,7 +279,7 @@ class SimulationActionsTest {
     void manual_category_change_reaches_the_twitchat_dispatcher() {
         actions.manualCategoryChange(user, "33214", "Fortnite");
 
-        verify(twitchat).onCategoryChangedManually(user, "33214", "Fortnite", "Just Chatting");
+        verify(twitchat).categoryChangedManually(user, "33214", "Fortnite", "Just Chatting");
         assertThat(registry.data(user.getId()).currentCategoryId()).isEqualTo("33214");
         assertThat(registry.data(user.getId()).currentCategoryName()).isEqualTo("Fortnite");
     }
@@ -303,6 +311,71 @@ class SimulationActionsTest {
 
         assertThat(raid().getToBroadcasterId()).isEqualTo("mock-bob");
         assertThat(raid().getFromBroadcasterName()).isEqualTo("alice");
+    }
+
+    @Test
+    void raidInInjectsIncomingRaid() {
+        actions.raidIn(user, "Foo", "", "");
+
+        assertThat(published()).filteredOn(ChannelRaidedInEvent.class::isInstance).singleElement()
+                .satisfies(e -> {
+                    ChannelRaidedInEvent raid = (ChannelRaidedInEvent) e;
+                    assertThat(raid.getUser()).isEqualTo(user);
+                    assertThat(raid.getFromBroadcasterId()).isEqualTo("sim-ext-foo");
+                    assertThat(raid.getFromBroadcasterLogin()).isEqualTo("Foo");
+                });
+    }
+
+    @Test
+    void raidInWithACategoryMakesTheRaiderLiveAndKeepsItsStart() {
+        actions.raidIn(user, "Foo", "509658", "Just Chatting");
+        ExternalStream first = externalStreams.find("sim-ext-foo").orElseThrow();
+        actions.raidIn(user, "Foo", "33214", "Fortnite");
+
+        ExternalStream second = externalStreams.find("sim-ext-foo").orElseThrow();
+        assertThat(first.categoryId()).isEqualTo("509658");
+        assertThat(second.categoryId()).isEqualTo("33214");
+        assertThat(second.categoryName()).isEqualTo("Fortnite");
+        assertThat(second.startedAt()).isEqualTo(first.startedAt());
+    }
+
+    @Test
+    void raidInGivesANewStreamWhenTheRaiderWasNotLiveAndKeepsItWhileLive() {
+        actions.raidIn(user, "Foo", "509658", "Just Chatting");
+        ExternalStream first = externalStreams.find("sim-ext-foo").orElseThrow();
+        actions.raidIn(user, "Foo", "33214", "Fortnite");
+        ExternalStream second = externalStreams.find("sim-ext-foo").orElseThrow();
+        actions.raidIn(user, "Foo", "", "");
+        actions.raidIn(user, "Foo", "509658", "Just Chatting");
+        ExternalStream third = externalStreams.find("sim-ext-foo").orElseThrow();
+
+        assertThat(first.streamId()).startsWith("sim-stream-sim-ext-foo-");
+        assertThat(second.streamId()).isEqualTo(first.streamId());
+        assertThat(third.streamId()).startsWith("sim-stream-sim-ext-foo-");
+        assertThat(third.startedAt()).isAfterOrEqualTo(first.startedAt());
+    }
+
+    @Test
+    void setExternalLiveMovesTheChannelWithoutRaiding() {
+        actions.setExternalLive("Foo", "509658", "Just Chatting");
+
+        assertThat(externalStreams.find("sim-ext-foo")).get().satisfies(s -> {
+            assertThat(s.categoryId()).isEqualTo("509658");
+            assertThat(s.streamId()).startsWith("sim-stream-sim-ext-foo-");
+        });
+        org.mockito.Mockito.verifyNoInteractions(publisher);
+
+        actions.setExternalLive("Foo", " ", null);
+
+        assertThat(externalStreams.find("sim-ext-foo")).isEmpty();
+    }
+
+    @Test
+    void raidInWithoutACategoryTakesTheRaiderOffline() {
+        actions.raidIn(user, "Foo", "509658", "Just Chatting");
+        actions.raidIn(user, "Foo", " ", null);
+
+        assertThat(externalStreams.find("sim-ext-foo")).isEmpty();
     }
 
     @Test
@@ -416,7 +489,8 @@ class SimulationActionsTest {
     void chat_message_as_the_owner_needs_the_owner_id() {
         SimulationActions noOwner = new SimulationActions(registry, journal,
                 new StaticListableBeanFactory().getBeanProvider(TwitchEventSubService.class), scheduler,
-                getterConfigs, botToggle, twitch, publisher, systemAccount, accounts, sessions, timeline, "");
+                getterConfigs, botToggle, twitch, publisher, systemAccount, accounts, sessions, timeline,
+                externalStreams, "");
 
         assertThatIllegalStateException()
                 .isThrownBy(() -> noOwner.chatMessage(user, "boss", SenderRole.VIEWERS, true, "@catapult_bot off"))

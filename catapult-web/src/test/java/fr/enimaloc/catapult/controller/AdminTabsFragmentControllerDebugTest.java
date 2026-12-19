@@ -134,6 +134,24 @@ class AdminTabsFragmentControllerDebugTest {
     }
 
     @Test
+    void page_passesTheOtherFiltersThrough_andIgnoresUnreadableOnes() throws Exception {
+        stubPage();
+
+        String html = fetch("/spa/admin/members/" + ID + "/debug?status=4XX&minDurationMs=100&maxDurationMs=9000&method=ws"
+                + "&q=helix&filtered=true", Locale.ENGLISH);
+        verify(apiService).memberDebugExchanges(ID,
+                new DebugExchangeFilter(null, null, null, null, null, "4xx", 100L, 9000L, "WS", "helix", true), 0);
+        assertThat(html).containsPattern("data-debug-filter=\"status\"[^>]*value=\"4xx\"")
+                .containsPattern("data-debug-filter=\"q\"[^>]*value=\"helix\"")
+                .containsPattern("data-debug-filter=\"filtered\"[^>]*value=\"true\"")
+                .contains("data-debug-reset");
+
+        fetch("/spa/admin/members/" + ID + "/debug?status=6xx&minDurationMs=-1&maxDurationMs=abc&method=G%20T&filtered=maybe",
+                Locale.ENGLISH);
+        verify(apiService).memberDebugExchanges(ID, new DebugExchangeFilter(null, null, null, null, null), 0);
+    }
+
+    @Test
     void page_passesThePeriodThrough_andIgnoresAnUnreadableDate() throws Exception {
         stubPage();
 

@@ -10,6 +10,7 @@ import fr.enimaloc.catapult.common.dto.channel.ExtensionSlotDto;
 import fr.enimaloc.catapult.common.error.ErrorCode;
 import fr.enimaloc.catapult.service.ActivationOutcome;
 import fr.enimaloc.catapult.service.ApiService;
+import fr.enimaloc.catapult.service.http.ApiErrorText;
 import fr.enimaloc.catapult.service.CustomBindingSave;
 import fr.enimaloc.catapult.service.http.ApiClient;
 import lombok.RequiredArgsConstructor;
@@ -36,6 +37,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ChannelCustomBindingsController {
     private final ApiService apiService;
+    private final ApiErrorText errorText;
 
     @GetMapping("/channel/{username}/custom-bindings")
     public ResponseEntity<CustomBindingsStateDto> state(@PathVariable String username) {
@@ -109,10 +111,15 @@ public class ChannelCustomBindingsController {
         return body == null ? ResponseEntity.status(HttpStatus.BAD_GATEWAY).build() : ResponseEntity.ok(body);
     }
 
-    /** catapult-api's status, with its body when it took the save, else the {@code code} to translate when it told one. */
-    private static ResponseEntity<?> relay(CustomBindingSave<?> result) {
+    /**
+     * catapult-api's status, with its body when it took the save, else the {@code code} to translate when it told one,
+     * a title refused for its template language with each of its problems told ({@link ApiStatus#templateRefusal}).
+     */
+    private ResponseEntity<?> relay(CustomBindingSave<?> result) {
         ResponseEntity.BodyBuilder response = ResponseEntity.status(status(result.status()));
         if (result.ok()) return result.body() != null ? response.body(result.body()) : response.build();
+        ProblemDetail refused = ApiStatus.templateRefusal(result.status(), result.error(), errorText);
+        if (refused != null) return response.body(refused);
         return result.code() == null ? response.build() : response.body(problem(result.status(), result.code()));
     }
 
