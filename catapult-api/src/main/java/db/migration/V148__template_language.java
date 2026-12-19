@@ -67,15 +67,18 @@ public class V148__template_language extends BaseJavaMigration {
                 String text = rows.getString(2);
                 String context = contextColumn == null ? null : rows.getString(3);
                 Optional<String> converted;
+                String failure = null;
                 try {
                     converted = conversion.apply(text, context, key);
                 } catch (RuntimeException e) {
                     converted = Optional.empty();
+                    // the kind of failure only: its message could quote the member's text
+                    failure = e.getClass().getSimpleName();
                 }
                 if (converted.isEmpty()) {
                     unconverted++;
-                    log.warn("Template language: {}.{} of {} {} left as it was (its render couldn't be kept)", table,
-                            column, id, key);
+                    log.warn("Template language: {}.{} of {} {} left as it was ({})", table, column, id, key,
+                            failure == null ? "its render couldn't be kept" : "its conversion failed: " + failure);
                 } else if (!converted.get().equals(text)) {
                     updates.add(new Object[]{converted.get(), key});
                 }
