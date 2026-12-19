@@ -204,6 +204,24 @@
       </section>
     </div>
 
+    <section class="card" id="xbox-comparison">
+      <h2>Xbox comparison <span class="muted">the presence variants side by side, on one copied Xbox link</span></h2>
+      <form id="xbox-source-form" class="row">
+        <label>Microsoft refresh token
+          <input type="password" id="xbox-refresh-token" autocomplete="off" spellcheck="false"
+                 placeholder="never shown again once stored"></label>
+        <button type="submit" class="btn primary">Store and set up</button>
+        <label>From <span class="muted">(empty: 24 h before)</span> <input type="datetime-local" id="xbox-from"></label>
+        <label>To <span class="muted">(empty: now)</span> <input type="datetime-local" id="xbox-to"></label>
+        <button type="button" class="btn" id="xbox-refresh">Refresh</button>
+      </form>
+      <div id="xbox-timelines" class="xbox-timelines"></div>
+      <h3>Variants <span class="muted">reference: enabled (devices)</span></h3>
+      <table class="xbox-table" id="xbox-stats"></table>
+      <h3>Transitions <span class="muted">lag behind the first variant that saw it, in seconds; — = not within 15 min</span></h3>
+      <table class="xbox-table" id="xbox-transitions"></table>
+    </section>
+
     <section class="card">
       <h2>Global <span class="muted">calls without an account, one mode for everyone</span></h2>
       <div id="global-settings"></div>

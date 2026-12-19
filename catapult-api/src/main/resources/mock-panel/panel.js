@@ -644,6 +644,114 @@ function connectJournal() {
 
 $('journal-mine').addEventListener('change', loadJournal);
 
+// ------------------------------------------------------------------ Xbox comparison
+
+const XBOX_VARIANTS = ['enabled', 'richpresence', 'friend', 'peoplehub'];
+
+/** A stable colour per game, so one game has the same colour on every line. */
+function gameColour(gameId) {
+  let hash = 0;
+  for (const c of String(gameId)) hash = (hash * 31 + c.charCodeAt(0)) | 0;
+  return 'hsl(' + (Math.abs(hash) % 360) + ' 60% 55%)';
+}
+
+function xboxRange() {
+  const to = $('xbox-to').value ? new Date($('xbox-to').value) : new Date();
+  const from = $('xbox-from').value ? new Date($('xbox-from').value) : new Date(to.getTime() - 24 * 3600 * 1000);
+  return {from, to};
+}
+
+async function loadXboxComparison() {
+  const {from, to} = xboxRange();
+  let comparison;
+  try {
+    comparison = await call('GET', '/xbox-comparison?from=' + encodeURIComponent(from.toISOString())
+      + '&to=' + encodeURIComponent(to.toISOString()));
+  } catch (e) {
+    toast('Could not load the Xbox comparison: ' + e.message, true);
+    return;
+  }
+  renderXboxTimelines(comparison, from, to);
+  renderXboxStats(comparison.report);
+  renderXboxTransitions(comparison.report);
+}
+
+function renderXboxTimelines(comparison, from, to) {
+  const span = Math.max(1, to.getTime() - from.getTime());
+  const byVariant = {};
+  for (const sample of comparison.samples) (byVariant[sample.variant] ||= []).push(sample);
+  const lines = XBOX_VARIANTS.map((variant) => {
+    const account = comparison.accounts.find((a) => a.variant === variant);
+    const samples = byVariant[variant] || [];
+    const track = el('div', {class: 'xbox-track'});
+    samples.forEach((sample, i) => {
+      const start = new Date(sample.at).getTime();
+      const next = samples[i + 1];
+      const end = next ? new Date(next.at).getTime() : Math.min(to.getTime(), start + 60000);
+      if (!sample.gameId && sample.source !== 'unavailable') return;
+      const block = el('span', {class: sample.source === 'unavailable' ? 'unavailable' : null});
+      block.style.left = ((start - from.getTime()) / span * 100) + '%';
+      block.style.width = (Math.max(0, end - start) / span * 100) + '%';
+      if (sample.gameId) block.style.background = gameColour(sample.gameId);
+      // Game names come from Xbox: text only
+      block.title = new Date(sample.at).toLocaleTimeString() + ' — '
+        + (sample.source === 'unavailable' ? 'skipped' : (sample.gameName || sample.gameId)) + ' (' + sample.source + ')';
+      track.append(block);
+    });
+    return el('div', {class: 'xbox-line'},
+      el('span', {class: 'name', title: account ? account.username : 'not set up'}, variant),
+      track);
+  });
+  $('xbox-timelines').replaceChildren(...lines);
+}
+
+function renderXboxStats(report) {
+  const head = el('tr', {}, el('th', {}, 'Variant'), el('th', {}, 'Flaps (< 5 min)'),
+    el('th', {}, 'Game shown after its end (s)'), el('th', {}, 'Skipped cycles'));
+  const rows = XBOX_VARIANTS.map((variant) => {
+    const stats = report.byVariant[variant];
+    return el('tr', {}, el('td', {}, variant),
+      el('td', {class: 'num'}, stats ? stats.flaps : '—'),
+      el('td', {class: 'num'}, stats ? stats.overhangSeconds : '—'),
+      el('td', {class: 'num'}, stats ? stats.unavailable : '—'));
+  });
+  $('xbox-stats').replaceChildren(head, ...rows);
+}
+
+function renderXboxTransitions(report) {
+  const head = el('tr', {}, el('th', {}, 'First seen'), el('th', {}, 'Change'), el('th', {}, 'Game'),
+    ...XBOX_VARIANTS.map((v) => el('th', {}, v)));
+  const rows = report.transitions.slice().reverse().map((t) => el('tr', {},
+    el('td', {}, new Date(t.firstSeen).toLocaleString()),
+    el('td', {}, t.kind),
+    el('td', {}, t.gameId),
+    ...XBOX_VARIANTS.map((v) => {
+      const lag = t.lagSecondsByVariant[v];
+      return el('td', {class: lag === 0 ? 'num first' : 'num'}, lag === null || lag === undefined ? '—' : lag);
+    })));
+  $('xbox-transitions').replaceChildren(head, ...rows);
+}
+
+$('xbox-source-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const input = $('xbox-refresh-token');
+  const token = input.value.trim();
+  if (!token) {
+    toast('Paste a refresh token first', true);
+    return;
+  }
+  act('Xbox comparison set up', async () => {
+    const source = await call('POST', '/xbox-source', {refreshToken: token});
+    // The token is stored: it leaves the page at once
+    input.value = '';
+    await call('POST', '/xbox-comparison/setup', {sourceId: source.id});
+  }, async () => {
+    await loadAccounts();
+    await loadXboxComparison();
+  });
+});
+$('xbox-refresh').addEventListener('click', loadXboxComparison);
+
 // ------------------------------------------------------------------ start
 
 (async () => {
@@ -651,6 +759,7 @@ $('journal-mine').addEventListener('change', loadJournal);
   const streaming = connectJournal();
   await loadAccounts();
   await loadGlobal();
+  await loadXboxComparison();
   await streaming;
   await loadJournal();
 })();

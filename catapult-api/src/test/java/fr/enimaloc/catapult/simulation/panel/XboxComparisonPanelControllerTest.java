@@ -3,7 +3,10 @@ package fr.enimaloc.catapult.simulation.panel;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.simulation.SimulationRegistry;
 import fr.enimaloc.catapult.simulation.account.FictitiousAccountService;
+import fr.enimaloc.catapult.simulation.xbox.XboxComparisonSamples;
+import fr.enimaloc.catapult.simulation.xbox.XboxComparisonSetup;
 import fr.enimaloc.catapult.simulation.xbox.XboxSourceAccounts;
+import fr.enimaloc.catapult.simulation.twitch.SimulationFixture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -28,11 +31,17 @@ class XboxComparisonPanelControllerTest {
     private final XboxSourceAccounts sources = mock(XboxSourceAccounts.class);
     private final SimulationRegistry registry = mock(SimulationRegistry.class);
     private final FictitiousAccountService accounts = mock(FictitiousAccountService.class);
+    private final XboxComparisonSetup setup = mock(XboxComparisonSetup.class);
+    @org.junit.jupiter.api.io.TempDir
+    java.nio.file.Path dir;
+    private XboxComparisonSamples samples;
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
-        mvc = standaloneSetup(new XboxComparisonPanelController(sources, registry, accounts)).build();
+        samples = new XboxComparisonSamples(dir.resolve("samples.jsonl"), java.time.Clock.systemUTC());
+        mvc = standaloneSetup(new XboxComparisonPanelController(sources, registry, accounts, setup,
+            SimulationFixture.providerOf(samples))).build();
     }
 
     @Test
@@ -66,5 +75,54 @@ class XboxComparisonPanelControllerTest {
             .andExpect(status().isOk());
 
         verify(registry).setBorrowedXbox(borrower, source);
+    }
+
+    @Test
+    void setupPinsTheAccounts() throws Exception {
+        UUID source = UUID.randomUUID();
+        UUID enabled = UUID.randomUUID();
+        when(setup.setUp(source)).thenReturn(java.util.Map.of("enabled", enabled));
+
+        String body = mvc.perform(post(API + "/xbox-comparison/setup").header(MockPanelApiController.PANEL_HEADER, "1")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"sourceId\":\"" + source + "\"}"))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+
+        assertThat(body).contains(enabled.toString());
+    }
+
+    @Test
+    void setupWithoutSourceIsRefused() throws Exception {
+        when(setup.setUp(null)).thenThrow(new IllegalArgumentException("Unknown source account null"));
+
+        mvc.perform(post(API + "/xbox-comparison/setup").header(MockPanelApiController.PANEL_HEADER, "1")
+                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void comparisonReturnsTheReport() throws Exception {
+        UserAccount account = new UserAccount();
+        account.setId(UUID.randomUUID());
+        account.setTwitchUsername("xbox-richpresence");
+        when(accounts.list()).thenReturn(java.util.List.of(account));
+        java.time.Instant now = java.time.Instant.now();
+        samples.record(new XboxComparisonSamples.Sample(now.minusSeconds(120), account.getId(), "richpresence",
+            null, null, "rta-richpresence"));
+        samples.record(new XboxComparisonSamples.Sample(now.minusSeconds(60), account.getId(), "richpresence",
+            "1", "Halo", "rta-richpresence"));
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(API + "/xbox-comparison"))
+            .andExpect(status().isOk())
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                .jsonPath("$.accounts[0].username").value("xbox-richpresence"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                .jsonPath("$.accounts[0].variant").value("richpresence"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                .jsonPath("$.samples.length()").value(2))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                .jsonPath("$.report.referenceVariant").value("enabled"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                .jsonPath("$.report.transitions[0].kind").value("start"));
     }
 }

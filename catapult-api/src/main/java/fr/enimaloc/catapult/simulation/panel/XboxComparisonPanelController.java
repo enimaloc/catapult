@@ -4,16 +4,23 @@ import fr.enimaloc.catapult.api.error.ApiProblem;
 import fr.enimaloc.catapult.common.error.ErrorCode;
 import fr.enimaloc.catapult.simulation.SimulationRegistry;
 import fr.enimaloc.catapult.simulation.account.FictitiousAccountService;
+import fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant;
+import fr.enimaloc.catapult.simulation.xbox.XboxComparisonReport;
+import fr.enimaloc.catapult.simulation.xbox.XboxComparisonSamples;
+import fr.enimaloc.catapult.simulation.xbox.XboxComparisonSetup;
 import fr.enimaloc.catapult.simulation.xbox.XboxSourceAccounts;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -22,6 +29,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -42,12 +54,17 @@ public class XboxComparisonPanelController {
     private final XboxSourceAccounts sources;
     private final SimulationRegistry registry;
     private final FictitiousAccountService accounts;
+    private final XboxComparisonSetup setup;
+    private final ObjectProvider<XboxComparisonSamples> samples;
 
     public XboxComparisonPanelController(XboxSourceAccounts sources, SimulationRegistry registry,
-                                         FictitiousAccountService accounts) {
+                                         FictitiousAccountService accounts, XboxComparisonSetup setup,
+                                         ObjectProvider<XboxComparisonSamples> samples) {
         this.sources = sources;
         this.registry = registry;
         this.accounts = accounts;
+        this.setup = setup;
+        this.samples = samples;
     }
 
     @ModelAttribute
@@ -79,6 +96,13 @@ public class XboxComparisonPanelController {
 
     record Borrow(@Nullable UUID sourceId) {}
 
+    record SetupRequest(@Nullable UUID sourceId) {}
+
+    record ComparisonAccount(UUID id, String username, String variant) {}
+
+    record Comparison(List<ComparisonAccount> accounts, List<XboxComparisonSamples.Sample> samples,
+                      XboxComparisonReport.Report report) {}
+
     /** Stores a copied Xbox refresh token in the source account; answers its id only. */
     @PostMapping("/xbox-source")
     public SourceView importSource(@RequestBody ImportSource body) {
@@ -92,5 +116,30 @@ public class XboxComparisonPanelController {
             throw new IllegalArgumentException("Unknown fictitious account " + id);
         }
         registry.setBorrowedXbox(id, body.sourceId());
+    }
+
+    /** Creates or updates the four comparison accounts on the source's link; answers their ids by variant. */
+    @PostMapping("/xbox-comparison/setup")
+    public Map<String, UUID> setUp(@RequestBody SetupRequest body) {
+        return setup.setUp(body.sourceId());
+    }
+
+    /** The comparison accounts, their samples and the report over {@code [from, to]} (by default the last 24 h). */
+    @GetMapping("/xbox-comparison")
+    public Comparison comparison(@RequestParam(required = false) @Nullable Instant from,
+                                 @RequestParam(required = false) @Nullable Instant to) {
+        Instant end = to == null ? Instant.now() : to;
+        Instant start = from == null ? end.minus(Duration.ofHours(24)) : from;
+        Map<String, String> variantByUsername = new HashMap<>();
+        XboxComparisonSetup.VARIANTS.forEach(v -> variantByUsername.put(XboxComparisonSetup.usernameOf(v), v.key()));
+        List<ComparisonAccount> comparisonAccounts = accounts.list().stream()
+            .filter(account -> variantByUsername.containsKey(account.getTwitchUsername()))
+            .map(account -> new ComparisonAccount(account.getId(), account.getTwitchUsername(),
+                variantByUsername.get(account.getTwitchUsername())))
+            .toList();
+        XboxComparisonSamples recorder = samples.getIfAvailable();
+        List<XboxComparisonSamples.Sample> taken = recorder == null ? List.of() : recorder.between(start, end);
+        return new Comparison(comparisonAccounts, taken,
+            XboxComparisonReport.of(taken, XboxPresenceVariant.DEVICES.key()));
     }
 }
