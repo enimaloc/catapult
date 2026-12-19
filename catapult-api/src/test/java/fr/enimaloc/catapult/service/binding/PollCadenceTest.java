@@ -49,6 +49,20 @@ class PollCadenceTest {
     }
 
     @Test
+    void gameEndGrace_isFiveMinutesByDefault_zeroAllowed_unreadableFallsBack() {
+        assertThat(cadence.gameEndGraceSeconds()).isEqualTo(300);
+
+        env.setProperty(PollCadence.GAME_END_GRACE_KEY, "0");
+        assertThat(cadence.gameEndGraceSeconds()).isZero();
+
+        env.setProperty(PollCadence.GAME_END_GRACE_KEY, " 120 ");
+        assertThat(cadence.gameEndGraceSeconds()).isEqualTo(120);
+
+        env.setProperty(PollCadence.GAME_END_GRACE_KEY, "five");
+        assertThat(cadence.gameEndGraceSeconds()).isEqualTo(300);
+    }
+
+    @Test
     void neverPolled_isDue() {
         intervals("30", "60");
 

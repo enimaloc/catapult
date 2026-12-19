@@ -83,6 +83,24 @@ class DryRunMembersTest {
     }
 
     @Test
+    void aMemberWhoSwitchedItOff_isReenableable_fromTheSameRememberedAnswer() {
+        when(api.currentUserId()).thenReturn(MEMBER);
+        when(api.myDryRun()).thenReturn(DryRunStateDto.reenableableOff());
+
+        assertThat(dryRun.isCurrentActive()).isFalse();
+        assertThat(dryRun.isCurrentReenableable()).isTrue();
+        verify(api, times(1)).myDryRun();
+    }
+
+    @Test
+    void anOlderApiWithoutTheRight_isNotReenableable() {
+        when(api.currentUserId()).thenReturn(MEMBER);
+        when(api.myDryRun()).thenReturn(new DryRunStateDto(false, null, null));
+
+        assertThat(dryRun.isCurrentReenableable()).isFalse();
+    }
+
+    @Test
     void nobody_isNotInDryRun_andCatapultApiIsNotAsked() {
         assertThat(dryRun.isCurrentActive()).isFalse();
         verify(api, org.mockito.Mockito.never()).myDryRun();

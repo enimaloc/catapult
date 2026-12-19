@@ -142,4 +142,14 @@ class XboxUserTokenServiceTest {
 
         verify(refreshClient, times(2)).getTokenResponse(any(OAuth2RefreshTokenGrantRequest.class));
     }
+
+    @Test
+    void expiryOf_isTheCachedXstsExpiry() {
+        assertThat(service.expiryOf(user.getId())).isEmpty();
+
+        service.getToken(user);
+
+        assertThat(service.expiryOf(user.getId())).get()
+                .satisfies(expiry -> assertThat(expiry).isAfter(Instant.now().plusSeconds(86000)));
+    }
 }

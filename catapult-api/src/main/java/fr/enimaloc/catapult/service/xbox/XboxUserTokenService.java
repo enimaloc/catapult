@@ -43,7 +43,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @ConditionalOnBooleanProperty("xbox.enabled")
 public class XboxUserTokenService {
 
-    private static final Duration RENEW_BEFORE_EXPIRY = Duration.ofMinutes(5);
+    public static final Duration RENEW_BEFORE_EXPIRY = Duration.ofMinutes(5);
     private static final String REGISTRATION_ID = "xbox";
 
     private final ClientRegistrationRepository clientRegistrationRepository;
@@ -86,6 +86,11 @@ public class XboxUserTokenService {
             return Optional.of(cached.session());
         }
         return refreshChain(user);
+    }
+
+    /** Expiry of the member's cached XSTS token; empty until {@link #getToken} has fetched one. */
+    public Optional<Instant> expiryOf(UUID userId) {
+        return Optional.ofNullable(cache.get(userId)).map(CachedSession::expiry);
     }
 
     public void evict(UUID userId) {

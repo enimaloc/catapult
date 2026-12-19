@@ -35,7 +35,7 @@ public class ApiAdminMemberDryRunController {
         return new DryRunStateDto(true, row.getEnabledAt());
     }
 
-    /** 404 for an unknown member; no-op when not in dry run. */
+    /** 404 for an unknown member. Also takes away the member's right to switch it back on, even when it is off. */
     @PostMapping("/disable")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void disable(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {

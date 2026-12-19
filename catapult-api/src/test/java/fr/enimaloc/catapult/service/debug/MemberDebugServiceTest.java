@@ -53,6 +53,41 @@ class MemberDebugServiceTest {
     }
 
     @Test
+    void enableAutomatically_keepsSecrets_withoutReplayNorAdmin() {
+        when(sessions.findById(member)).thenReturn(Optional.empty());
+
+        Optional<MemberDebugSession> s = service.enableAutomatically(member);
+
+        assertThat(s).isPresent();
+        assertThat(s.get().isRevealSecrets()).isTrue();
+        assertThat(s.get().getReplayRate()).isZero();
+        assertThat(s.get().getEnabledBy()).isNull();
+        assertThat(registry.modeOf(member)).contains(new DebugMode(member, true));
+    }
+
+    @Test
+    void enableAutomatically_leavesAnActiveModeAlone() {
+        MemberDebugSession admins = stored(true, null);
+        admins.setEnabledBy(admin);
+
+        assertThat(service.enableAutomatically(member)).isEmpty();
+        verify(sessions, never()).save(any());
+    }
+
+    @Test
+    void disableAutomatic_switchesOffOnlyAnAutomaticMode() {
+        MemberDebugSession s = stored(true, null);
+        s.setEnabledBy(admin);
+        service.disableAutomatic(member);
+        assertThat(s.isActive()).isTrue();
+
+        s.setEnabledBy(null);
+        service.disableAutomatic(member);
+        assertThat(s.isActive()).isFalse();
+        assertThat(s.getDisabledAt()).isEqualTo(NOW);
+    }
+
+    @Test
     void enable_makesTheMemberDebugged() {
         when(sessions.findById(member)).thenReturn(Optional.empty());
 

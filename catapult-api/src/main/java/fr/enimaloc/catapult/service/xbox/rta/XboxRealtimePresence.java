@@ -1,0 +1,283 @@
+package fr.enimaloc.catapult.service.xbox.rta;
+
+import fr.enimaloc.catapult.domain.account.OAuthToken;
+import fr.enimaloc.catapult.domain.account.UserAccount;
+import fr.enimaloc.catapult.domain.debug.DebugExchange.Direction;
+import fr.enimaloc.catapult.repository.account.OAuthTokenRepository;
+import fr.enimaloc.catapult.repository.account.UserAccountRepository;
+import fr.enimaloc.catapult.service.debug.DebugExchangeRecorder;
+import fr.enimaloc.catapult.service.debug.DebugMemberRegistry;
+import fr.enimaloc.catapult.service.debug.RawExchange;
+import fr.enimaloc.catapult.service.xbox.XboxUserTokenService;
+import fr.enimaloc.catapult.simulation.SimulatedCalls;
+import fr.enimaloc.catapult.simulation.SimulationGate;
+import fr.enimaloc.catapult.site.SiteRole;
+import fr.enimaloc.catapult.site.SiteRoleChangedEvent;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import jakarta.annotation.PreDestroy;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
+import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
+
+/**
+ * Keeps one Real-Time Activity socket open per member whose presence goes through it (bot on, account active and
+ * real, Xbox linked, {@link XboxRealtimeGate} open), on the active site only. Each member's {@link XboxPresenceState}
+ * outlives their sockets: a lost socket is reopened on the same state after a backoff, and the socket is renewed
+ * before the member's XSTS token expires.
+ */
+@Slf4j
+@Component
+@ConditionalOnBooleanProperty("xbox.enabled")
+public class XboxRealtimePresence {
+
+    static final Duration PING_INTERVAL = Duration.ofSeconds(60);
+    static final Duration FIRST_BACKOFF = Duration.ofSeconds(30);
+    static final Duration MAX_BACKOFF = Duration.ofMinutes(15);
+
+    private final UserAccountRepository users;
+    private final OAuthTokenRepository tokens;
+    private final XboxUserTokenService tokenService;
+    private final XboxRealtimeGate gate;
+    private final SiteRole siteRole;
+    private final ObjectProvider<SimulationGate> simulationGate;
+    private final MeterRegistry meterRegistry;
+    private final DebugMemberRegistry debugMembers;
+    private final DebugExchangeRecorder debugRecorder;
+    private final Clock clock;
+
+    private final Map<UUID, Member> members = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService pings = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread thread = new Thread(r, "xbox-rta-ping");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final HttpClient httpClient = HttpClient.newHttpClient();
+
+    /** Builds a member's socket; tests swap in mocks. */
+    interface ConnectionFactory {
+        XboxRtaConnection create(XboxPresenceState state, Consumer<XboxRtaConnection.CloseCause> onClosed,
+                                 XboxRtaConnection.FrameTap tap);
+    }
+
+    ConnectionFactory connectionFactory = (state, onClosed, tap) -> new XboxRtaConnection(state,
+        XboxRtaConnection.Opener.http(httpClient), pings, PING_INTERVAL, onClosed, tap);
+
+    @Autowired
+    public XboxRealtimePresence(UserAccountRepository users, OAuthTokenRepository tokens,
+                                XboxUserTokenService tokenService, XboxRealtimeGate gate, SiteRole siteRole,
+                                ObjectProvider<SimulationGate> simulationGate, MeterRegistry meterRegistry,
+                                DebugMemberRegistry debugMembers, DebugExchangeRecorder debugRecorder) {
+        this(users, tokens, tokenService, gate, siteRole, simulationGate, meterRegistry, debugMembers, debugRecorder,
+            Clock.systemUTC());
+    }
+
+    XboxRealtimePresence(UserAccountRepository users, OAuthTokenRepository tokens,
+                         XboxUserTokenService tokenService, XboxRealtimeGate gate, SiteRole siteRole,
+                         ObjectProvider<SimulationGate> simulationGate, MeterRegistry meterRegistry,
+                         DebugMemberRegistry debugMembers, DebugExchangeRecorder debugRecorder, Clock clock) {
+        this.debugMembers = debugMembers;
+        this.debugRecorder = debugRecorder;
+        this.users = users;
+        this.tokens = tokens;
+        this.tokenService = tokenService;
+        this.gate = gate;
+        this.siteRole = siteRole;
+        this.simulationGate = simulationGate;
+        this.meterRegistry = meterRegistry;
+        this.clock = clock;
+        Gauge.builder("catapult.xbox.rta.connections", members,
+                m -> m.values().stream().filter(Member::open).count())
+            .description("Open Xbox realtime activity sockets")
+            .register(meterRegistry);
+    }
+
+    /** The member's presence state while their presence goes through a socket, healthy or not. */
+    public Optional<XboxPresenceState> stateFor(UUID userId) {
+        return Optional.ofNullable(members.get(userId)).map(Member::state);
+    }
+
+    @Scheduled(fixedDelayString = "${xbox.rta.reconcile-interval-ms:60000}")
+    public synchronized void reconcile() {
+        if (!siteRole.isActive()) {
+            closeAll();
+            return;
+        }
+        Map<UUID, UserAccount> target = users.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE).stream()
+            .filter(this::eligible)
+            .collect(Collectors.toMap(UserAccount::getId, user -> user, (a, b) -> a));
+
+        for (UUID userId : Set.copyOf(members.keySet())) {
+            if (!target.containsKey(userId)) {
+                Member gone = members.remove(userId);
+                if (gone != null) {
+                    gone.close();
+                }
+            }
+        }
+
+        Instant now = clock.instant();
+        target.values().forEach(user -> keepOpen(user, members.computeIfAbsent(user.getId(), id -> new Member()), now));
+    }
+
+    @EventListener
+    public void onSiteRoleChanged(SiteRoleChangedEvent event) {
+        if (event.isActive()) {
+            reconcile();
+        } else {
+            closeAll();
+        }
+    }
+
+    public synchronized void closeAll() {
+        members.values().forEach(Member::close);
+        members.clear();
+    }
+
+    @PreDestroy
+    void shutdown() {
+        closeAll();
+        pings.shutdownNow();
+    }
+
+    private boolean eligible(UserAccount user) {
+        return !SimulationGate.isFictitious(user)
+            && !SimulationGate.blocks(simulationGate, user.getId(), SimulatedCalls.XBOX_PRESENCE)
+            && tokens.findByUserAndProvider(user, OAuthToken.Provider.XBOX).isPresent()
+            && gate.evaluate(user);
+    }
+
+    private void keepOpen(UserAccount user, Member member, Instant now) {
+        if (member.open()) {
+            if (member.state.healthy()) {
+                member.resetBackoff();
+            }
+            if (member.renewAt == null || now.isBefore(member.renewAt)) {
+                return;
+            }
+            member.close();
+            countReconnect("token_renewal");
+        } else if (member.waitsUntil(now)) {
+            return;
+        }
+
+        Optional<XboxUserTokenService.XstsSession> session = tokenService.getToken(user);
+        if (session.isEmpty()) {
+            member.scheduleRetry(now);
+            return;
+        }
+        XboxRtaConnection[] self = new XboxRtaConnection[1];
+        XboxRtaConnection connection = connectionFactory.create(member.state,
+            cause -> onClosed(member, self[0], cause), debugTap(user.getId()));
+        self[0] = connection;
+        member.connection = connection;
+        member.clearRetry();
+        member.renewAt = tokenService.expiryOf(user.getId())
+            .map(expiry -> expiry.minus(XboxUserTokenService.RENEW_BEFORE_EXPIRY))
+            .orElse(null);
+        connection.start(session.get());
+    }
+
+    private void onClosed(Member member, XboxRtaConnection connection, XboxRtaConnection.CloseCause cause) {
+        countReconnect(cause.name().toLowerCase(java.util.Locale.ROOT));
+        // Called on a socket or ping thread: it must not wait for a reconcile (which may be refreshing tokens)
+        if (member.connection == connection) {
+            member.scheduleRetry(clock.instant());
+        }
+    }
+
+    /** Records the member's frames in their debug log while they are in debug mode. */
+    private XboxRtaConnection.FrameTap debugTap(UUID userId) {
+        return new XboxRtaConnection.FrameTap() {
+            @Override
+            public void sent(String text) {
+                record(Direction.OUT, "rta.subscribe", text);
+            }
+
+            @Override
+            public void received(String text) {
+                record(Direction.IN, "rta.frame", text);
+            }
+
+            private void record(Direction direction, String operation, String text) {
+                if (debugMembers.modeOf(userId).isEmpty()) {
+                    return;
+                }
+                byte[] body = text.getBytes(StandardCharsets.UTF_8);
+                RawExchange raw = new RawExchange(clock.instant(), "WS", XboxRtaConnection.RTA_URI, null,
+                    direction == Direction.OUT ? body : null, null, null, direction == Direction.IN ? body : null,
+                    null, 0);
+                debugRecorder.record(userId, direction, raw, operation, false, "xbox");
+            }
+        };
+    }
+
+    private void countReconnect(String cause) {
+        meterRegistry.counter("catapult.xbox.rta.reconnects", "cause", cause).increment();
+    }
+
+    private static final class Member {
+        private final XboxPresenceState state = new XboxPresenceState();
+        private volatile XboxRtaConnection connection;
+        /** Only touched by reconcile, which holds the manager's lock. */
+        private Instant renewAt;
+        /** Retry fields: also written from socket threads, so guarded by the member itself. */
+        private Instant retryAt;
+        private Duration backoff = FIRST_BACKOFF;
+
+        XboxPresenceState state() {
+            return state;
+        }
+
+        boolean open() {
+            XboxRtaConnection current = connection;
+            return current != null && !current.closed();
+        }
+
+        synchronized boolean waitsUntil(Instant now) {
+            return retryAt != null && now.isBefore(retryAt);
+        }
+
+        synchronized void clearRetry() {
+            retryAt = null;
+        }
+
+        synchronized void resetBackoff() {
+            backoff = FIRST_BACKOFF;
+        }
+
+        synchronized void scheduleRetry(Instant now) {
+            retryAt = now.plus(backoff);
+            Duration doubled = backoff.multipliedBy(2);
+            backoff = doubled.compareTo(MAX_BACKOFF) > 0 ? MAX_BACKOFF : doubled;
+        }
+
+        void close() {
+            XboxRtaConnection current = connection;
+            connection = null;
+            if (current != null) {
+                current.close();
+            }
+            state.markUnhealthy();
+        }
+    }
+}

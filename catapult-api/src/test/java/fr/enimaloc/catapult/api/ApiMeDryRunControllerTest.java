@@ -10,7 +10,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 
 import java.lang.reflect.Method;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -43,11 +42,19 @@ class ApiMeDryRunControllerTest {
     }
 
     @Test
+    void state_tellsAMemberWhoSwitchedItOffThatTheyMayTurnItBackOn() {
+        when(service.state(me)).thenReturn(Optional.empty());
+        when(service.canReenable(me)).thenReturn(true);
+
+        assertThat(controller.state(me)).isEqualTo(new DryRunStateDto(false, null, true));
+    }
+
+    @Test
     void disable_takesTheCallerOutOfTheirOwnDryRun_behindIsSelf() throws NoSuchMethodException {
         controller.disable(me);
 
-        verify(service).disable(me, me);
-        for (String name : new String[] {"state", "disable"}) {
+        verify(service).disableByMember(me);
+        for (String name : new String[] {"state", "disable", "enable"}) {
             Method method = ApiMeDryRunController.class.getMethod(name, UUID.class);
             assertThat(method.getAnnotation(PreAuthorize.class).value()).isEqualTo("@authz.isSelf(#userId)");
         }
@@ -58,8 +65,14 @@ class ApiMeDryRunControllerTest {
     }
 
     @Test
-    void aMemberCannotPutThemselvesInDryRun() {
-        assertThat(Arrays.stream(ApiMeDryRunController.class.getDeclaredMethods()).map(Method::getName))
-                .doesNotContain("enable");
+    void enable_putsTheCallerBackInTheDryRunTheySwitchedOff() throws NoSuchMethodException {
+        MemberDryRun row = new MemberDryRun();
+        row.setUserId(me);
+        row.setEnabledAt(Instant.parse("2026-12-01T10:00:00Z"));
+        when(service.reenable(me)).thenReturn(row);
+
+        assertThat(controller.enable(me)).isEqualTo(new DryRunStateDto(true, Instant.parse("2026-12-01T10:00:00Z")));
+        assertThat(ApiMeDryRunController.class.getMethod("enable", UUID.class).getAnnotation(PostMapping.class)
+                .value()).containsExactly(ApiPaths.USER + "/dry-run/enable");
     }
 }

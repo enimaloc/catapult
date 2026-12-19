@@ -25,8 +25,14 @@ import java.util.concurrent.ConcurrentHashMap;
 public class PollCadence {
     public static final String PREMIUM_KEY = "app.polling.premium-interval-seconds";
     public static final String FREE_KEY = "app.polling.free-interval-seconds";
+    public static final String GAME_END_GRACE_KEY = "app.polling.game-end-grace-seconds";
     private static final long DEFAULT_PREMIUM_SECONDS = 30;
     private static final long DEFAULT_FREE_SECONDS = 60;
+    /**
+     * Long enough to ride out a platform that drops the game for minutes at a time: Steam left Deadlock out of
+     * the player summary for about 2.5 min in every 3 on 2026-11-29.
+     */
+    private static final long DEFAULT_GAME_END_GRACE_SECONDS = 300;
 
     private final Environment env;
     private final PremiumService premiumService;
@@ -75,6 +81,26 @@ public class PollCadence {
     /** Seconds between two polls of a free account, as the loop applies them. */
     public long freeSeconds() {
         return interval(FREE_KEY, DEFAULT_FREE_SECONDS);
+    }
+
+    /**
+     * How long a known game must stay missing, counted from the first cycle that missed it, before it is ended.
+     * A duration rather than a number of cycles, so that premium (polled twice as often) gets the same grace.
+     * 0 keeps only the two-cycles-in-a-row rule.
+     */
+    public long gameEndGraceSeconds() {
+        String raw = env.getProperty(GAME_END_GRACE_KEY);
+        if (raw == null) {
+            return DEFAULT_GAME_END_GRACE_SECONDS;
+        }
+        try {
+            return Math.max(0, Long.parseLong(raw.trim()));
+        } catch (NumberFormatException e) {
+            if (reported.add(GAME_END_GRACE_KEY + '=' + raw)) {
+                log.warn("Unreadable {} '{}', using {}s", GAME_END_GRACE_KEY, raw, DEFAULT_GAME_END_GRACE_SECONDS);
+            }
+            return DEFAULT_GAME_END_GRACE_SECONDS;
+        }
     }
 
     /** The configured interval, at least 1 s; the default when the value is not a number. */

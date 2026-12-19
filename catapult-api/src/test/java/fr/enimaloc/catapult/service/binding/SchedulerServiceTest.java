@@ -74,7 +74,7 @@ class SchedulerServiceTest {
         registry = new SimpleMeterRegistry();
         schedulerService = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
-            Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), PollCadences.always(), activityLog, null, null);
+            Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), PollCadences.always(), activityLog, null, null, null);
     }
 
     @Test
@@ -159,6 +159,160 @@ class SchedulerServiceTest {
         verify(eventPublisher).publishEvent(any(NoGameDetectedEvent.class));
     }
 
+    /** A service whose cadence grants {@code graceSeconds} before a missing game is ended. */
+    private SchedulerService withGrace(long graceSeconds) {
+        PollCadence cadence = PollCadences.always();
+        when(cadence.gameEndGraceSeconds()).thenReturn(graceSeconds);
+        return new SchedulerService(
+            userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
+            Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), cadence,
+            activityLog, null, null, null);
+    }
+
+    @Test
+    void aGameMissingForLessThanTheGrace_isKept_evenOverManyCycles() {
+        UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());
+        when(userAccountRepository.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE)).thenReturn(List.of(u1));
+        when(gameGetterChain.resolve(any())).thenReturn(Optional.empty());
+        when(gameStateService.getLastKnownGame(any())).thenReturn(Optional.of(DOOM));
+        SchedulerService service = withGrace(300);
+        Instant start = Instant.parse("2026-11-29T21:23:00Z");
+
+        // the Deadlock gap of 2026-11-29: five polls 30 s apart without the game
+        for (int i = 0; i < 5; i++) {
+            service.poll(start.plusSeconds(30L * i));
+        }
+
+        verify(gameStateService, never()).clearState(any());
+        verify(eventPublisher, never()).publishEvent(any(NoGameDetectedEvent.class));
+    }
+
+    @Test
+    void aGameMissingForTheWholeGrace_isEnded() {
+        UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());
+        when(userAccountRepository.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE)).thenReturn(List.of(u1));
+        when(gameGetterChain.resolve(any())).thenReturn(Optional.empty());
+        when(gameStateService.getLastKnownGame(any())).thenReturn(Optional.of(DOOM));
+        SchedulerService service = withGrace(300);
+        Instant start = Instant.parse("2026-11-29T21:23:00Z");
+
+        service.poll(start);
+        service.poll(start.plusSeconds(299));
+        verify(gameStateService, never()).clearState(any());
+
+        service.poll(start.plusSeconds(300));
+
+        verify(gameStateService).clearState(u1);
+        verify(eventPublisher).publishEvent(any(NoGameDetectedEvent.class));
+    }
+
+    @Test
+    void theGameBackWithinTheGrace_restartsIt() {
+        UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());
+        when(userAccountRepository.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE)).thenReturn(List.of(u1));
+        when(gameGetterChain.resolve(any()))
+            .thenReturn(Optional.empty(), Optional.of(DOOM), Optional.empty(), Optional.empty());
+        when(gameStateService.getLastKnownGame(any())).thenReturn(Optional.of(DOOM));
+        when(gameStateService.hasChanged(u1, DOOM)).thenReturn(false);
+        SchedulerService service = withGrace(300);
+        Instant start = Instant.parse("2026-11-29T21:23:00Z");
+
+        service.poll(start);                    // first miss
+        service.poll(start.plusSeconds(200));   // back
+        service.poll(start.plusSeconds(260));   // missing again: the grace counts from here
+        service.poll(start.plusSeconds(400));   // 140 s later, still within it
+
+        verify(gameStateService, never()).clearState(any());
+    }
+
+    @Test
+    void aHeldDetection_appliesNothing_thenResumes() {
+        UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());
+        when(userAccountRepository.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE)).thenReturn(List.of(u1));
+        when(gameGetterChain.resolve(any())).thenReturn(Optional.of(DOOM));
+        when(gameStateService.hasChanged(u1, DOOM)).thenReturn(true);
+        DetectionOscillationWatch watch = mock(DetectionOscillationWatch.class);
+        when(watch.observe(eq(u1), any(), any())).thenReturn(true, true, false);
+        SchedulerService service = new SchedulerService(
+            userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
+            Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(),
+            PollCadences.always(), activityLog, null, null, watch);
+
+        service.poll();
+        service.poll();
+        verify(gameStateService, never()).updateState(any(), any());
+        verifyNoInteractions(eventPublisher);
+        verify(activityLog).addEntry(eq(u1.getId()), eq("WARN"), any());
+
+        service.poll();
+        verify(gameStateService).updateState(u1, DOOM);
+        verify(eventPublisher).publishEvent(any(GameDetectedEvent.class));
+        verify(activityLog).addEntry(eq(u1.getId()), eq("INFO"), any());
+    }
+
+    /** A service with a 300 s grace whose oscillation watch holds the given cycles. */
+    private SchedulerService heldWithGrace(UserAccount user, Boolean first, Boolean... next) {
+        PollCadence cadence = PollCadences.always();
+        when(cadence.gameEndGraceSeconds()).thenReturn(300L);
+        DetectionOscillationWatch watch = mock(DetectionOscillationWatch.class);
+        when(watch.observe(eq(user), any(), any())).thenReturn(first, next);
+        return new SchedulerService(
+            userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
+            Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), cadence,
+            activityLog, null, null, watch);
+    }
+
+    @Test
+    void aGameGoneDuringTheHold_endsAsSoonAsItResumes() {
+        UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());
+        when(userAccountRepository.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE)).thenReturn(List.of(u1));
+        when(gameGetterChain.resolve(any())).thenReturn(Optional.empty());
+        when(gameStateService.getLastKnownGame(any())).thenReturn(Optional.of(DOOM));
+        SchedulerService service = heldWithGrace(u1, true, true, false);
+        Instant quit = Instant.parse("2026-11-29T21:44:00Z");
+
+        service.poll(quit);                   // held: the absence is dated
+        service.poll(quit.plusSeconds(150));  // held
+        service.poll(quit.plusSeconds(300));  // resumes 5 min later: the grace is already over
+
+        verify(gameStateService).clearState(u1);
+        verify(eventPublisher).publishEvent(any(NoGameDetectedEvent.class));
+    }
+
+    @Test
+    void aGameSeenDuringTheHold_restartsTheGrace() {
+        UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());
+        when(userAccountRepository.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE)).thenReturn(List.of(u1));
+        when(gameGetterChain.resolve(any())).thenReturn(Optional.empty(), Optional.of(DOOM), Optional.empty());
+        when(gameStateService.getLastKnownGame(any())).thenReturn(Optional.of(DOOM));
+        SchedulerService service = heldWithGrace(u1, true, true, false);
+        Instant t = Instant.parse("2026-11-29T21:44:00Z");
+
+        service.poll(t);                    // held, missing
+        service.poll(t.plusSeconds(150));   // held, the game is back
+        service.poll(t.plusSeconds(300));   // resumes, missing again: a first miss, not an end
+
+        verify(gameStateService, never()).clearState(any());
+        verify(eventPublisher, never()).publishEvent(any(NoGameDetectedEvent.class));
+    }
+
+    @Test
+    void aManualCheck_isNeverHeld() {
+        UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());
+        when(gameGetterChain.resolve(any())).thenReturn(Optional.empty());
+        when(gameStateService.getLastKnownGame(any())).thenReturn(Optional.of(DOOM));
+        DetectionOscillationWatch watch = mock(DetectionOscillationWatch.class);
+        SchedulerService service = new SchedulerService(
+            userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
+            Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(),
+            PollCadences.always(), activityLog, null, null, watch);
+
+        service.triggerManualCheck(u1);
+
+        verifyNoInteractions(watch);
+        verify(eventPublisher).publishEvent(any(NoGameDetectedEvent.class));
+    }
+
     @Test
     void aManualCheckWithoutTheGame_endsItAtOnce() {
         UserAccount u1 = new UserAccount(); u1.setId(UUID.randomUUID());
@@ -238,7 +392,7 @@ class SchedulerServiceTest {
 
         SchedulerService service = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
-            Optional.of(steamGetter), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), PollCadences.always(), activityLog, null, null);
+            Optional.of(steamGetter), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), PollCadences.always(), activityLog, null, null, null);
 
         service.poll();
 
@@ -270,7 +424,7 @@ class SchedulerServiceTest {
 
         SchedulerService service = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
-            Optional.of(steamGetter), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), PollCadences.always(), activityLog, null, null);
+            Optional.of(steamGetter), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), PollCadences.always(), activityLog, null, null, null);
         when(gameGetterChain.resolve(user)).thenReturn(Optional.empty());
         when(gameStateService.getLastKnownGame(user)).thenReturn(Optional.empty());
 
@@ -299,7 +453,7 @@ class SchedulerServiceTest {
         SchedulerService service = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
             Optional.of(steamGetter), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(),
-            cadence, activityLog, null, null);
+            cadence, activityLog, null, null, null);
 
         service.poll();
 
@@ -318,7 +472,7 @@ class SchedulerServiceTest {
         SchedulerService service = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
             Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(),
-            cadence, activityLog, null, null);
+            cadence, activityLog, null, null, null);
 
         service.triggerManualCheck(user);
 
@@ -333,7 +487,7 @@ class SchedulerServiceTest {
         SchedulerService service = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
             Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(),
-            cadence, activityLog, null, null);
+            cadence, activityLog, null, null, null);
         Instant t0 = Instant.parse("2026-11-04T12:00:00Z");
         SimpleTriggerContext context = new SimpleTriggerContext(Clock.fixed(t0, ZoneOffset.UTC));
         Trigger trigger = service.pollTrigger();
@@ -373,7 +527,7 @@ class SchedulerServiceTest {
         when(gameStateService.getLastKnownGame(any())).thenReturn(Optional.empty());
         SchedulerService service = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
-            Optional.of(steamGetter), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), PollCadences.always(), activityLog, null, null);
+            Optional.of(steamGetter), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(), PollCadences.always(), activityLog, null, null, null);
 
         service.poll();
 
@@ -391,7 +545,7 @@ class SchedulerServiceTest {
         when(gameStateService.getLastKnownGame(any())).thenReturn(Optional.empty());
         SchedulerService service = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
-            Optional.empty(), Optional.empty(), bindingService, SimulationGates.of(mock(SimulationGate.class)), SiteRoles.active(), PollCadences.always(), activityLog, null, null);
+            Optional.empty(), Optional.empty(), bindingService, SimulationGates.of(mock(SimulationGate.class)), SiteRoles.active(), PollCadences.always(), activityLog, null, null, null);
 
         service.poll();
 
@@ -402,7 +556,7 @@ class SchedulerServiceTest {
     void poll_doesNothingOnStandby() {
         SchedulerService standby = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
-            Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.standby(), PollCadences.always(), activityLog, null, null);
+            Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.standby(), PollCadences.always(), activityLog, null, null, null);
 
         standby.poll();
 
@@ -432,7 +586,7 @@ class SchedulerServiceTest {
         SchedulerService traced = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
             Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(),
-            PollCadences.always(), activityLog, debugMembers, recorder);
+            PollCadences.always(), activityLog, debugMembers, recorder, null);
 
         for (int i = 0; i < cycles; i++) {
             if (manual) {
@@ -572,7 +726,7 @@ class SchedulerServiceTest {
         SchedulerService traced = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
             Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(),
-            PollCadences.always(), activityLog, debugMembers, recorder);
+            PollCadences.always(), activityLog, debugMembers, recorder, null);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> traced.triggerManualCheck(user))
             .hasMessage("db down");
@@ -592,12 +746,43 @@ class SchedulerServiceTest {
         SchedulerService plain = new SchedulerService(
             userAccountRepository, gameGetterChain, gameStateService, eventPublisher, registry,
             Optional.empty(), Optional.empty(), bindingService, SimulationGates.none(), SiteRoles.active(),
-            PollCadences.always(), activityLog, debugMembers, recorder);
+            PollCadences.always(), activityLog, debugMembers, recorder, null);
 
         plain.triggerManualCheck(user);
 
         verifyNoInteractions(recorder);
         // the previous game is only looked up for the trace
         verify(gameStateService, never()).getLastKnownGame(user);
+    }
+
+    @Test
+    void manualCheckRunsFresh() {
+        UserAccount user = new UserAccount(); user.setId(UUID.randomUUID());
+        java.util.concurrent.atomic.AtomicBoolean fresh = new java.util.concurrent.atomic.AtomicBoolean();
+        when(gameGetterChain.resolve(user)).thenAnswer(i -> {
+            fresh.set(fr.enimaloc.catapult.getter.FreshDetection.required());
+            return Optional.empty();
+        });
+        when(gameStateService.getLastKnownGame(user)).thenReturn(Optional.empty());
+
+        schedulerService.triggerManualCheck(user);
+
+        assertThat(fresh).isTrue();
+    }
+
+    @Test
+    void scheduledPollIsNotFresh() {
+        UserAccount user = new UserAccount(); user.setId(UUID.randomUUID());
+        java.util.concurrent.atomic.AtomicBoolean fresh = new java.util.concurrent.atomic.AtomicBoolean(true);
+        when(userAccountRepository.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE)).thenReturn(List.of(user));
+        when(gameGetterChain.resolve(user)).thenAnswer(i -> {
+            fresh.set(fr.enimaloc.catapult.getter.FreshDetection.required());
+            return Optional.empty();
+        });
+        when(gameStateService.getLastKnownGame(user)).thenReturn(Optional.empty());
+
+        schedulerService.poll();
+
+        assertThat(fresh).isFalse();
     }
 }
