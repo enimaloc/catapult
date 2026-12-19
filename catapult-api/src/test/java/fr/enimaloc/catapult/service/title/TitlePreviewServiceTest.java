@@ -121,9 +121,36 @@ class TitlePreviewServiceTest {
     }
 
     @Test
-    void preview_malformedShowsRaw_andAnUnknownTitleLeavesItAsItIs() {
-        assertThat(preview("{{HAS_GAME ? [[x]]}}", "NO_GAME", null, null)).contains("{{HAS_GAME ? [[x]]}}");
+    void preview_refusesWhatASaveRefuses_andAnUnknownTitleLeavesItAsItIs() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> preview("{{HAS_GAME ? [[x]]}}", "NO_GAME", null, null))
+                .isInstanceOfSatisfying(fr.enimaloc.catapult.api.error.TemplateInvalidException.class,
+                        e -> assertThat(e.problems()).singleElement().satisfies(p -> assertThat(p.problem().code())
+                                .isEqualTo(fr.enimaloc.catapult.common.template.TemplateProblem.Code.BAD_CONDITION)));
         assertThat(preview("{{TITLE}}", "NO_GAME", null, null)).isEmpty();
+    }
+
+    @Test
+    void preview_checksTheMembersOwnScope() {
+        when(experiments.isRolledOut(user, StreamTitleService.CONDITIONS_KEY)).thenReturn(false);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> preview("{{HAS_GAME ? [[a]] : [[b]]}}", "NO_GAME", null, null))
+                .isInstanceOf(fr.enimaloc.catapult.api.error.TemplateInvalidException.class);
+    }
+
+    @Test
+    void preview_neverAssignsAnExperiment() {
+        preview("Live {{GAME}}", "TEMPLATE", null, null);
+
+        org.mockito.Mockito.verify(experiments, org.mockito.Mockito.never())
+                .evaluateGate(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
+    void preview_aStoredChannelWideTitle_isRenderedWithoutBeingCheckedAgain() {
+        settings.setTitleTemplate("Live {{STREAMER}}");
+
+        assertThat(preview(null, "NO_GAME", null, null)).contains("Live {{STREAMER}}");
     }
 
     @Test

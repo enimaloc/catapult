@@ -243,7 +243,8 @@ public class ChannelFixture {
         customBindingService = new CustomBindingService(customBindingRepository, activations,
                 experimentService, gameStateService, streamStateService, accountRepository,
                 tokenRepository, listener, publisher, categoryChain, mock(ExtensionLayoutApplier.class),
-                mock(PremiumService.class), mock(org.springframework.context.ApplicationEventPublisher.class), new CustomBindingUserLocks());
+                mock(PremiumService.class), mock(org.springframework.context.ApplicationEventPublisher.class), new CustomBindingUserLocks(),
+                new fr.enimaloc.catapult.service.title.StreamTitleService(experimentService, mock(fr.enimaloc.catapult.repository.title.StreamTitleStateRepository.class), mock(fr.enimaloc.catapult.service.drops.DropsGate.class), mock(fr.enimaloc.catapult.service.drops.DropsCatalog.class), mock(fr.enimaloc.catapult.service.gueststar.GuestStarRoster.class), mock(fr.enimaloc.catapult.service.gueststar.GuestStarConsent.class)));
         setGameFunction = new CatapultSetGameFunction(twitch, categoryChain, gameStateService, igdbService,
                 activations);
         twitchatActionExecutor = new TwitchatActionExecutor(actionTokenService, accountRepository, categoryChain,

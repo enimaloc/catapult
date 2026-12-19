@@ -43,9 +43,13 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import fr.enimaloc.catapult.common.template.TemplateCatalog;
+import org.junit.jupiter.api.BeforeEach;
+
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
@@ -97,6 +101,12 @@ abstract class ApiChannelActionsTestSupport {
     @MockitoBean fr.enimaloc.catapult.service.osu.OsuLinkService osuLinkService;
     @MockitoBean fr.enimaloc.catapult.service.hypixel.HypixelAccountService hypixelAccountService;
     @MockitoBean fr.enimaloc.catapult.service.supercell.SupercellAccountService supercellAccountService;
+
+    /** Every title read in the title's whole language, as a member with every experiment open. */
+    @BeforeEach
+    void titleScope() {
+        when(streamTitle.titleScope(any())).thenReturn(TemplateCatalog.TITLE);
+    }
 
     static RequestPostProcessor userJwt(UUID id) {
         return jwt().jwt(j -> j.subject(id.toString()).claim("twitchId", "123"))

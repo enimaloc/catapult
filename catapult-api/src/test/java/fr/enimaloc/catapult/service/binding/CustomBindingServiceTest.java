@@ -1,9 +1,12 @@
 package fr.enimaloc.catapult.service.binding;
 
 import fr.enimaloc.catapult.api.error.ApiProblem;
+import fr.enimaloc.catapult.api.error.TemplateInvalidException;
 import fr.enimaloc.catapult.common.dto.binding.CustomBindingRequest;
 import fr.enimaloc.catapult.common.dto.channel.TwitchExtensionsDto;
 import fr.enimaloc.catapult.common.error.ErrorCode;
+import fr.enimaloc.catapult.common.template.TemplateCatalog;
+import fr.enimaloc.catapult.common.template.TemplateProblem;
 import fr.enimaloc.catapult.domain.account.OAuthToken;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.account.UserSettings;
@@ -26,6 +29,7 @@ import fr.enimaloc.catapult.service.category.CategoryRule;
 import fr.enimaloc.catapult.service.category.ExtensionLayoutApplier;
 import fr.enimaloc.catapult.service.experiment.ExperimentService;
 import fr.enimaloc.catapult.service.premium.PremiumService;
+import fr.enimaloc.catapult.service.title.StreamTitleService;
 import fr.enimaloc.catapult.service.notification.ChannelEventPublisher;
 import fr.enimaloc.catapult.service.twitch.ChannelUpdateOutcome;
 import fr.enimaloc.catapult.service.twitch.TwitchService;
@@ -80,6 +84,7 @@ class CustomBindingServiceTest {
     @Mock private ExtensionLayoutApplier layouts;
     @Mock private PremiumService premiumService;
     @Mock private org.springframework.context.ApplicationEventPublisher eventPublisher;
+    @Mock private StreamTitleService streamTitle;
 
     private CustomBindingService service;
 
@@ -95,12 +100,13 @@ class CustomBindingServiceTest {
                 new CategoryApplier(twitchService, streamStateService), mock(RaidRestoreGateService.class), mock(GameBindingLookup.class), mock(ExtensionLayoutApplier.class));
         service = new CustomBindingService(bindings, activations, experimentService, gameStateService,
                 streamStateService, userAccountRepository, oAuthTokenRepository, gameEventListener,
-                channelEventPublisher, chain, layouts, premiumService, eventPublisher, locks);
+                channelEventPublisher, chain, layouts, premiumService, eventPublisher, locks, streamTitle);
         user = new UserAccount();
         user.setId(UUID.randomUUID());
         user.setBotEnabled(true);
         user.setStatus(UserAccount.Status.ACTIVE);
         lenient().when(premiumService.customBindingLimit(user)).thenReturn(OptionalInt.of(5));
+        lenient().when(streamTitle.titleScope(user)).thenReturn(TemplateCatalog.TITLE);
         lenient().when(userAccountRepository.findById(user.getId())).thenReturn(Optional.of(user));
         lenient().when(experimentService.evaluateGate(user, CustomBindingService.EXPERIMENT_KEY)).thenReturn(true);
         // The detection path answers its outcome, which the deactivation only checks for an exception
@@ -317,6 +323,30 @@ class CustomBindingServiceTest {
 
         assertCode(() -> service.create(user,
                 new CustomBindingRequest("Art", "509660", "Art", null, null, false, "x".repeat(141))), "invalid");
+    }
+
+    @Test
+    void title_withAnUnknownVariable_isATemplateProblem_atItsPlaceAsTyped() {
+        when(bindings.findByUserAndNameIgnoreCase(user, "Art")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.create(user,
+                new CustomBindingRequest("Art", "509660", "Art", null, null, false, "  {{NOPE}}")))
+                .isInstanceOfSatisfying(TemplateInvalidException.class, e -> assertThat(e.problems())
+                        .singleElement().satisfies(p -> {
+                            assertThat(p.problem().code()).isEqualTo(TemplateProblem.Code.UNKNOWN_VARIABLE);
+                            assertThat(p.problem().start()).isEqualTo(2);
+                        }));
+        verify(bindings, never()).save(any(CustomBinding.class));
+    }
+
+    @Test
+    void title_isCheckedAgainstTheMembersScope() {
+        when(bindings.findByUserAndNameIgnoreCase(user, "Art")).thenReturn(Optional.empty());
+        when(streamTitle.titleScope(user)).thenReturn(TemplateCatalog.title(Set.of()));
+
+        assertThatThrownBy(() -> service.create(user,
+                new CustomBindingRequest("Art", "509660", "Art", null, null, false, "{{HAS_GAME ? [[a]] : [[b]]}}")))
+                .isInstanceOf(TemplateInvalidException.class);
     }
 
     @Test

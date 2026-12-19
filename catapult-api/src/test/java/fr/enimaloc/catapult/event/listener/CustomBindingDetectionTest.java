@@ -206,7 +206,8 @@ class CustomBindingDetectionTest {
                 mock(OAuthTokenRepository.class), listener, channelEventPublisher, chain,
                 mock(ExtensionLayoutApplier.class), mock(PremiumService.class),
                 mock(org.springframework.context.ApplicationEventPublisher.class),
-                new fr.enimaloc.catapult.service.binding.CustomBindingUserLocks());
+                new fr.enimaloc.catapult.service.binding.CustomBindingUserLocks(),
+                mock(fr.enimaloc.catapult.service.title.StreamTitleService.class));
 
         service.deactivate(user);
 
@@ -237,7 +238,8 @@ class CustomBindingDetectionTest {
                 mock(OAuthTokenRepository.class), listener, channelEventPublisher, chain,
                 mock(ExtensionLayoutApplier.class), mock(PremiumService.class),
                 mock(org.springframework.context.ApplicationEventPublisher.class),
-                new fr.enimaloc.catapult.service.binding.CustomBindingUserLocks());
+                new fr.enimaloc.catapult.service.binding.CustomBindingUserLocks(),
+                mock(fr.enimaloc.catapult.service.title.StreamTitleService.class));
 
         service.deactivate(user);
 
