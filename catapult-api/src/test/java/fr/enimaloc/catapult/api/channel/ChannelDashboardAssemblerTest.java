@@ -149,8 +149,8 @@ class ChannelDashboardAssemblerTest {
             mock(fr.enimaloc.catapult.service.experiment.ExperimentService.class);
     // The event messages' experiments, by the code that reads their values (drops and guest stars read-only)
     private final fr.enimaloc.catapult.service.template.StreamVariables streamVariables =
-            new fr.enimaloc.catapult.service.template.StreamVariables(null, null, experiments, dropsGate, dropsCatalog,
-                    null, guestStarConsent);
+            new fr.enimaloc.catapult.service.template.StreamVariables(null, null, null, experiments, dropsGate,
+                    dropsCatalog, null, guestStarConsent);
 
     private UserAccount owner;
     private UserAccount moderator;
