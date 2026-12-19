@@ -120,4 +120,16 @@ class XboxFriendConnectionTest {
         assertThat(states.get(a).origin()).isEqualTo("rest");
         assertThat(connection.followed()).contains(a);
     }
+
+    @Test
+    void noDataYetReleasesTheMember_soTheNextReconcileFollowsThemAgain() {
+        connection.follow(a, "111");
+
+        receive("[1,1,3,\"No resource data.\"]");
+
+        assertThat(closes).isEmpty();
+        assertThat(connection.followed()).doesNotContain(a);
+        connection.follow(a, "111");
+        verify(socket).sendText(RtaFrames.subscribe(2, RtaFrames.richPresenceResource("111")), true);
+    }
 }

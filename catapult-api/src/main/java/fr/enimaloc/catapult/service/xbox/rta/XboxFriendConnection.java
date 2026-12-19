@@ -160,6 +160,9 @@ public class XboxFriendConnection {
                 if (ack.status() == 0) {
                     subscriptions.put(userId, ack.subscriptionId());
                     store(userId, ack.data());
+                } else if (ack.status() == RtaFrames.NO_RESOURCE_DATA) {
+                    // Nothing running yet: released, so the next reconcile (every minute) asks again
+                    followed.remove(userId);
                 } else {
                     // Not a friend, or hidden by the member's privacy: their own /devices socket still serves them
                     log.debug("RTA refused a friend's richpresence (status {})", ack.status());
