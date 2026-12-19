@@ -243,6 +243,43 @@ class TwitchEventSubServiceTest {
     }
 
     @Test
+    void streamOnline_seedsState() {
+        helixChannelsAnswers("{\"data\":[{\"title\":\"Going live\",\"game_id\":\"33214\","
+            + "\"game_name\":\"Factorio\",\"content_classification_labels\":"
+            + "[{\"id\":\"MatureGame\",\"is_enabled\":true}]}]}");
+
+        service.handleMessage(user, token, """
+            {
+              "metadata": { "message_type": "notification", "subscription_type": "stream.online" },
+              "payload": { "event": {} }
+            }
+            """, false);
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(streamStateService, templateStates, eventPublisher);
+        order.verify(streamStateService).setLive(user, true);
+        order.verify(templateStates).recordChannelUpdate(user, "Going live", "33214", "Factorio", true);
+        order.verify(eventPublisher).publishEvent(any(StreamOnlineEvent.class));
+    }
+
+    @Test
+    void streamOnline_twitchFailure_stillGoesLive() {
+        helixChannelsAnswers("{}");
+        when(getResponseSpec.body(String.class)).thenThrow(new IllegalStateException("Helix down"));
+
+        service.handleMessage(user, token, """
+            {
+              "metadata": { "message_type": "notification", "subscription_type": "stream.online" },
+              "payload": { "event": {} }
+            }
+            """, false);
+
+        verify(streamStateService).setLive(user, true);
+        verify(eventPublisher).publishEvent(any(StreamOnlineEvent.class));
+        verify(templateStates, org.mockito.Mockito.never()).recordChannelUpdate(any(), any(), any(), any(),
+            org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
+    @Test
     void streamOffline_clearsState() {
         service.handleMessage(user, token, """
             {

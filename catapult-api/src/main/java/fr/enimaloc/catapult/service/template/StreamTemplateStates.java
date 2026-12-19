@@ -14,6 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.Set;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,6 +33,8 @@ import java.util.function.LongSupplier;
 public class StreamTemplateStates {
 
     static final long READ_TTL_MILLIS = 1_000;
+    /** Above this many kept reads, a read first drops the expired ones. */
+    private static final int PURGE_ABOVE = 256;
 
     private record Read(Optional<StreamTemplateState> state, long atNanos) {}
 
@@ -47,36 +50,32 @@ public class StreamTemplateStates {
     public Optional<StreamTemplateState> find(UUID userId) {
         long now = nanos.getAsLong();
         Read kept = reads.get(userId);
-        if (kept != null && now - kept.atNanos() < READ_TTL_MILLIS * 1_000_000) return kept.state();
+        if (kept != null && !expired(kept, now)) return kept.state();
+        if (reads.size() >= PURGE_ABOVE) reads.values().removeIf(read -> expired(read, now));
         Optional<StreamTemplateState> state = repository.findById(userId);
         reads.put(userId, new Read(state, now));
         return state;
     }
 
+    private static boolean expired(Read read, long now) {
+        return now - read.atNanos() >= READ_TTL_MILLIS * 1_000_000;
+    }
+
     /**
      * Twitch reports the channel updated: its {@code title} and category, and the content labels, {@code mature} when
      * one is switched on. A category that is not the one remembered was changed by hand, or is about to be
-     * described by what Catapult applied: its game is the category's name and the binding's flags are unknown.
+     * described by what Catapult applied: its game is the category's name and the binding's flags are unknown
+     * (decided in the upsert itself, see the repository).
      */
     public void recordChannelUpdate(UserAccount user, String title, String categoryId, String categoryName,
                                     boolean mature) {
-        remember(user, state -> {
-            if (categoryId != null && !categoryId.equals(state.getCategoryId())) {
-                state.setGameName(categoryName);
-                state.setCustom(false);
-                state.setIncomplete(false);
-                state.setTw(false);
-                state.setNoGame(false);
-            }
-            state.setCategoryId(categoryId);
-            state.setCategory(categoryName);
-            state.setTitle(title);
-            state.setMature(mature);
-        });
+        write(user, () -> repository.upsertChannelUpdate(user.getId(), title, categoryId, categoryName, mature,
+                Instant.now()));
     }
 
     /** Catapult applied {@code binding}: its game and category, its flags, whether it sends a content label. */
     public void recordCategoryApplied(UserAccount user, GameBinding binding) {
+        if (!streamStateService.isLive(user)) return;
         UserSettings settings;
         try {
             settings = settingsRepository.findById(user.getId()).orElse(null);
@@ -87,21 +86,17 @@ public class StreamTemplateStates {
         String source = binding.getSourceName();
         boolean noGame = CategoryChain.NO_GAME_FALLBACK_SOURCE.equals(source);
         String game = binding.getGameName() != null ? binding.getGameName() : source;
+        // As the PATCH builds its labels: the member's switch on (or no settings), the binding's own, and the
+        // member's blocklist applied to a persisted binding only (a synthetic fallback, without an id, bypasses it)
+        Set<String> blocked = settings != null && binding.getId() != null ? settings.getBlockedCcls() : Set.of();
         boolean cclSent = (settings == null || settings.isCclFeatureEnabled()) && binding.isCclEnabled()
-                && binding.getCcls().stream().anyMatch(id -> settings == null || binding.getId() == null
-                        || !settings.getBlockedCcls().contains(id));
+                && binding.getCcls().stream().anyMatch(id -> !blocked.contains(id));
         boolean tw = binding.isTwEnabled() && settings != null && settings.isTwFeatureEnabled()
                 && !binding.getTws().isEmpty();
-        remember(user, state -> {
-            state.setGameName(game);
-            state.setCategoryId(binding.getTwitchGameId());
-            state.setCategory(binding.getTwitchGameName());
-            state.setMature(cclSent);
-            state.setCustom(source != null && source.startsWith(CustomBinding.SOURCE_NAME_PREFIX));
-            state.setIncomplete(CategoryChain.INCOMPLETE_FALLBACK_SOURCE.equals(source));
-            state.setTw(tw);
-            state.setNoGame(noGame);
-        });
+        boolean custom = source != null && source.startsWith(CustomBinding.SOURCE_NAME_PREFIX);
+        boolean incomplete = CategoryChain.INCOMPLETE_FALLBACK_SOURCE.equals(source);
+        write(user, () -> repository.upsertCategoryApplied(user.getId(), game, binding.getTwitchGameId(),
+                binding.getTwitchGameName(), cclSent, custom, incomplete, tw, noGame, Instant.now()));
     }
 
     /** The stream ended: its state is forgotten. */
@@ -115,14 +110,10 @@ public class StreamTemplateStates {
         }
     }
 
-    private void remember(UserAccount user, java.util.function.Consumer<StreamTemplateState> change) {
+    private void write(UserAccount user, Runnable upsert) {
         if (!streamStateService.isLive(user)) return;
         try {
-            StreamTemplateState state = repository.findById(user.getId())
-                    .orElseGet(() -> new StreamTemplateState(user.getId()));
-            change.accept(state);
-            state.setUpdatedAt(Instant.now());
-            repository.save(state);
+            upsert.run();
         } catch (RuntimeException e) {
             log.warn("Could not remember the stream state of user {}: {}", user.getId(), e.getMessage());
         } finally {

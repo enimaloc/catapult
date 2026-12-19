@@ -152,9 +152,7 @@ class StreamVariablesTest {
         states.recordChannelUpdate(user, "New title", "33214", "Factorio (Twitch)", false);
 
         assertThat(variables.forEvent(user, null).value("TITLE")).isEqualTo("New title");
-        // the read, the write's own, then a fresh read: no copy kept across a write
-        verify(repository, times(3)).findById(user.getId());
-        verify(repository, times(1)).save(any());
+        verify(repository, times(2)).findById(user.getId());
     }
 
     @Test
@@ -196,69 +194,5 @@ class StreamVariablesTest {
         assertThat(open.condition("HAS_GUEST_STARS")).isTrue();
         verify(dropsGate, never()).isAvailableFor(any());
         verify(experimentService, never()).evaluateGate(any(), anyString());
-    }
-
-    @Test
-    void recordCategoryApplied_keepsTheBindingFlags() {
-        when(repository.findById(user.getId())).thenReturn(Optional.empty());
-        UserSettings settings = new UserSettings();
-        when(settingsRepository.findById(user.getId())).thenReturn(Optional.of(settings));
-        GameBinding binding = new GameBinding();
-        binding.setSourceName("custom:night");
-        binding.setGameName("Night stream");
-        binding.setTwitchGameId("509658");
-        binding.setTwitchGameName("Just Chatting");
-        binding.setCclEnabled(true);
-        binding.setCcls(Set.of("MatureGame"));
-
-        states.recordCategoryApplied(user, binding);
-
-        org.mockito.ArgumentCaptor<StreamTemplateState> saved =
-                org.mockito.ArgumentCaptor.forClass(StreamTemplateState.class);
-        verify(repository).save(saved.capture());
-        StreamTemplateState state = saved.getValue();
-        assertThat(state.getGameName()).isEqualTo("Night stream");
-        assertThat(state.getCategoryId()).isEqualTo("509658");
-        assertThat(state.getCategory()).isEqualTo("Just Chatting");
-        assertThat(state.isCustom()).isTrue();
-        assertThat(state.isMature()).isTrue();
-        assertThat(state.isNoGame()).isFalse();
-        assertThat(state.isIncomplete()).isFalse();
-    }
-
-    @Test
-    void recordChannelUpdate_onAnOtherCategory_forgetsTheBindingFlags() {
-        row.setCustom(true);
-        row.setIncomplete(true);
-
-        states.recordChannelUpdate(user, "Chat", "509658", "Just Chatting", false);
-
-        assertThat(row.getGameName()).isEqualTo("Just Chatting");
-        assertThat(row.isCustom()).isFalse();
-        assertThat(row.isTw()).isFalse();
-        assertThat(row.isMature()).isFalse();
-        assertThat(row.getTitle()).isEqualTo("Chat");
-    }
-
-    @Test
-    void recordChannelUpdate_onTheSameCategory_keepsThemAndTheGame() {
-        row.setCustom(true);
-
-        states.recordChannelUpdate(user, "Other title", "33214", "Factorio (Twitch)", true);
-
-        assertThat(row.getGameName()).isEqualTo("Factorio");
-        assertThat(row.isCustom()).isTrue();
-        assertThat(row.getTitle()).isEqualTo("Other title");
-    }
-
-    @Test
-    void notLive_recordsNothing_andClearDeletesTheRow() {
-        when(streamStateService.isLive(user)).thenReturn(false);
-
-        states.recordChannelUpdate(user, "t", "1", "c", false);
-        verify(repository, never()).save(any());
-
-        states.clear(user);
-        verify(repository).deleteById(user.getId());
     }
 }

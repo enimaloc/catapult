@@ -342,6 +342,9 @@ public class TwitchEventSubService implements EventSubService {
                             JsonNode onlineEvent = root.path("payload").path("event");
                             boolean alreadyHandled = alreadyRecordedAsOngoing(user, onlineEvent);
                             streamStateService.setLive(user, true);
+                            // Before the online event, whose messages read the state: what the streamer set up
+                            // before going live is what the stream starts with
+                            seedStreamState(user);
                             if (alreadyHandled) {
                                 log.debug("EventSub stream.online for user {} already handled — not published again",
                                     user.getId());
@@ -608,6 +611,17 @@ public class TwitchEventSubService implements EventSubService {
         }
     }
 
+    /** Reads the channel once from Helix to seed the stream state; a failure is only logged. */
+    private void seedStreamState(UserAccount user) {
+        try {
+            if (simulated(user, "channel.update")) return;
+            oAuthTokenRepository.findByUserAndProvider(user, OAuthToken.Provider.TWITCH)
+                .ifPresent(token -> initChannelState(user, twitchTokenService.resolveAccessToken(token, user)));
+        } catch (RuntimeException e) {
+            log.warn("Could not read the channel of user {} at go-live: {}", user.getId(), e.getMessage());
+        }
+    }
+
     /** Reads the channel's state from Helix and remembers it; {@code false} when nothing could be read. */
     private boolean initChannelState(UserAccount user, String accessToken) {
         try {
@@ -630,6 +644,8 @@ public class TwitchEventSubService implements EventSubService {
                 }
             }
             channelStates.put(user.getId(), new ChannelState(categoryId, categoryName, cclIds));
+            templateStates.recordChannelUpdate(user, data.path("title").asText(null), categoryId, categoryName,
+                !cclIds.isEmpty());
             channelStateWarnedUsers.remove(user.getId());
             log.debug("Initialized channel state for user {}: category={}, ccls={}", user.getId(), categoryId, cclIds);
             return true;
