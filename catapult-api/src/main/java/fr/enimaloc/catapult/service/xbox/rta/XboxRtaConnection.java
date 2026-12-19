@@ -246,13 +246,11 @@ public class XboxRtaConnection {
     }
 
     /**
-     * A device went on or off. While {@code richpresence} is followed, its own events carry the change, so this one
-     * reads nothing again; otherwise the presence is read again and a pending {@code richpresence} is asked again.
+     * A device went on or off: the next detection reads REST again, even while {@code richpresence} is followed, so a
+     * richpresence event Xbox never sent (a console switched off) cannot keep a game forever. A richpresence event
+     * that comes after it is trusted again. A {@code richpresence} answered "no data yet" is asked again here.
      */
     private void onDevicesEvent() {
-        if (richSubscriptionId >= 0) {
-            return;
-        }
         state.markDirty();
         if (richRetry) {
             richRetry = false;

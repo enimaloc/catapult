@@ -169,12 +169,16 @@ class XboxRtaConnectionTest {
     }
 
     @Test
-    void devicesEventDoesNotDirtyWhileRichPresenceIsSubscribed() {
+    void devicesEventStillDirtiesWhileRichPresenceIsSubscribed_soAMissedEndIsReadAgain() {
         openRich();
         receive("[1,2,0,6," + HALO_DETAILS + "]");
 
+        // The console went off and no richpresence event followed: the next detection reads REST again
         receive("[3,5,\"Scarlett:false\"]");
+        assertThat(state.cleanPresence()).isEmpty();
 
+        // A later richpresence event is trusted again
+        receive("[3,6," + HALO_DETAILS + "]");
         assertThat(state.cleanPresence()).contains(List.of(new XboxActiveTitle("1234", "Halo")));
     }
 
