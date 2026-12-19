@@ -64,6 +64,24 @@ class SimulatedPresenceGettersTest {
     }
 
     @Test
+    void anUnidentifiedTitleNeverPausesTheBorrowers() {
+        when(fx.tokens.findByUserAndProvider(fx.real, fr.enimaloc.catapult.domain.account.OAuthToken.Provider.XBOX))
+                .thenReturn(Optional.of(new fr.enimaloc.catapult.domain.account.OAuthToken()));
+        fx.registry.setBorrowedXbox(fx.fictitious.getId(), fx.real.getId());
+        fx.set(fx.fictitious, SimulatedCalls.XBOX_PRESENCE, fr.enimaloc.catapult.simulation.CallSetting.real());
+        when(realXbox.getCurrentGame(fx.fictitious))
+                .thenThrow(fr.enimaloc.catapult.getter.DetectionTimeoutException.unidentified("Xbox", "title 42"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> xbox.getCurrentGame(fx.fictitious))
+                .isInstanceOf(fr.enimaloc.catapult.getter.DetectionTimeoutException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> xbox.getCurrentGame(fx.fictitious))
+                .isInstanceOf(fr.enimaloc.catapult.getter.DetectionTimeoutException.class);
+
+        assertThat(xbox.borrowersPaused()).isFalse();
+        org.mockito.Mockito.verify(realXbox, org.mockito.Mockito.times(2)).getCurrentGame(fx.fictitious);
+    }
+
+    @Test
     void throttledBorrowerPausesAllBorrowersFor15Minutes() {
         java.time.Instant[] now = {java.time.Instant.parse("2026-12-20T10:00:00Z")};
         xbox.clock = new java.time.Clock() {

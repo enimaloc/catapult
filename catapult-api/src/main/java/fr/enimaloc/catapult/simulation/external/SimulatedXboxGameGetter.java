@@ -79,8 +79,11 @@ public class SimulatedXboxGameGetter extends XboxGameGetter {
             sample(user, game.orElse(null), null);
             return game;
         } catch (DetectionTimeoutException e) {
-            borrowersPausedUntil = clock.instant().plus(BORROWERS_PAUSE);
-            sample(user, null, "unavailable");
+            // Only an unreachable Xbox pauses: a title it could not name says nothing about its limits
+            if (e.unreachable()) {
+                borrowersPausedUntil = clock.instant().plus(BORROWERS_PAUSE);
+            }
+            sample(user, null, e.unreachable() ? "unavailable" : "unidentified");
             throw e;
         }
     }
