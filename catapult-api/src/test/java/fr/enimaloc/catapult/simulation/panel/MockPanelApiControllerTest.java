@@ -292,7 +292,12 @@ class MockPanelApiControllerTest {
         mvc.perform(write(post(API + "/accounts/{id}/raid-in", alice.getId()), "{\"fromLogin\":\" \"}"))
                 .andExpect(status().isBadRequest());
 
-        verify(actions).raidIn(alice, "foo");
+        verify(actions).raidIn(alice, "foo", "", "");
+
+        mvc.perform(write(post(API + "/accounts/{id}/raid-in", alice.getId()),
+                        "{\"fromLogin\":\"bar\",\"categoryId\":\" 33214 \",\"categoryName\":\"Fortnite\"}"))
+                .andExpect(status().isNoContent());
+        verify(actions).raidIn(alice, "bar", "33214", "Fortnite");
     }
 
     @Test

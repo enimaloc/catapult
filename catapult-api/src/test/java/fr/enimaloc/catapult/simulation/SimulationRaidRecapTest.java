@@ -123,7 +123,8 @@ class SimulationRaidRecapTest {
         actions = new SimulationActions(registry, new SimulationJournal(),
                 beans.getBeanProvider(TwitchEventSubService.class), mock(SchedulerService.class),
                 mock(GetterConfigRepository.class), mock(BotToggleService.class), mock(TwitchService.class),
-                publisher, mock(SystemTwitchAccountService.class), accounts, sessions, timeline, "owner-1");
+                publisher, mock(SystemTwitchAccountService.class), accounts, sessions, timeline,
+                new fr.enimaloc.catapult.simulation.twitch.SimulatedExternalStreamsClient(), "owner-1");
     }
 
     private UserAccount member(String twitchId, String username) {

@@ -420,6 +420,8 @@ $('raid-in-form').addEventListener('submit', (event) => {
   event.preventDefault();
   act('Incoming raid sent', () => call('POST', '/accounts/' + state.selected + '/raid-in', {
     fromLogin: $('raid-in-login').value.trim(),
+    categoryId: $('raid-in-category-id').value.trim(),
+    categoryName: $('raid-in-category-name').value.trim(),
   }));
 });
 

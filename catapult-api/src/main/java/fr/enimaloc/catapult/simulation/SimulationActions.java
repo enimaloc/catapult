@@ -17,6 +17,8 @@ import fr.enimaloc.catapult.service.emergency.SystemMention;
 import fr.enimaloc.catapult.service.emergency.SystemMentionEvent;
 import fr.enimaloc.catapult.service.stream.SessionTimelineService;
 import fr.enimaloc.catapult.service.stream.StreamSessionService;
+import fr.enimaloc.catapult.service.stream.external.ExternalStream;
+import fr.enimaloc.catapult.simulation.twitch.SimulatedExternalStreamsClient;
 import fr.enimaloc.catapult.service.twitch.SystemTwitchAccountService;
 import fr.enimaloc.catapult.service.twitch.TwitchCategory;
 import fr.enimaloc.catapult.service.twitch.TwitchEventSubService;
@@ -59,6 +61,7 @@ public class SimulationActions {
     private final UserAccountRepository accounts;
     private final StreamSessionService sessions;
     private final SessionTimelineService timeline;
+    private final SimulatedExternalStreamsClient externalStreams;
     /** {@code app.owner-id}: the Twitch id a chat message written "as the instance owner" carries. */
     private final String ownerId;
 
@@ -67,7 +70,8 @@ public class SimulationActions {
                              GetterConfigRepository getterConfigs, BotToggleService botToggle, TwitchService twitch,
                              ApplicationEventPublisher publisher, SystemTwitchAccountService systemAccount,
                              UserAccountRepository accounts, StreamSessionService sessions,
-                             SessionTimelineService timeline, @Value("${app.owner-id:}") String ownerId) {
+                             SessionTimelineService timeline,
+                             SimulatedExternalStreamsClient externalStreams, @Value("${app.owner-id:}") String ownerId) {
         this.registry = registry;
         this.journal = journal;
         this.eventSub = eventSub;
@@ -78,6 +82,7 @@ public class SimulationActions {
         this.publisher = publisher;
         this.systemAccount = systemAccount;
         this.accounts = accounts;
+        this.externalStreams = externalStreams;
         this.sessions = sessions;
         this.timeline = timeline;
         this.ownerId = ownerId;
@@ -179,13 +184,23 @@ public class SimulationActions {
 
     /**
      * A channel outside Catapult raids the streamer: an incoming {@code channel.raid} notification from a raider whose
-     * id is {@code sim-ext-} and the lower-cased login.
+     * id is {@code sim-ext-} and the lower-cased login. The raider's live state is set first, as Helix would report
+     * it: live in the given category, or offline when {@code categoryId} is blank; a raider already live keeps its
+     * start instant.
      *
      * @throws IllegalStateException when {@code channel.raid} (incoming) is {@code REAL} for the account
      */
-    public void raidIn(UserAccount user, String fromLogin) {
+    public void raidIn(UserAccount user, String fromLogin, String categoryId, String categoryName) {
+        String raiderId = "sim-ext-" + fromLogin.toLowerCase(Locale.ROOT);
+        if (categoryId == null || categoryId.isBlank()) {
+            externalStreams.setOffline(raiderId);
+        } else {
+            Instant startedAt = externalStreams.find(raiderId).map(ExternalStream::startedAt).orElseGet(Instant::now);
+            externalStreams.setLive(new ExternalStream(raiderId, "sim-stream-" + raiderId, categoryId.trim(),
+                    categoryName == null ? "" : categoryName.trim(), startedAt));
+        }
         ObjectNode event = JsonNodeFactory.instance.objectNode()
-                .put("from_broadcaster_user_id", "sim-ext-" + fromLogin.toLowerCase(Locale.ROOT))
+                .put("from_broadcaster_user_id", raiderId)
                 .put("from_broadcaster_user_login", fromLogin)
                 .put("from_broadcaster_user_name", fromLogin)
                 .put("to_broadcaster_user_id", user.getTwitchId())

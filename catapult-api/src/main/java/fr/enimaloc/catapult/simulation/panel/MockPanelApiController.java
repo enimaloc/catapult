@@ -316,7 +316,8 @@ public class MockPanelApiController {
         if (blank(body.fromLogin())) {
             throw new ApiProblem(ErrorCode.INVALID, "The raiding channel's login is needed");
         }
-        actions.raidIn(account, body.fromLogin().trim());
+        actions.raidIn(account, body.fromLogin().trim(), blank(body.categoryId()) ? "" : body.categoryId().trim(),
+                blank(body.categoryName()) ? "" : body.categoryName().trim());
     }
 
     /** A closed period just before the running one; 400 when the account is not live. */
