@@ -148,6 +148,10 @@ import fr.enimaloc.catapult.service.WebhookDeletion;
 import fr.enimaloc.catapult.service.ApiService;
 import fr.enimaloc.catapult.service.http.ApiClient;
 import fr.enimaloc.catapult.twitchat.TwitchatDispatchHub;
+import fr.enimaloc.catapult.service.http.ApiError;
+import fr.enimaloc.catapult.service.http.ApiErrorText;
+import fr.enimaloc.catapult.service.http.TwitchatErrors;
+import fr.enimaloc.catapult.common.error.ErrorCode;
 import jakarta.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -168,6 +172,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.Optional;
@@ -190,6 +195,7 @@ public class MockApiService implements ApiService {
 
     private final ApplicationEventPublisher eventPublisher;
     private final TwitchatDispatchHub twitchatHub;
+    private final ApiErrorText errorText;
     private final TwitchatPayloadValidator twitchatValidator = new TwitchatPayloadValidator(TwitchatCatalog.load());
 
     /**
@@ -2073,21 +2079,44 @@ public class MockApiService implements ApiService {
 
     /**
      * As catapult-api checks them: the number of payloads, their size, the payloads themselves, then the template
-     * language of their strings in the event's scope (every experiment open), each refused as its path in the data
-     * ({@code actions[0].label}).
+     * language of their strings ({@link #twitchatTemplateProblem}), shown as the real API's answer is.
      */
     private List<TwitchatValidationError> validateTwitchat(String eventType, List<TwitchatEventActionDto> payloads) {
         List<TwitchatValidationError> errors = validateTwitchat(payloads);
+        if (!errors.isEmpty()) return errors;
+        ApiError problem = twitchatTemplateProblem(eventType, payloads);
+        return problem == null ? errors : TwitchatErrors.of(new ApiClient.Result<>(BAD_REQUEST, null, problem), errorText);
+    }
+
+    /**
+     * catapult-api's 400 {@code TEMPLATE_INVALID} for what the template language refuses in {@code payloads}' strings
+     * in {@code eventType}'s scope (every experiment open): each problem as {@code {code, start, length, name, path}},
+     * the path its payload's index then the JSON path in its data ({@code $[1].message}); null when none, or for an
+     * unknown event.
+     */
+    ApiError twitchatTemplateProblem(String eventType, List<TwitchatEventActionDto> payloads) {
         TemplateScope scope = twitchatScope(eventType);
-        if (!errors.isEmpty() || scope == null) return errors;
+        if (scope == null) return null;
+        List<Map<String, Object>> problems = new ArrayList<>();
         for (int i = 0; i < payloads.size(); i++) {
-            for (PathProblem problem : twitchatValidator.checkTemplates(twitchatValidator.parse(payloads.get(i).dataJson()), scope)) {
-                TemplateProblem p = problem.problem();
-                errors.add(new TwitchatValidationError(i, problem.path().substring(problem.path().startsWith("$.") ? 2 : 1),
-                        "Invalid template: " + p.code() + (p.name() == null ? "" : " " + p.name()) + " at " + p.start()));
+            for (PathProblem found : twitchatValidator.checkTemplates(twitchatValidator.parse(payloads.get(i).dataJson()), scope)) {
+                TemplateProblem p = found.problem();
+                Map<String, Object> problem = new LinkedHashMap<>();
+                problem.put("code", p.code().name());
+                problem.put("start", p.start());
+                problem.put("length", p.length());
+                problem.put("name", p.name());
+                problem.put("path", "$[" + i + "]" + found.path().substring(1));
+                problems.add(problem);
             }
         }
-        return errors;
+        if (problems.isEmpty()) return null;
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", BAD_REQUEST);
+        body.put(ErrorCode.PROPERTY, ErrorCode.TEMPLATE_INVALID.code());
+        body.put("detail", "Invalid template");
+        body.put("problems", problems);
+        return new ApiError(ErrorCode.TEMPLATE_INVALID, "Invalid template", JSON.valueToTree(body));
     }
 
     /** The scope of {@code eventType}'s messages, null for an unknown event. */

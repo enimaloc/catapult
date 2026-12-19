@@ -161,11 +161,9 @@ import fr.enimaloc.catapult.service.CustomBindingSave;
 import fr.enimaloc.catapult.service.WebhookDeletion;
 import tools.jackson.databind.JsonNode;
 import fr.enimaloc.catapult.service.ApiService;
-import fr.enimaloc.catapult.common.error.ErrorCode;
 import fr.enimaloc.catapult.service.http.ApiClient;
-import fr.enimaloc.catapult.service.http.ApiError;
 import fr.enimaloc.catapult.service.http.ApiErrorText;
-import org.springframework.context.i18n.LocaleContextHolder;
+import fr.enimaloc.catapult.service.http.TwitchatErrors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.ParameterizedTypeReference;
@@ -1131,19 +1129,8 @@ public class RealApiService implements ApiService {
         return client.call(HttpMethod.DELETE, "/api/internal/admin/data/{repo}/{id}", null, Void.class, repo, id).status();
     }
 
-    /**
-     * No error when it went through; refused payloads are the problem's list; any other refusal is one error with
-     * this app's own text for its code, else naming the status.
-     */
     private List<TwitchatValidationError> errors(ApiClient.Result<Void> result) {
-        if (result.ok()) return List.of();
-        ApiError error = result.error();
-        if (error != null && error.code() == ErrorCode.TWITCHAT_INVALID_PAYLOAD) {
-            TwitchatValidationError[] listed = error.property("errors", TwitchatValidationError[].class);
-            if (listed != null) return List.of(listed);
-        }
-        return List.of(new TwitchatValidationError(-1, "",
-                errorText.text(error, LocaleContextHolder.getLocale()).orElse("HTTP " + result.status())));
+        return TwitchatErrors.of(result, errorText);
     }
 
     @Override

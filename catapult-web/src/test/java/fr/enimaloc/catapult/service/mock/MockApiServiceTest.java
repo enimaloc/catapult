@@ -46,7 +46,16 @@ class MockApiServiceTest {
 
     private final List<Object> events = new ArrayList<>();
     private final TwitchatDispatchHub hub = org.mockito.Mockito.mock(TwitchatDispatchHub.class);
-    private final MockApiService service = new MockApiService(events::add, hub);
+    private final org.springframework.context.support.StaticMessageSource messages = messages();
+    private final MockApiService service = new MockApiService(events::add, hub,
+            new fr.enimaloc.catapult.service.http.ApiErrorText(messages));
+
+    private static org.springframework.context.support.StaticMessageSource messages() {
+        org.springframework.context.support.StaticMessageSource messages =
+                new org.springframework.context.support.StaticMessageSource();
+        messages.addMessage("api.error.template_invalid", java.util.Locale.getDefault(), "Invalid template");
+        return messages;
+    }
 
     private MockData data;
     private String username;
@@ -916,19 +925,33 @@ class MockApiServiceTest {
     }
 
     @Test
-    void twitchatEvent_withAnUnknownVariable_isRefusedAtItsPath_andNotSaved() {
+    void twitchatEvent_withAnUnknownVariable_isRefusedLikeTheApi_andNotSaved() {
         List<TwitchatEventActionDto> bad = List.of(
                 new TwitchatEventActionDto("CUSTOM_CHAT_MESSAGE", "RAW", "{\"message\":\"{{GAME_NAME}}\"}", true),
                 new TwitchatEventActionDto("CUSTOM_CHAT_MESSAGE", "RAW",
                         "{\"message\":\"hi\",\"actions\":[{\"label\":\"{{NOPE}}\"}]}", true));
 
+        // what catapult-api answers: a TEMPLATE_INVALID problem listing each problem at its path
+        fr.enimaloc.catapult.service.http.ApiError problem = service.twitchatTemplateProblem("BOT_ENABLED", bad);
+        assertThat(problem.code()).isEqualTo(fr.enimaloc.catapult.common.error.ErrorCode.TEMPLATE_INVALID);
+        assertThat(problem.problem().get("status").asInt()).isEqualTo(400);
+        tools.jackson.databind.JsonNode listed = problem.problem().get("problems");
+        assertThat(listed.size()).isEqualTo(1);
+        assertThat(listed.get(0).get("code").asString()).isEqualTo("UNKNOWN_VARIABLE");
+        assertThat(listed.get(0).get("start").asInt()).isZero();
+        assertThat(listed.get(0).get("length").asInt()).isEqualTo(8);
+        assertThat(listed.get(0).get("name").asString()).isEqualTo("NOPE");
+        assertThat(listed.get(0).get("path").asString()).isEqualTo("$[1].actions[0].label");
+        assertThat(service.twitchatTemplateProblem("BOT_ENABLED", bad.subList(0, 1))).isNull();
+
+        // and what the web makes of it, as with the real API
         assertThat(service.saveTwitchatEvent(username, "BOT_ENABLED", bad)).containsExactly(
-                new fr.enimaloc.catapult.common.dto.twitchat.TwitchatValidationError(1, "actions[0].label",
-                        "Invalid template: UNKNOWN_VARIABLE NOPE at 0"));
+                new fr.enimaloc.catapult.common.dto.twitchat.TwitchatValidationError(-1, "", "Invalid template"));
         assertThat(service.testTwitchatEvent(username, "STREAM_STARTED", List.of(new TwitchatEventActionDto(
-                "CUSTOM_CHAT_MESSAGE", "RAW", "{\"message\":\"{{HAS_GAME ? [[x]]\"}", true))))
-                .extracting(fr.enimaloc.catapult.common.dto.twitchat.TwitchatValidationError::message)
-                .containsExactly("Invalid template: UNCLOSED at 0");
+                "CUSTOM_CHAT_MESSAGE", "RAW", "{\"message\":\"{{HAS_GAME ? [[x]]\"}", true)))).hasSize(1);
+        assertThat(service.twitchatTemplateProblem("STREAM_STARTED", List.of(new TwitchatEventActionDto(
+                "CUSTOM_CHAT_MESSAGE", "RAW", "{\"message\":\"{{HAS_GAME ? [[x]]\"}", true))).problem()
+                .get("problems").get(0).get("name").isNull()).isTrue();
         assertThat(service.twitchatEvents(username).get("BOT_ENABLED")).isNullOrEmpty();
     }
 
