@@ -9,6 +9,8 @@ import fr.enimaloc.catapult.getter.XboxGameGetter;
 import fr.enimaloc.catapult.simulation.SimulatedCallRunner;
 import fr.enimaloc.catapult.simulation.SimulatedCalls;
 import fr.enimaloc.catapult.simulation.SimulationRegistry;
+import fr.enimaloc.catapult.simulation.xbox.XboxComparisonSamples;
+import fr.enimaloc.catapult.service.xbox.rta.XboxRealtimePresence;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
@@ -69,14 +71,42 @@ public class SimulatedXboxGameGetter extends XboxGameGetter {
             return real().getCurrentGame(user);
         }
         if (borrowersPaused()) {
+            sample(user, null, "unavailable");
             throw DetectionTimeoutException.unavailable(name(), null);
         }
         try {
-            return real().getCurrentGame(user);
+            Optional<DetectedGame> game = real().getCurrentGame(user);
+            sample(user, game.orElse(null), null);
+            return game;
         } catch (DetectionTimeoutException e) {
             borrowersPausedUntil = clock.instant().plus(BORROWERS_PAUSE);
+            sample(user, null, "unavailable");
             throw e;
         }
+    }
+
+    /** Records the cycle of a borrowing account for the comparison; {@code source} null takes the one heard. */
+    private void sample(UserAccount user, DetectedGame game, String source) {
+        XboxComparisonSamples recorder = samples;
+        if (recorder == null) {
+            return;
+        }
+        String heard = recorder.takeSource(user.getId());
+        XboxRealtimePresence presence = realtime == null ? null : realtime.getIfAvailable();
+        String variant = presence == null ? "control" : presence.variantFor(user.getId()).key();
+        recorder.record(new XboxComparisonSamples.Sample(clock.instant(), user.getId(), variant,
+            game == null ? null : game.getSourceId(), game == null ? null : game.getSourceName(),
+            source == null ? heard : source));
+    }
+
+    private volatile XboxComparisonSamples samples;
+    private volatile ObjectProvider<XboxRealtimePresence> realtime;
+
+    /** Where borrowing accounts' cycles are sampled, and whose variant they are in. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setComparison(XboxComparisonSamples samples, ObjectProvider<XboxRealtimePresence> realtime) {
+        this.samples = samples;
+        this.realtime = realtime;
     }
 
     /** Whether accounts borrowing an Xbox link are paused after a throttled call. */

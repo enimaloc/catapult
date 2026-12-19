@@ -10,6 +10,7 @@ import fr.enimaloc.catapult.service.dryrun.DryRunRegistry;
 import fr.enimaloc.catapult.service.xbox.XboxActiveTitle;
 import fr.enimaloc.catapult.service.xbox.XboxLinkHolder;
 import fr.enimaloc.catapult.service.xbox.XboxPresenceDetails;
+import fr.enimaloc.catapult.service.xbox.XboxPresenceSourceListener;
 import fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant;
 import fr.enimaloc.catapult.service.xbox.XboxUserTokenService;
 import fr.enimaloc.catapult.service.xbox.rta.XboxPresenceState;
@@ -91,6 +92,14 @@ public class XboxGameGetter implements GameGetter {
     /** Whose link serves a member: their own outside the simulation. */
     private XboxLinkHolder linkHolder = XboxLinkHolder.SELF;
 
+    /** Hears each read's source: the simulation's comparison, none outside it. */
+    private volatile XboxPresenceSourceListener sourceListener;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSourceListener(XboxPresenceSourceListener sourceListener) {
+        this.sourceListener = sourceListener;
+    }
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setLinkHolder(XboxLinkHolder linkHolder) {
         this.linkHolder = linkHolder;
@@ -159,7 +168,7 @@ public class XboxGameGetter implements GameGetter {
             Optional<List<XboxActiveTitle>> clean = state.get().cleanPresence();
             if (clean.isPresent()) {
                 String origin = state.get().origin();
-                presenceSource("rest".equals(origin) ? "rta-cache" : origin);
+                presenceSource(user, "rest".equals(origin) ? "rta-cache" : origin);
                 return clean.get();
             }
             Optional<List<XboxActiveTitle>> expired = state.get().expiredPresence();
@@ -171,7 +180,7 @@ public class XboxGameGetter implements GameGetter {
             : fresh ? "rest-fresh"
             : state.get().healthy() ? "rest" : "rest-no-rta";
         long generation = state.map(XboxPresenceState::generation).orElse(0L);
-        presenceSource(restSource(source, variant));
+        presenceSource(user, restSource(source, variant));
         Optional<List<XboxActiveTitle>> fetched = fetchActiveTitles(user, session, variant);
         fetched.ifPresent(titles -> state.ifPresent(s -> s.storeIfUnchanged(generation, titles)));
         return fetched.orElse(List.of());
@@ -185,7 +194,7 @@ public class XboxGameGetter implements GameGetter {
                                          XboxPresenceVariant variant, XboxPresenceState state,
                                          List<XboxActiveTitle> cached) {
         long generation = state.generation();
-        presenceSource(restSource("rest-expired", variant));
+        presenceSource(user, restSource("rest-expired", variant));
         Optional<List<XboxActiveTitle>> fetched = fetchActiveTitles(user, session, variant);
         if (fetched.isPresent() && !fetched.get().isEmpty()) {
             state.storeIfUnchanged(generation, fetched.get());
@@ -209,8 +218,12 @@ public class XboxGameGetter implements GameGetter {
         return variant == XboxPresenceVariant.PEOPLEHUB ? source.replaceFirst("^rest", "rest-peoplehub") : source;
     }
 
-    private void presenceSource(String source) {
+    private void presenceSource(UserAccount user, String source) {
         DetectionTrace.detail("presenceSource", source);
+        XboxPresenceSourceListener listener = sourceListener;
+        if (listener != null && user.getId() != null) {
+            listener.onSource(user.getId(), source);
+        }
         meterRegistry.counter("catapult.xbox.presence.source", "source", source).increment();
     }
 

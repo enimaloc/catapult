@@ -574,6 +574,18 @@ class XboxGameGetterTest {
     }
 
     @Test
+    void theSourceListenerHearsEachRead() {
+        java.util.List<String> heard = new java.util.ArrayList<>();
+        getter.setSourceListener((id, source) -> heard.add(id + ":" + source));
+        when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
+        doReturn(presence(HALO), titlehub("Game", "9NP1P1WFS0LB")).when(responseSpec).body(Map.class);
+
+        getter.getCurrentGame(user);
+
+        assertThat(heard).containsExactly(user.getId() + ":rest-no-rta");
+    }
+
+    @Test
     void noRealtimeStateUsesRestEveryCycle() {
         when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
         doReturn(presence(HALO), titlehub("Game", "9NP1P1WFS0LB"), presence(HALO)).when(responseSpec).body(Map.class);

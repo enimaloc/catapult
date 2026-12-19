@@ -97,6 +97,38 @@ class SimulatedPresenceGettersTest {
     }
 
     @Test
+    void aBorrowerRecordsOneSamplePerCycle_withItsVariantAndSource() {
+        fr.enimaloc.catapult.simulation.xbox.XboxComparisonSamples samples =
+                new fr.enimaloc.catapult.simulation.xbox.XboxComparisonSamples(dir.resolve("samples.jsonl"),
+                        java.time.Clock.systemUTC());
+        fr.enimaloc.catapult.service.xbox.rta.XboxRealtimePresence realtime =
+                mock(fr.enimaloc.catapult.service.xbox.rta.XboxRealtimePresence.class);
+        when(realtime.variantFor(fx.fictitious.getId()))
+                .thenReturn(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.RICHPRESENCE);
+        xbox.setComparison(samples, SimulationFixture.providerOf(realtime));
+        when(fx.tokens.findByUserAndProvider(fx.real, fr.enimaloc.catapult.domain.account.OAuthToken.Provider.XBOX))
+                .thenReturn(Optional.of(new fr.enimaloc.catapult.domain.account.OAuthToken()));
+        fx.registry.setBorrowedXbox(fx.fictitious.getId(), fx.real.getId());
+        fx.set(fx.fictitious, SimulatedCalls.XBOX_PRESENCE, fr.enimaloc.catapult.simulation.CallSetting.real());
+        when(realXbox.getCurrentGame(fx.fictitious)).thenAnswer(i -> {
+            samples.onSource(fx.fictitious.getId(), "rta-richpresence");
+            return Optional.of(new DetectedGame("9NBLGGH4R315", GameBinding.SourceType.XBOX, "Halo Infinite"));
+        });
+
+        xbox.getCurrentGame(fx.fictitious);
+        xbox.getCurrentGame(fx.real);
+
+        assertThat(samples.between(java.time.Instant.EPOCH, java.time.Instant.now().plusSeconds(5)))
+                .singleElement().satisfies(sample -> {
+                    assertThat(sample.accountId()).isEqualTo(fx.fictitious.getId());
+                    assertThat(sample.variant()).isEqualTo("richpresence");
+                    assertThat(sample.gameId()).isEqualTo("9NBLGGH4R315");
+                    assertThat(sample.gameName()).isEqualTo("Halo Infinite");
+                    assertThat(sample.source()).isEqualTo("rta-richpresence");
+                });
+    }
+
+    @Test
     void xbox_presence_ok_returns_the_simulated_game() {
         playing(GetterConfig.Provider.XBOX, "9NBLGGH4R315", "Halo Infinite");
 
