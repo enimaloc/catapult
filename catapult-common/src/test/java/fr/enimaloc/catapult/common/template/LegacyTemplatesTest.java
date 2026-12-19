@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LegacyTemplatesTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String TOKEN = "3f2a9c1e-8b7d-4e6f-a5c4-0d1e2f3a4b5c";
+    private static final String TOKEN = "00000000-0000-4000-8000-000000000001";
     private static final List<String> OLD_TITLE_NAMES = List.of("GAME", "CATEGORY", "TITLE", "ORIGINAL_TITLE",
             "DROP_NAME", "DROP_END", "GUEST_STARS", "@GUEST_STARS");
     private static final List<String> TITLE_CONDITIONS = List.of("DROP_ENABLED", "HAS_GAME", "IS_CUSTOM",

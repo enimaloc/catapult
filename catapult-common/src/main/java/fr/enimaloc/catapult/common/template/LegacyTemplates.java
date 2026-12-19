@@ -80,7 +80,7 @@ public final class LegacyTemplates {
     private static final Pattern EVENT_VARIABLE = Pattern.compile("\\{\\{\\s*([A-Za-z]+)\\s*\\}\\}");
 
     /** An action token as Twitchat payloads get them (a UUID), to check a conversion with. */
-    private static final String SAMPLE_TOKEN = "3f2a9c1e-8b7d-4e6f-a5c4-0d1e2f3a4b5c";
+    private static final String SAMPLE_TOKEN = "00000000-0000-4000-8000-000000000001";
     /** Every name of every event, Twitchat's own included: a converted event text is checked with them. */
     private static final TemplateScope EVERY_EVENT = TemplateScope.union(TemplateCatalog.allTwitchatEvents().stream()
             .toArray(TemplateScope[]::new));
