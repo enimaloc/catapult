@@ -90,7 +90,6 @@ public class ExternalTimelineService {
      * the whole live, as a single line. Offline gives nothing. When Helix cannot be read, {@code full} falls back on
      * a running period started within {@link #STALE_AFTER}. Empty when there is nothing to say.
      */
-    @Transactional(readOnly = true)
     public Optional<SessionRecap> recap(String twitchId, boolean full, Instant until) {
         ExternalStream live;
         try {

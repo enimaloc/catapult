@@ -133,4 +133,12 @@ class HelixExternalStreamsClientTest {
         assertThatThrownBy(() -> client.liveStreams(ids)).isInstanceOf(ExternalStreamsUnavailableException.class);
         server.verify();
     }
+
+    @Test
+    void tokenFailureIsUnavailable() {
+        when(tokens.getAppAccessToken()).thenThrow(new IllegalStateException("token endpoint down"));
+
+        assertThatThrownBy(() -> client.liveStreams(List.of("1")))
+                .isInstanceOf(ExternalStreamsUnavailableException.class);
+    }
 }

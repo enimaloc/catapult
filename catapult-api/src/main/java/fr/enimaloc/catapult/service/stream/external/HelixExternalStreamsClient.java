@@ -6,7 +6,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -55,22 +54,25 @@ public class HelixExternalStreamsClient implements ExternalStreamsClient {
     }
 
     private void read(List<String> batch, Map<String, ExternalStream> live) {
-        String token = tokens.getAppAccessToken();
-        if (clientId == null || clientId.isBlank() || token == null || token.isBlank()) {
-            throw new ExternalStreamsUnavailableException("Twitch is not configured: no client id or app token");
-        }
-        UriComponentsBuilder b = UriComponentsBuilder.fromUriString(STREAMS);
-        batch.forEach(id -> b.queryParam("user_id", id));
-        URI uri = b.queryParam("first", BATCH_SIZE).build().encode().toUri();
+        String token = null;
         String body;
         try {
+            token = tokens.getAppAccessToken();
+            if (clientId == null || clientId.isBlank() || token == null || token.isBlank()) {
+                throw new ExternalStreamsUnavailableException("Twitch is not configured: no client id or app token");
+            }
+            UriComponentsBuilder b = UriComponentsBuilder.fromUriString(STREAMS);
+            batch.forEach(id -> b.queryParam("user_id", id));
+            URI uri = b.queryParam("first", BATCH_SIZE).build().encode().toUri();
             body = restClient.get().uri(uri)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).header("Client-Id", clientId)
                     .retrieve().body(String.class);
+        } catch (ExternalStreamsUnavailableException e) {
+            throw e;
         } catch (HttpClientErrorException.Unauthorized e) {
             tokens.invalidateAppAccessToken(token);
             throw new ExternalStreamsUnavailableException("Helix rejected the app token", e);
-        } catch (RestClientException e) {
+        } catch (RuntimeException e) {
             throw new ExternalStreamsUnavailableException("Helix streams read failed: " + e.getMessage(), e);
         }
         if (body == null || body.isBlank()) {
