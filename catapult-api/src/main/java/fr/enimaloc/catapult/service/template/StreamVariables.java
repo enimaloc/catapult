@@ -3,8 +3,10 @@ package fr.enimaloc.catapult.service.template;
 import fr.enimaloc.catapult.common.template.TemplateCatalog;
 import fr.enimaloc.catapult.common.template.TemplateValues;
 import fr.enimaloc.catapult.domain.account.UserAccount;
+import fr.enimaloc.catapult.domain.account.UserSettings;
 import fr.enimaloc.catapult.domain.template.StreamTemplateState;
 import fr.enimaloc.catapult.domain.title.StreamTitleState;
+import fr.enimaloc.catapult.repository.account.UserSettingsRepository;
 import fr.enimaloc.catapult.repository.title.StreamTitleStateRepository;
 import fr.enimaloc.catapult.service.drops.DropCampaign;
 import fr.enimaloc.catapult.service.drops.DropsCatalog;
@@ -42,6 +44,7 @@ public class StreamVariables {
 
     private final StreamTemplateStates states;
     private final StreamTitleStateRepository titleStateRepository;
+    private final UserSettingsRepository settingsRepository;
     private final ExperimentService experimentService;
     private final DropsGate dropsGate;
     private final DropsCatalog dropsCatalog;
@@ -108,7 +111,16 @@ public class StreamVariables {
         @Override
         public Boolean condition(String name) {
             if (!CONDITIONS.contains(name)) return null;
-            if (state == null) return false;
+            // Offline, an event that names its game (a test, an off-stream event) still has one, as GAME_NAME shows,
+            // unless it is the member's "no game" category (the one Catapult puts back when a live ends)
+            if (state == null) {
+                if (game.isBlank()) return false;
+                return switch (name) {
+                    case "HAS_GAME" -> !noGameCategory();
+                    case "IS_NO_GAME" -> noGameCategory();
+                    default -> false;
+                };
+            }
             return switch (name) {
                 case "DROP_ENABLED" -> drop().map(d -> !orEmpty(d.name()).isEmpty()).orElse(false);
                 case "HAS_GAME" -> !state.isNoGame() && !game.isBlank();
@@ -119,6 +131,13 @@ public class StreamVariables {
                 case "IS_MATURE" -> state.isMature();
                 default -> !guests().isEmpty();
             };
+        }
+
+        /** Whether the event's game is the member's "no game" category, read once with the state. */
+        private boolean noGameCategory() {
+            String noGame = read.answer("noGameCategory", () -> settingsRepository.findById(user.getId())
+                    .map(UserSettings::getNoGameTwitchGameName).map(String::trim).orElse(""));
+            return !noGame.isEmpty() && noGame.equalsIgnoreCase(game.trim());
         }
 
         /** The drop running on the stream's category, for a member whose drops are open. */

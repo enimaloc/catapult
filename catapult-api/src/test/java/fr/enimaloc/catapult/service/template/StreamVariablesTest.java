@@ -65,8 +65,8 @@ class StreamVariablesTest {
     void setUp() {
         states = new StreamTemplateStates(repository, settingsRepository, streamStateService);
         states.nanos = clock::get;
-        variables = new StreamVariables(states, titleStateRepository, experimentService, dropsGate, dropsCatalog,
-                roster, consent);
+        variables = new StreamVariables(states, titleStateRepository, settingsRepository, experimentService, dropsGate,
+                dropsCatalog, roster, consent);
         ReflectionTestUtils.setField(variables, "webUrl", "https://catapult.example/");
         user = new UserAccount();
         user.setId(UUID.randomUUID());
@@ -116,6 +116,33 @@ class StreamVariablesTest {
         }
         assertThat(values.value("CHANNEL")).isEqualTo("streamer");
         assertThat(values.value("BASE_URL")).isEqualTo("https://catapult.example");
+    }
+
+    @Test
+    void offline_anEventsGame_hasAGame() {
+        when(repository.findById(user.getId())).thenReturn(Optional.empty());
+
+        TemplateValues values = variables.forEvent(user, "Counter-Strike 2");
+
+        assertThat(values.value("GAME_NAME")).isEqualTo("Counter-Strike 2");
+        assertThat(values.condition("HAS_GAME")).isTrue();
+        assertThat(values.condition("IS_NO_GAME")).isFalse();
+        assertThat(values.value("CATEGORY")).isEmpty();
+    }
+
+    @Test
+    void offline_theNoGameCategory_hasNoGame() {
+        when(repository.findById(user.getId())).thenReturn(Optional.empty());
+        UserSettings settings = new UserSettings();
+        settings.setNoGameTwitchGameName("Just Chatting");
+        when(settingsRepository.findById(user.getId())).thenReturn(Optional.of(settings));
+
+        TemplateValues values = variables.forEvent(user, "just chatting");
+
+        assertThat(values.value("GAME_NAME")).isEqualTo("just chatting");
+        assertThat(values.condition("HAS_GAME")).isFalse();
+        assertThat(values.condition("IS_NO_GAME")).isTrue();
+        assertThat(variables.forEvent(user, "Counter-Strike 2").condition("IS_NO_GAME")).isFalse();
     }
 
     @Test

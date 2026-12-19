@@ -1,6 +1,7 @@
 /**
  * Title fields' previews ([data-title-preview], right after their field): the title the field's text would send now,
- * rendered by catapult-api with what it is the title of (data-preview-kind, data-binding-id, data-custom-binding-id).
+ * rendered by catapult-api with what it is the title of (data-preview-kind, data-binding-id, data-custom-binding-id);
+ * the field is the element before the preview, its variables help aside.
  * Asked at once (a data-preview-lazy one, as each binding row's, only once its field is first used), then once typing
  * pauses (400 ms); a title that wouldn't be sent shows data-none. A failed preview
  * keeps the last one shown, quietly: it is a hint, not an action.
@@ -9,9 +10,16 @@ window.CatapultTitlePreview = (function () {
     const DELAY_MS = 400;
     const ATTACHED = Symbol.for("catapult.titlePreview");
 
+    /** The title field before the preview: the variables help (details.template-help) can sit between them. */
+    function fieldOf(preview) {
+        let sibling = preview.previousElementSibling;
+        while (sibling?.matches(".template-help")) sibling = sibling.previousElementSibling;
+        return sibling;
+    }
+
     function attach(preview) {
         if (preview[ATTACHED]) return;
-        const field = preview.previousElementSibling;
+        const field = fieldOf(preview);
         if (!field) return;
         preview[ATTACHED] = true;
         const shown = preview.querySelector(".title-preview-text");

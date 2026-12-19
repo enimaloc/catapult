@@ -262,7 +262,7 @@ class WebhookBodiesTest {
         JsonNode fields = render(webhook(WebhookFormat.DISCORD, null), event, false).get("embeds").get(0).get("fields");
 
         assertThat(fields).hasSize(2);
-        assertThat(fields.get(0).get("name").asString()).isEqualTo("champion");
+        assertThat(fields.get(0).get("name").asString()).isEqualTo("Champion");
         assertThat(fields.get(1).get("name").asString()).hasSize(256);
         assertThat(fields.get(1).get("value").asString()).hasSize(1024);
     }
@@ -276,6 +276,24 @@ class WebhookBodiesTest {
 
         assertThat(embed.get("description").asString()).isEqualTo("Sur Counter-Strike");
         assertThat(embed.has("fields")).isFalse();
+    }
+
+    @Test
+    void discordDetailFields_areNamedInFrench_andYesNo() {
+        java.util.Map<String, Object> detail = new java.util.LinkedHashMap<>();
+        detail.put("weapon", "AK-47");
+        detail.put("headshot", false);
+        detail.put("roundKill", 2);
+        detail.put("opponentRating", 1500);
+        OutboundEvent event = new OutboundEvent(user, OutboundEventType.KILL_SCORED, AT,
+                new OutboundData.LiveGameEvent(CS, "gsi", "Kill", detail));
+
+        JsonNode fields = render(webhook(WebhookFormat.DISCORD, null), event, false).get("embeds").get(0).get("fields");
+
+        assertThat(fields).extracting(field -> field.get("name").asString())
+                .containsExactly("Arme", "Headshot", "Kill de la manche", "Opponent rating");
+        assertThat(fields.get(1).get("value").asString()).isEqualTo("Non");
+        assertThat(fields.get(2).get("value").asString()).isEqualTo("2");
     }
 
     private OutboundEvent live(OutboundEventType type, String summary) {
