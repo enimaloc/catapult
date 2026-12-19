@@ -81,7 +81,7 @@ class XboxRealtimePresenceTest {
         user.setTwitchId(twitchId);
         eligible.put(user.getId(), user);
         when(tokens.findByUserAndProvider(user, OAuthToken.Provider.XBOX)).thenReturn(Optional.of(new OAuthToken()));
-        when(gate.evaluate(user)).thenReturn(true);
+        when(gate.variantOf(user)).thenReturn(XboxPresenceVariant.DEVICES);
         when(tokenService.getToken(user)).thenReturn(Optional.of(new XboxUserTokenService.XstsSession("t", "h", "1")));
         return user;
     }
@@ -100,6 +100,27 @@ class XboxRealtimePresenceTest {
     }
 
     @Test
+    void reconcile_opensASocketForEveryNonControlVariant_andRemembersIt() {
+        UserAccount a = member("1");
+        when(gate.variantOf(a)).thenReturn(XboxPresenceVariant.PEOPLEHUB);
+        UserAccount c = member("2");
+        when(gate.variantOf(c)).thenReturn(XboxPresenceVariant.CONTROL);
+
+        manager.reconcile();
+
+        assertThat(built).hasSize(1);
+        assertThat(manager.variantFor(a.getId())).isEqualTo(XboxPresenceVariant.PEOPLEHUB);
+        assertThat(manager.variantFor(c.getId())).isEqualTo(XboxPresenceVariant.CONTROL);
+
+        when(gate.variantOf(a)).thenReturn(XboxPresenceVariant.RICHPRESENCE);
+        manager.reconcile();
+
+        assertThat(built).hasSize(2);
+        verify(built.get(0).connection()).close();
+        assertThat(manager.variantFor(a.getId())).isEqualTo(XboxPresenceVariant.RICHPRESENCE);
+    }
+
+    @Test
     void keepsAnOpenConnection() {
         member("1");
 
@@ -112,7 +133,7 @@ class XboxRealtimePresenceTest {
     @Test
     void skipsMembersOutsideTheGate() {
         UserAccount a = member("1");
-        when(gate.evaluate(a)).thenReturn(false);
+        when(gate.variantOf(a)).thenReturn(XboxPresenceVariant.CONTROL);
 
         manager.reconcile();
 
@@ -148,7 +169,7 @@ class XboxRealtimePresenceTest {
 
         switch (how) {
             case "bot-off" -> eligible.remove(a.getId());
-            case "gate-closed" -> when(gate.evaluate(a)).thenReturn(false);
+            case "gate-closed" -> when(gate.variantOf(a)).thenReturn(XboxPresenceVariant.CONTROL);
             default -> when(tokens.findByUserAndProvider(a, OAuthToken.Provider.XBOX)).thenReturn(Optional.empty());
         }
         manager.reconcile();

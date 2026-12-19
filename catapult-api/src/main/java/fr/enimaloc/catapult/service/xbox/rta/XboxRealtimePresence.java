@@ -111,6 +111,12 @@ public class XboxRealtimePresence {
             .register(meterRegistry);
     }
 
+    /** The member's variant as of the last reconcile; {@link XboxPresenceVariant#CONTROL} without a socket. */
+    public XboxPresenceVariant variantFor(UUID userId) {
+        Member member = members.get(userId);
+        return member == null ? XboxPresenceVariant.CONTROL : member.variant;
+    }
+
     /** The member's presence state while their presence goes through a socket, healthy or not. */
     public Optional<XboxPresenceState> stateFor(UUID userId) {
         return Optional.ofNullable(members.get(userId)).map(Member::state);
@@ -122,8 +128,16 @@ public class XboxRealtimePresence {
             closeAll();
             return;
         }
+        Map<UUID, XboxPresenceVariant> variants = new java.util.HashMap<>();
         Map<UUID, UserAccount> target = users.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE).stream()
-            .filter(this::eligible)
+            .filter(user -> {
+                if (!eligible(user)) {
+                    return false;
+                }
+                XboxPresenceVariant variant = gate.variantOf(user);
+                variants.put(user.getId(), variant);
+                return variant != XboxPresenceVariant.CONTROL;
+            })
             .collect(Collectors.toMap(UserAccount::getId, user -> user, (a, b) -> a));
 
         for (UUID userId : Set.copyOf(members.keySet())) {
@@ -136,7 +150,17 @@ public class XboxRealtimePresence {
         }
 
         Instant now = clock.instant();
-        target.values().forEach(user -> keepOpen(user, members.computeIfAbsent(user.getId(), id -> new Member()), now));
+        target.values().forEach(user -> {
+            Member member = members.computeIfAbsent(user.getId(), id -> new Member());
+            XboxPresenceVariant variant = variants.get(user.getId());
+            if (member.variant != variant) {
+                // A socket serves one variant: what it follows changes with it
+                member.close();
+                member.clearRetry();
+                member.variant = variant;
+            }
+            keepOpen(user, member, now);
+        });
     }
 
     @EventListener
@@ -162,8 +186,7 @@ public class XboxRealtimePresence {
     private boolean eligible(UserAccount user) {
         return !SimulationGate.isFictitious(user)
             && !SimulationGate.blocks(simulationGate, user.getId(), SimulatedCalls.XBOX_PRESENCE)
-            && tokens.findByUserAndProvider(user, OAuthToken.Provider.XBOX).isPresent()
-            && gate.evaluate(user);
+            && tokens.findByUserAndProvider(user, OAuthToken.Provider.XBOX).isPresent();
     }
 
     private void keepOpen(UserAccount user, Member member, Instant now) {
@@ -251,6 +274,8 @@ public class XboxRealtimePresence {
 
     private static final class Member {
         private final XboxPresenceState state = new XboxPresenceState();
+        /** Only touched by reconcile, which holds the manager's lock; read by the getter. */
+        private volatile XboxPresenceVariant variant;
         private volatile XboxRtaConnection connection;
         /** Only touched by reconcile, which holds the manager's lock. */
         private Instant renewAt;
