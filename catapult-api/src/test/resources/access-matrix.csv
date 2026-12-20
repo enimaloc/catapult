@@ -405,6 +405,11 @@ POST,/api/internal/admin/members/{id}/debug/enable,,,401,401,403,403,403,PASS,40
 GET,/api/internal/admin/members/{id}/debug/exchanges,,,401,PASS,403,403,403,PASS,401
 GET,/api/internal/admin/members/{id}/debug/exchanges/{exchangeId},,,401,PASS,403,403,403,PASS,401
 GET,/api/internal/admin/members/{id}/debug/services,,,401,PASS,403,403,403,PASS,401
+PUT,/api/internal/admin/members/{id}/debug/effective-variants/{experimentKey},,,401,PASS,403,403,403,PASS,401
+GET,/api/internal/admin/members/{id}/debug/observations,,,401,PASS,403,403,403,PASS,401
+DELETE,/api/internal/admin/members/{id}/debug/observations/{experimentKey}/{variantKey},,,401,PASS,403,403,403,PASS,401
+PUT,/api/internal/admin/members/{id}/debug/observations/{experimentKey}/{variantKey},,,401,PASS,403,403,403,PASS,401
+POST,/api/internal/admin/members/{id}/debug/observations/{experimentKey}/{variantKey}/resume,,,401,PASS,403,403,403,PASS,401
 POST,/api/internal/admin/members/{id}/dry-run/disable,,,401,PASS,403,403,403,PASS,401
 # handler reads the JWT itself: 401 without one
 POST,/api/internal/admin/members/{id}/dry-run/enable,,,401,401,403,403,403,PASS,401
