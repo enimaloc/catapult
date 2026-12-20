@@ -14,6 +14,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -122,5 +123,45 @@ class MinecraftTokenServiceTest {
         assertThat(chain.get().minecraftToken()).isEqualTo("mc-token");
         assertThat(chain.get().rotatedRefreshTokenEncrypted()).isEqualTo("enc:refresh-new");
         verify(accountRepository, never()).save(any());
+    }
+
+    @Test
+    void xboxLiveSession_takesTheXboxLiveXsts_andStoresTheRotation() {
+        Instant notAfter = Instant.parse("2030-01-01T00:00:00Z");
+        var live = new XboxService.Token(Instant.now(), notAfter, "xsts-live",
+                new XboxService.DisplayClaims(new XboxService.DisplayClaims.Xui[] {
+                    new XboxService.DisplayClaims.Xui("hash", "2535000000000001")}));
+        when(accountRepository.findById(account.getId())).thenReturn(Optional.of(account));
+        when(xboxService.getXstsToken(eq(XboxService.XBOX_LIVE_RELYING_PARTY), any(XboxService.Token.class)))
+                .thenReturn(live);
+
+        var session = service.xboxLiveSession(account.getId());
+
+        assertThat(session).isPresent();
+        assertThat(session.get().session().token()).isEqualTo("xsts-live");
+        assertThat(session.get().session().userHash()).isEqualTo("hash");
+        assertThat(session.get().session().xuid()).isEqualTo("2535000000000001");
+        assertThat(session.get().notAfter()).isEqualTo(notAfter);
+        assertThat(account.getMsaRefreshToken()).isEqualTo("enc:refresh-new");
+        verify(accountRepository).save(account);
+        verify(minecraftService, never()).getMinecraftToken(any(XboxService.Token.class));
+    }
+
+    @Test
+    void xboxLiveSession_failingChain_keepsTheStoredToken() {
+        when(accountRepository.findById(account.getId())).thenReturn(Optional.of(account));
+        when(xboxService.getXstsToken(eq(XboxService.XBOX_LIVE_RELYING_PARTY), any(XboxService.Token.class)))
+                .thenThrow(new IllegalStateException("xsts refused"));
+
+        assertThat(service.xboxLiveSession(account.getId())).isEmpty();
+        assertThat(account.getMsaRefreshToken()).isEqualTo("enc-refresh");
+        verify(accountRepository, never()).save(any());
+    }
+
+    @Test
+    void xboxLiveSession_unknownAccount_isEmpty() {
+        when(accountRepository.findById(any())).thenReturn(Optional.empty());
+
+        assertThat(service.xboxLiveSession(UUID.randomUUID())).isEmpty();
     }
 }

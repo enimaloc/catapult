@@ -127,13 +127,20 @@ public class XboxRealtimePresence {
     /** Whether the Catapult friend account is set ({@code xbox.friend-account-id}), read by the getter's trace. */
     @org.springframework.beans.factory.annotation.Value("${xbox.friend-account-id:}")
     void setFriendAccountId(String id) {
-        friendAccountConfigured = id != null && !id.isBlank();
+        friendLinkConfigured = id != null && !id.isBlank();
     }
 
-    private volatile boolean friendAccountConfigured;
+    /** Or a Minecraft service account as the friend account ({@code xbox.friend-minecraft-account-id}). */
+    @org.springframework.beans.factory.annotation.Value("${xbox.friend-minecraft-account-id:}")
+    void setFriendMinecraftAccountId(String id) {
+        friendMinecraftConfigured = id != null && !id.isBlank();
+    }
+
+    private volatile boolean friendLinkConfigured;
+    private volatile boolean friendMinecraftConfigured;
 
     public boolean friendAccountConfigured() {
-        return friendAccountConfigured;
+        return friendLinkConfigured || friendMinecraftConfigured;
     }
 
     /** The titles never counted as a game (the getter's blacklist). */

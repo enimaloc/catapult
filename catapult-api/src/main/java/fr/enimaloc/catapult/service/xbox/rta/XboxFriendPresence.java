@@ -2,6 +2,7 @@ package fr.enimaloc.catapult.service.xbox.rta;
 
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
+import fr.enimaloc.catapult.service.minecraft.MinecraftTokenService;
 import fr.enimaloc.catapult.service.xbox.XboxUserTokenService;
 import fr.enimaloc.catapult.site.SiteRole;
 import jakarta.annotation.PreDestroy;
@@ -79,14 +80,29 @@ public class XboxFriendPresence {
         try {
             return Optional.of(UUID.fromString(id.trim()));
         } catch (IllegalArgumentException e) {
-            log.warn("xbox.friend-account-id is not an account id: the friend variant stays on /devices");
+            log.warn("A friend account id is not an id: the friend variant stays on /devices");
             return Optional.empty();
         }
     }
 
+    /** A Minecraft service account to use as the friend account instead ({@code xbox.friend-minecraft-account-id}). */
+    private Optional<UUID> friendMinecraftAccountId = Optional.empty();
+    private MinecraftTokenService minecraftTokens;
+
+    @Value("${xbox.friend-minecraft-account-id:}")
+    void setFriendMinecraftAccountId(String id) {
+        friendMinecraftAccountId = parse(id);
+    }
+
+    /** Absent when Minecraft is off: a Minecraft friend account then opens nothing. */
+    @Autowired(required = false)
+    void setMinecraftTokens(MinecraftTokenService minecraftTokens) {
+        this.minecraftTokens = minecraftTokens;
+    }
+
     /** Whether a friend account is set: without it, the friend variant works as the devices one. */
     public boolean configured() {
-        return friendAccountId.isPresent();
+        return friendAccountId.isPresent() || friendMinecraftAccountId.isPresent();
     }
 
     @Scheduled(fixedDelayString = "${xbox.rta.reconcile-interval-ms:60000}")
@@ -117,19 +133,27 @@ public class XboxFriendPresence {
     }
 
     private boolean open(Instant now) {
-        Optional<UserAccount> friend = users.findById(friendAccountId.orElseThrow());
-        Optional<XboxUserTokenService.XstsSession> session = friend.flatMap(tokenService::getToken);
+        Optional<XboxUserTokenService.XstsSession> session;
+        Optional<Instant> expiry;
+        if (friendMinecraftAccountId.isPresent()) {
+            Optional<MinecraftTokenService.XboxLiveSession> live = minecraftTokens == null ? Optional.empty()
+                : minecraftTokens.xboxLiveSession(friendMinecraftAccountId.get());
+            session = live.map(MinecraftTokenService.XboxLiveSession::session);
+            expiry = live.map(MinecraftTokenService.XboxLiveSession::notAfter);
+        } else {
+            Optional<UserAccount> friend = users.findById(friendAccountId.orElseThrow());
+            session = friend.flatMap(tokenService::getToken);
+            expiry = friend.flatMap(account -> tokenService.expiryOf(account.getId()));
+        }
         if (session.isEmpty()) {
-            log.warn("The Catapult friend account has no usable Xbox link: the friend variant stays on /devices");
+            log.warn("The Catapult friend account has no usable Xbox session: the friend variant stays on /devices");
             scheduleRetry(now);
             return false;
         }
         XboxFriendConnection[] self = new XboxFriendConnection[1];
         connection = connectionFactory.create(cause -> onClosed(self[0], cause), XboxRtaConnection.FrameTap.NONE);
         self[0] = connection;
-        renewAt = tokenService.expiryOf(friend.get().getId())
-            .map(expiry -> expiry.minus(XboxUserTokenService.RENEW_BEFORE_EXPIRY))
-            .orElse(null);
+        renewAt = expiry.map(at -> at.minus(XboxUserTokenService.RENEW_BEFORE_EXPIRY)).orElse(null);
         connection.start(session.get());
         return true;
     }

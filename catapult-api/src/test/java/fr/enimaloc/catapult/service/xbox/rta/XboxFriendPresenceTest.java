@@ -95,4 +95,37 @@ class XboxFriendPresenceTest {
         presence.reconcile();
         verify(built.getFirst()).close();
     }
+
+    @Test
+    void minecraftServiceAccount_opensTheSocketWithItsXboxLiveSession() {
+        UUID minecraftAccount = UUID.randomUUID();
+        var tokens = mock(fr.enimaloc.catapult.service.minecraft.MinecraftTokenService.class);
+        var session = new XboxUserTokenService.XstsSession("mc-live", "h", "777");
+        when(tokens.xboxLiveSession(minecraftAccount)).thenReturn(Optional.of(
+            new fr.enimaloc.catapult.service.minecraft.MinecraftTokenService.XboxLiveSession(
+                session, java.time.Instant.now().plusSeconds(3600))));
+        when(realtime.membersIn(XboxPresenceVariant.FRIEND)).thenReturn(Map.of(a, "111"));
+        XboxFriendPresence presence = presence("");
+        presence.setMinecraftTokens(tokens);
+        presence.setFriendMinecraftAccountId(minecraftAccount.toString());
+
+        presence.reconcile();
+
+        assertThat(presence.configured()).isTrue();
+        assertThat(built).hasSize(1);
+        verify(built.getFirst()).start(session);
+        verify(built.getFirst()).follow(a, "111");
+        verify(tokenService, never()).getToken(any());
+    }
+
+    @Test
+    void minecraftServiceAccountWithoutMinecraft_opensNothing() {
+        when(realtime.membersIn(XboxPresenceVariant.FRIEND)).thenReturn(Map.of(a, "111"));
+        XboxFriendPresence presence = presence("");
+        presence.setFriendMinecraftAccountId(UUID.randomUUID().toString());
+
+        presence.reconcile();
+
+        assertThat(built).isEmpty();
+    }
 }
