@@ -318,6 +318,38 @@ public class ExperimentAdminService {
         overrideRepository.save(override);
     }
 
+    /**
+     * Pins one member to a variant: replaces the member's own forced variant of this experiment by one that wins over
+     * every other override (overrides are read by ascending priority, the first match wins).
+     */
+    @Transactional
+    public ExperimentVariant forceVariantFor(UUID experimentId, UUID userId, UUID variantId) {
+        Experiment exp = findOrThrow(experimentId);
+        ExperimentVariant variant = variantRepository.findById(variantId)
+                .filter(v -> v.getExperiment() != null && v.getExperiment().getId().equals(exp.getId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Variant not found"));
+        UserAccount member = userAccountRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+
+        List<ExperimentOverride> existing = overrideRepository.findByExperimentOrderByPriorityAsc(exp);
+        int top = existing.stream().mapToInt(ExperimentOverride::getPriority).min().orElse(0);
+        existing.stream()
+                .filter(o -> o.getOverrideType() == ExperimentOverride.OverrideType.USER
+                        && o.getAction() == ExperimentOverride.OverrideAction.FORCE_VARIANT
+                        && o.getTargetUser() != null && userId.equals(o.getTargetUser().getId()))
+                .forEach(overrideRepository::delete);
+
+        ExperimentOverride override = new ExperimentOverride();
+        override.setExperiment(exp);
+        override.setOverrideType(ExperimentOverride.OverrideType.USER);
+        override.setAction(ExperimentOverride.OverrideAction.FORCE_VARIANT);
+        override.setPriority(top - 1);
+        override.setTargetUser(member);
+        override.setTargetVariant(variant);
+        overrideRepository.save(override);
+        return variant;
+    }
+
     public void deleteOverride(UUID id, UUID overrideId) {
         findOrThrow(id);
         ExperimentOverride override = overrideRepository.findById(overrideId)
