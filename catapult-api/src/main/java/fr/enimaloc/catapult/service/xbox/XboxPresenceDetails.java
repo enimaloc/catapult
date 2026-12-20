@@ -49,6 +49,11 @@ public final class XboxPresenceDetails {
             if (name.isBlank()) {
                 name = text(entry, "titleName");
             }
+            // peoplehub puts "<title> - <rich text>" there: keep the title alone
+            String rich = text(entry, "richPresenceText");
+            if (!rich.isBlank() && name.endsWith(" - " + rich)) {
+                name = name.substring(0, name.length() - rich.length() - 3).trim();
+            }
             if (titleId.isBlank() || excludedTitleIds.contains(titleId) || DASHBOARD_TITLE_NAMES.contains(name)) {
                 continue;
             }
@@ -62,8 +67,14 @@ public final class XboxPresenceDetails {
     }
 
     /** A string or number field as text; empty when missing or of another kind. */
-    private static String text(JsonNode entry, String field) {
+    /** richpresence answers in camelCase, peoplehub in PascalCase: either spelling of the field. */
+    private static JsonNode field(JsonNode entry, String field) {
         JsonNode value = entry.get(field);
+        return value != null ? value : entry.get(Character.toUpperCase(field.charAt(0)) + field.substring(1));
+    }
+
+    private static String text(JsonNode entry, String field) {
+        JsonNode value = field(entry, field);
         if (value == null || !(value.isString() || value.isNumber())) {
             return "";
         }
@@ -72,7 +83,7 @@ public final class XboxPresenceDetails {
 
     /** A boolean field, also accepted as the text {@code "true"}; false when missing. */
     private static boolean flag(JsonNode entry, String field) {
-        JsonNode value = entry.get(field);
+        JsonNode value = field(entry, field);
         if (value == null) {
             return false;
         }

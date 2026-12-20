@@ -84,4 +84,33 @@ class XboxPresenceDetailsTest {
         assertThat(XboxPresenceDetails.activeTitles(node, Set.of("1626579248")))
             .extracting(XboxActiveTitle::titleId).containsExactly("2");
     }
+
+    @Test
+    void readsPeoplehubPascalCaseFields() {
+        JsonNode node = details("""
+            [{"Device":"Scarlett","PresenceText":"Home","State":"Active","TitleId":"750323071",
+              "IsPrimary":false,"IsGame":false,"RichPresenceText":null},
+             {"Device":"Scarlett","PresenceText":"Some Game","State":"Active","TitleId":"2000000001",
+              "IsPrimary":true,"IsGame":true,"RichPresenceText":null},
+             {"Device":"WindowsOneCore","PresenceText":"Online","State":"Active","TitleId":"704208617",
+              "IsPrimary":false,"IsGame":false,"RichPresenceText":null}]
+            """);
+
+        assertThat(XboxPresenceDetails.activeTitles(node, Set.of()))
+            .containsExactly(new XboxActiveTitle("2000000001", "Some Game"));
+    }
+
+    @Test
+    void richPresenceSuffixIsDroppedFromTheTitleName() {
+        JsonNode node = details("""
+            [{"PresenceText":"Some Game - Exploring the beach","State":"Active","TitleId":"2000000001",
+              "IsPrimary":true,"IsGame":true,"RichPresenceText":"Exploring the beach"},
+             {"presenceText":"Other - Game","state":"Active","titleId":"2000000002",
+              "isPrimary":false,"isGame":true,"richPresenceText":""}]
+            """);
+
+        assertThat(XboxPresenceDetails.activeTitles(node, Set.of()))
+            .containsExactly(new XboxActiveTitle("2000000001", "Some Game"),
+                new XboxActiveTitle("2000000002", "Other - Game"));
+    }
 }
