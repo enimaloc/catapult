@@ -328,6 +328,32 @@ class XboxRealtimePresenceTest {
     }
 
     @Test
+    void friendSocketFramesAreRecordedForTheDebuggedMember() {
+        UUID a = UUID.randomUUID();
+        manager.recordFriendFrame(a, false, "[3,40,{}]");
+        verify(debugRecorder, never()).record(any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any());
+
+        when(debugMembers.modeOf(a)).thenReturn(Optional.of(new DebugMemberRegistry.DebugMode(a, false)));
+        manager.recordFriendFrame(a, true, "[1,1,\"https://userpresence.xboxlive.com/users/xuid(1)/richpresence\"]");
+        manager.recordFriendFrame(a, true, "[2,2,40]");
+        manager.recordFriendFrame(a, false, "[1,1,0,40,{}]");
+        manager.recordFriendFrame(a, false, "[3,40,{}]");
+        manager.recordFriendClose(a, XboxFriendConnection.CloseCause.IDLE);
+
+        for (String[] expected : new String[][] {{"OUT", "rta.friend.subscribe"}, {"OUT", "rta.friend.unsubscribe"},
+            {"IN", "rta.friend.ack"}, {"IN", "rta.friend.event"}, {"IN", "rta.friend.closed"}}) {
+            verify(debugRecorder).record(org.mockito.ArgumentMatchers.eq(a),
+                org.mockito.ArgumentMatchers.eq(Direction.valueOf(expected[0])), any(),
+                org.mockito.ArgumentMatchers.eq(expected[1]), org.mockito.ArgumentMatchers.eq(false),
+                org.mockito.ArgumentMatchers.eq("xbox"));
+        }
+        org.mockito.ArgumentCaptor<RawExchange> raw = org.mockito.ArgumentCaptor.forClass(RawExchange.class);
+        verify(debugRecorder).record(org.mockito.ArgumentMatchers.eq(a), any(), raw.capture(),
+            org.mockito.ArgumentMatchers.eq("rta.friend.closed"), org.mockito.ArgumentMatchers.anyBoolean(), any());
+        assertThat(new String(raw.getValue().responseBody(), java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("IDLE");
+    }
+
+    @Test
     void framesAreNamedByTheirType() {
         assertThat(XboxRealtimePresence.operationOf("[1,1,0,42,{}]")).isEqualTo("rta.ack");
         assertThat(XboxRealtimePresence.operationOf("[1,1,1015,\"refused\"]")).isEqualTo("rta.ack.refused");

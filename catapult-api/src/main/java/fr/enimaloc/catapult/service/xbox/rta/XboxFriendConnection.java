@@ -34,11 +34,31 @@ public class XboxFriendConnection {
 
     public enum CloseCause { REMOTE_CLOSE, ERROR, IDLE }
 
+    /**
+     * Hears the socket's frames with the followed members each one concerns: a subscription, its answer and its
+     * events concern one member; any other frame, and the socket's end, concern every member followed then.
+     */
+    public interface MemberTap {
+        MemberTap NONE = new MemberTap() {
+            @Override
+            public void frame(Set<UUID> members, boolean sent, String text) {
+            }
+
+            @Override
+            public void closed(Set<UUID> members, CloseCause cause) {
+            }
+        };
+
+        void frame(Set<UUID> members, boolean sent, String text);
+
+        void closed(Set<UUID> members, CloseCause cause);
+    }
+
     private final XboxRtaConnection.Opener opener;
     private final ScheduledExecutorService scheduler;
     private final Duration pingInterval;
     private final Consumer<CloseCause> onClosed;
-    private final XboxRtaConnection.FrameTap tap;
+    private final MemberTap tap;
     private final Function<UUID, Optional<XboxPresenceState>> states;
     private final Set<String> excludedTitleIds;
 
@@ -56,7 +76,7 @@ public class XboxFriendConnection {
     private volatile ScheduledFuture<?> pingTask;
 
     public XboxFriendConnection(XboxRtaConnection.Opener opener, ScheduledExecutorService scheduler,
-                                Duration pingInterval, Consumer<CloseCause> onClosed, XboxRtaConnection.FrameTap tap,
+                                Duration pingInterval, Consumer<CloseCause> onClosed, MemberTap tap,
                                 Function<UUID, Optional<XboxPresenceState>> states, Set<String> excludedTitleIds) {
         this.opener = opener;
         this.scheduler = scheduler;
@@ -109,7 +129,7 @@ public class XboxFriendConnection {
         pending.values().removeIf(userId::equals);
         Long subscriptionId = subscriptions.remove(userId);
         if (subscriptionId != null) {
-            send("[2," + sequences.incrementAndGet() + "," + subscriptionId + "]");
+            send(userId, "[2," + sequences.incrementAndGet() + "," + subscriptionId + "]");
         }
     }
 
@@ -130,16 +150,16 @@ public class XboxFriendConnection {
     private void subscribe(UUID userId, String xuid) {
         int sequence = sequences.incrementAndGet();
         pending.put(sequence, userId);
-        send(RtaFrames.subscribe(sequence, RtaFrames.richPresenceResource(xuid)));
+        send(userId, RtaFrames.subscribe(sequence, RtaFrames.richPresenceResource(xuid)));
     }
 
-    private void send(String frame) {
+    private void send(UUID userId, String frame) {
         WebSocket ws = socket;
         if (ws == null || closed.get()) {
             return;
         }
         try {
-            tap.sent(frame);
+            tap.frame(Set.of(userId), true, frame);
         } catch (RuntimeException e) {
             log.debug("RTA frame tap failed: {}", e.toString());
         }
@@ -177,6 +197,20 @@ public class XboxFriendConnection {
         }
     }
 
+    /** The followed members a received frame concerns, read before {@link #handle} settles the subscription. */
+    private Set<UUID> concerned(String text) {
+        UUID one = switch (RtaFrames.parse(text)) {
+            case RtaFrames.SubscribeAck ack -> pending.get(ack.sequence());
+            case RtaFrames.Event event -> subscriptions.entrySet().stream()
+                .filter(entry -> entry.getValue() == event.subscriptionId())
+                .map(Map.Entry::getKey)
+                .findFirst()
+                .orElse(null);
+            default -> null;
+        };
+        return one != null ? Set.of(one) : followed();
+    }
+
     private void store(UUID userId, JsonNode data) {
         states.apply(userId).ifPresent(state -> RichPresencePayload.store(state, data, excludedTitleIds, "rta-friend"));
     }
@@ -198,6 +232,11 @@ public class XboxFriendConnection {
     private void end(CloseCause cause) {
         if (closed.compareAndSet(false, true)) {
             shutdown();
+            try {
+                tap.closed(followed(), cause);
+            } catch (RuntimeException e) {
+                log.debug("RTA frame tap failed: {}", e.toString());
+            }
             onClosed.accept(cause);
         }
     }
@@ -230,7 +269,7 @@ public class XboxFriendConnection {
                 buffer.setLength(0);
                 if (!closed.get()) {
                     try {
-                        tap.received(text);
+                        tap.frame(concerned(text), false, text);
                     } catch (RuntimeException e) {
                         log.debug("RTA frame tap failed: {}", e.toString());
                     }

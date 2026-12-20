@@ -128,4 +128,26 @@ class XboxFriendPresenceTest {
 
         assertThat(built).isEmpty();
     }
+
+    @Test
+    void friendFrames_goToTheFollowedMembersDebugLog() {
+        when(realtime.membersIn(XboxPresenceVariant.FRIEND)).thenReturn(Map.of(a, "111"));
+        XboxFriendConnection.MemberTap[] tap = new XboxFriendConnection.MemberTap[1];
+        XboxFriendPresence presence = new XboxFriendPresence(realtime, users, tokenService, siteRole,
+            friend.getId().toString());
+        presence.connectionFactory = (onClosed, memberTap) -> {
+            tap[0] = memberTap;
+            return mock(XboxFriendConnection.class);
+        };
+
+        presence.reconcile();
+        tap[0].frame(Set.of(a), true, "[1,1,\"uri\"]");
+        tap[0].frame(Set.of(a, b), false, "[4]");
+        tap[0].closed(Set.of(a), XboxFriendConnection.CloseCause.IDLE);
+
+        verify(realtime).recordFriendFrame(a, true, "[1,1,\"uri\"]");
+        verify(realtime).recordFriendFrame(a, false, "[4]");
+        verify(realtime).recordFriendFrame(b, false, "[4]");
+        verify(realtime).recordFriendClose(a, XboxFriendConnection.CloseCause.IDLE);
+    }
 }

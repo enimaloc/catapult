@@ -293,6 +293,33 @@ public class XboxRealtimePresence {
         }
     }
 
+    /**
+     * Records a frame of the friend account's socket that concerns the member, in their debug log while they are in
+     * debug mode: {@code rta.friend.subscribe} / {@code rta.friend.unsubscribe} sent, then the answers and events
+     * named as on the member's own socket, under {@code rta.friend.}.
+     */
+    public void recordFriendFrame(UUID userId, boolean sent, String text) {
+        String operation = sent
+            ? (text.startsWith("[2,") ? "rta.friend.unsubscribe" : "rta.friend.subscribe")
+            : "rta.friend." + operationOf(text).substring("rta.".length());
+        recordFrame(userId, sent ? Direction.OUT : Direction.IN, operation, text);
+    }
+
+    /** Records in the member's debug log that the friend account's socket ended, and why. */
+    public void recordFriendClose(UUID userId, XboxFriendConnection.CloseCause cause) {
+        recordFrame(userId, Direction.IN, "rta.friend.closed", cause.name());
+    }
+
+    private void recordFrame(UUID userId, Direction direction, String operation, String text) {
+        if (debugMembers.modeOf(userId).isEmpty()) {
+            return;
+        }
+        byte[] body = text.getBytes(StandardCharsets.UTF_8);
+        RawExchange raw = new RawExchange(clock.instant(), "WS", XboxRtaConnection.RTA_URI, null,
+            direction == Direction.OUT ? body : null, null, null, direction == Direction.IN ? body : null, null, 0);
+        debugRecorder.record(userId, direction, raw, operation, false, "xbox");
+    }
+
     /** Records the member's frames in their debug log while they are in debug mode. */
     private XboxRtaConnection.FrameTap debugTap(UUID userId) {
         return new XboxRtaConnection.FrameTap() {
@@ -310,12 +337,7 @@ public class XboxRealtimePresence {
                 if (debugMembers.modeOf(userId).isEmpty()) {
                     return;
                 }
-                String operation = operationOf.get();
-                byte[] body = text.getBytes(StandardCharsets.UTF_8);
-                RawExchange raw = new RawExchange(clock.instant(), "WS", XboxRtaConnection.RTA_URI, null,
-                    direction == Direction.OUT ? body : null, null, null, direction == Direction.IN ? body : null,
-                    null, 0);
-                debugRecorder.record(userId, direction, raw, operation, false, "xbox");
+                recordFrame(userId, direction, operationOf.get(), text);
             }
         };
     }

@@ -37,6 +37,8 @@ class XboxFriendConnectionTest {
     private final ScheduledExecutorService scheduler = mock(ScheduledExecutorService.class);
     private final Map<UUID, XboxPresenceState> states = new HashMap<>();
     private final List<XboxFriendConnection.CloseCause> closes = new ArrayList<>();
+    /** What the member tap heard: who, sent or received, the frame (or the close cause). */
+    private final List<String> heard = new ArrayList<>();
     private WebSocket.Listener listener;
     private String authorization;
     private XboxFriendConnection connection;
@@ -55,7 +57,17 @@ class XboxFriendConnectionTest {
             authorization = auth;
             listener = l;
             return CompletableFuture.completedFuture(socket);
-        }, scheduler, Duration.ofSeconds(60), closes::add, XboxRtaConnection.FrameTap.NONE,
+        }, scheduler, Duration.ofSeconds(60), closes::add, new XboxFriendConnection.MemberTap() {
+            @Override
+            public void frame(Set<UUID> members, boolean sent, String text) {
+                heard.add(names(members) + (sent ? " > " : " < ") + text);
+            }
+
+            @Override
+            public void closed(Set<UUID> members, XboxFriendConnection.CloseCause cause) {
+                heard.add(names(members) + " closed " + cause);
+            }
+        },
             id -> Optional.ofNullable(states.get(id)), Set.of());
         connection.start(FRIEND);
         listener.onOpen(socket);
@@ -65,6 +77,11 @@ class XboxFriendConnectionTest {
         XboxPresenceState state = new XboxPresenceState();
         state.markHealthy();
         return state;
+    }
+
+    private String names(Set<UUID> members) {
+        return members.stream().map(id -> id.equals(a) ? "a" : id.equals(b) ? "b" : "?").sorted()
+            .collect(java.util.stream.Collectors.joining(","));
     }
 
     private void receive(String text) {
@@ -131,5 +148,36 @@ class XboxFriendConnectionTest {
         assertThat(connection.followed()).doesNotContain(a);
         connection.follow(a, "111");
         verify(socket).sendText(RtaFrames.subscribe(2, RtaFrames.richPresenceResource("111")), true);
+    }
+
+    @Test
+    void memberTap_hearsEachFrameWithTheMemberItConcerns() {
+        connection.follow(a, "111");
+        connection.follow(b, "222");
+        receive("[1,1,0,40,{}]");
+        receive("[1,2,0,41,{}]");
+        receive("[3,41,{\"presenceState\":\"Offline\"}]");
+        receive("[4]");
+        connection.unfollow(a);
+
+        assertThat(heard).containsExactly(
+            "a > " + RtaFrames.subscribe(1, RtaFrames.richPresenceResource("111")),
+            "b > " + RtaFrames.subscribe(2, RtaFrames.richPresenceResource("222")),
+            "a < [1,1,0,40,{}]",
+            "b < [1,2,0,41,{}]",
+            "b < [3,41,{\"presenceState\":\"Offline\"}]",
+            "a,b < [4]",
+            "a > [2,3,40]");
+    }
+
+    @Test
+    void memberTap_hearsTheSocketCloseForEveryFollowedMember() {
+        connection.follow(a, "111");
+        connection.follow(b, "222");
+        heard.clear();
+
+        listener.onClose(socket, 1000, "bye");
+
+        assertThat(heard).containsExactly("a,b closed REMOTE_CLOSE");
     }
 }

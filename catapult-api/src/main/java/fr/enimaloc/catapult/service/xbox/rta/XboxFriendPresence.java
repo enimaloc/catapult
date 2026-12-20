@@ -55,7 +55,7 @@ public class XboxFriendPresence {
 
     /** Builds the friend socket; tests swap in mocks. */
     interface ConnectionFactory {
-        XboxFriendConnection create(Consumer<XboxFriendConnection.CloseCause> onClosed, XboxRtaConnection.FrameTap tap);
+        XboxFriendConnection create(Consumer<XboxFriendConnection.CloseCause> onClosed, XboxFriendConnection.MemberTap tap);
     }
 
     ConnectionFactory connectionFactory = (onClosed, tap) -> new XboxFriendConnection(
@@ -132,6 +132,21 @@ public class XboxFriendPresence {
         members.forEach(connection::follow);
     }
 
+    /** Writes the socket's frames in the debug log of each member they concern (the realtime presence checks the mode). */
+    private XboxFriendConnection.MemberTap debugTap() {
+        return new XboxFriendConnection.MemberTap() {
+            @Override
+            public void frame(Set<UUID> members, boolean sent, String text) {
+                members.forEach(userId -> realtime.recordFriendFrame(userId, sent, text));
+            }
+
+            @Override
+            public void closed(Set<UUID> members, XboxFriendConnection.CloseCause cause) {
+                members.forEach(userId -> realtime.recordFriendClose(userId, cause));
+            }
+        };
+    }
+
     private boolean open(Instant now) {
         Optional<XboxUserTokenService.XstsSession> session;
         Optional<Instant> expiry;
@@ -151,7 +166,7 @@ public class XboxFriendPresence {
             return false;
         }
         XboxFriendConnection[] self = new XboxFriendConnection[1];
-        connection = connectionFactory.create(cause -> onClosed(self[0], cause), XboxRtaConnection.FrameTap.NONE);
+        connection = connectionFactory.create(cause -> onClosed(self[0], cause), debugTap());
         self[0] = connection;
         renewAt = expiry.map(at -> at.minus(XboxUserTokenService.RENEW_BEFORE_EXPIRY)).orElse(null);
         connection.start(session.get());
