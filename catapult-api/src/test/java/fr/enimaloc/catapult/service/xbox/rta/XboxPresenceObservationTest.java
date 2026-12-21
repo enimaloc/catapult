@@ -46,6 +46,17 @@ class XboxPresenceObservationTest {
     private final Map<String, List<String>> samples = new java.util.HashMap<>();
     private final Map<String, List<String>> suspensions = new java.util.HashMap<>();
     private XboxPresenceObservation observation;
+    private final MutableClock clock = new MutableClock(T0);
+
+    /** A clock the tests move by hand. */
+    static final class MutableClock extends Clock {
+        private Instant now;
+        MutableClock(Instant now) { this.now = now; }
+        void advance(java.time.Duration by) { now = now.plus(by); }
+        @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(java.time.ZoneId zone) { return this; }
+        @Override public Instant instant() { return now; }
+    }
 
     @BeforeEach
     void setUp() {
@@ -59,8 +70,7 @@ class XboxPresenceObservationTest {
             socketStates.add(i.getArgument(0));
             return socket;
         });
-        observation = new XboxPresenceObservation(realtime, tokens, reader, friend, oauth,
-                Clock.fixed(T0, ZoneOffset.UTC));
+        observation = new XboxPresenceObservation(realtime, tokens, reader, friend, oauth, clock);
     }
 
     private ObservationSink sink(String variant) {
@@ -183,14 +193,66 @@ class XboxPresenceObservationTest {
     }
 
     @Test
-    void theEffectiveVariantIsNeverSuspended() {
+    void theEffectiveVariantAsksToBeSuspendedToo() {
         when(reader.read(any(), any(), any())).thenReturn(new XboxPresenceReader.Read.RateLimited());
         start("control", true);
 
         observation.sampleAll();
 
-        assertThat(suspensions).doesNotContainKey("control");
+        // its sink suspends the whole observation of the member: the shadow must not cost the live its calls
+        assertThat(suspensions.get("control")).containsExactly("xbox.rate-limited");
         assertThat(samples.get("control")).hasSize(1);
+    }
+
+    @Test
+    void aClosedSocketIsNotOpenedAgainBeforeItsBackoff() {
+        when(reader.read(any(), any(), any())).thenReturn(new XboxPresenceReader.Read.Titles(List.of()));
+        ArgumentCaptor<Consumer<XboxRtaConnection.CloseCause>> onClosed = ArgumentCaptor.forClass(Consumer.class);
+        start("enabled", false);
+        verify(realtime).observationConnection(any(), onClosed.capture(), any(), anyBoolean());
+        when(sockets.getFirst().closed()).thenReturn(true);
+        onClosed.getValue().accept(XboxRtaConnection.CloseCause.ERROR);
+
+        observation.sampleAll();
+        clock.advance(java.time.Duration.ofSeconds(29));
+        observation.sampleAll();
+        assertThat(sockets).hasSize(1);
+
+        clock.advance(java.time.Duration.ofSeconds(1));
+        observation.sampleAll();
+        assertThat(sockets).hasSize(2);
+    }
+
+    @Test
+    void repeatedSocketRefusals_suspend() {
+        when(reader.read(any(), any(), any())).thenReturn(new XboxPresenceReader.Read.Titles(List.of()));
+        start("richpresence", false);
+        for (int i = 0; i < 3; i++) {
+            ArgumentCaptor<Consumer<XboxRtaConnection.CloseCause>> onClosed = ArgumentCaptor.forClass(Consumer.class);
+            verify(realtime, times(i + 1)).observationConnection(any(), onClosed.capture(), any(), anyBoolean());
+            when(sockets.get(i).closed()).thenReturn(true);
+            onClosed.getAllValues().get(i).accept(XboxRtaConnection.CloseCause.ACK_ERROR);
+            clock.advance(java.time.Duration.ofMinutes(15));
+            observation.sampleAll();
+        }
+
+        assertThat(suspensions.get("richpresence")).containsExactly("xbox.rta-refused");
+    }
+
+    @Test
+    void aSampleDuringTheStart_opensASingleSocket() {
+        when(reader.read(any(), any(), any())).thenReturn(new XboxPresenceReader.Read.Titles(List.of()));
+        // the sampler ticks while start is opening the socket
+        doAnswer(i -> {
+            XboxRtaConnection socket = mock(XboxRtaConnection.class);
+            sockets.add(socket);
+            if (sockets.size() == 1) observation.sampleAll();
+            return socket;
+        }).when(realtime).observationConnection(any(), any(), any(), anyBoolean());
+
+        start("enabled", false);
+
+        assertThat(sockets).hasSize(1);
     }
 
     @Test
@@ -216,6 +278,7 @@ class XboxPresenceObservationTest {
         verify(realtime).observationConnection(any(), onClosed.capture(), any(), anyBoolean());
         when(sockets.getFirst().closed()).thenReturn(true);
         onClosed.getValue().accept(XboxRtaConnection.CloseCause.ERROR);
+        clock.advance(java.time.Duration.ofSeconds(30));
 
         observation.sampleAll();
 

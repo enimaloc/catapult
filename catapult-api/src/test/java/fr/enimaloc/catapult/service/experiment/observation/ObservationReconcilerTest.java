@@ -232,6 +232,22 @@ class ObservationReconcilerTest {
     }
 
     @Test
+    void effectiveSuspend_suspendsEveryObserverOfTheExperiment() {
+        ExperimentObservation friend = observe(XBOX, "friend");
+        ExperimentObservation peoplehub = observe(XBOX, "peoplehub");
+        observe(OTHER, "b");
+        reconciler.reconcile();
+
+        // the effective variant's shadow hit a 429: nothing of this experiment may keep calling for the member
+        xbox.sinks.get("enabled").suspend("xbox.rate-limited");
+
+        verify(service).suspend(friend.getId(), "xbox.rate-limited");
+        verify(service).suspend(peoplehub.getId(), "xbox.rate-limited");
+        assertThat(xbox.stopped).containsExactlyInAnyOrder("enabled", "friend", "peoplehub");
+        assertThat(other.stopped).isEmpty();
+    }
+
+    @Test
     void suspendedObservationIsNotStarted() {
         ExperimentObservation friend = observe(XBOX, "friend");
         friend.setSuspendedReason("xbox.auth");

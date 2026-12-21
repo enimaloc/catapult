@@ -22,6 +22,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -62,6 +63,12 @@ public class XboxPresenceObservation implements ObservableExperiment {
         new MetricDefinition("overhang", "admin.observations.metric.overhang", "s", SUM, true),
         new MetricDefinition("unavailable", "admin.observations.metric.unavailable", "", SUM, true));
 
+    /** As the member's own socket: a lost observation socket waits 30 s, doubling up to 15 min, before it reopens. */
+    static final Duration FIRST_BACKOFF = Duration.ofSeconds(30);
+    static final Duration MAX_BACKOFF = Duration.ofMinutes(15);
+    /** Refused subscriptions in a row after which the variant is suspended: its session is refused for RTA. */
+    static final int MAX_REFUSALS = 3;
+
     private record Key(UUID userId, String variantKey) {}
 
     /** One variant running for one member; touched by the sampling thread and the reconcile, so synchronized. */
@@ -76,6 +83,12 @@ public class XboxPresenceObservation implements ObservableExperiment {
         XboxRtaConnection connection;
         boolean friendFollowed;
         boolean stopped;
+        /** When a closed socket may be opened again; null while none closed. */
+        java.time.Instant reopenAt;
+        Duration backoff = FIRST_BACKOFF;
+        /** Closes in a row on a refused subscription; reset once the socket is healthy. */
+        int refusals;
+        boolean refusalReported;
 
         Run(UserAccount member, ObservedVariant observed, ObservationSink sink, Clock clock) {
             this.member = member;
@@ -150,10 +163,16 @@ public class XboxPresenceObservation implements ObservableExperiment {
         Key key = new Key(member.getId(), variant.variantKey());
         stop(key.userId(), key.variantKey());
         Run run = new Run(member, variant, sink, clock);
-        runs.put(key, run);
+        // opened before the sampler can see it: a tick in between would open a second socket
         synchronized (run) {
-            open(run);
+            try {
+                open(run);
+            } catch (RuntimeException e) {
+                close(run);
+                throw e;
+            }
         }
+        runs.put(key, run);
     }
 
     @Override
@@ -161,14 +180,19 @@ public class XboxPresenceObservation implements ObservableExperiment {
         Run run = runs.remove(new Key(userId, variantKey));
         if (run == null) return;
         synchronized (run) {
-            run.stopped = true;
-            if (run.connection != null) {
-                run.connection.close();
-                run.connection = null;
-            }
-            if (run.friendFollowed) {
-                friend.unfollow(userId);
-            }
+            close(run);
+        }
+    }
+
+    private void close(Run run) {
+        run.stopped = true;
+        if (run.connection != null) {
+            run.connection.close();
+            run.connection = null;
+        }
+        if (run.friendFollowed) {
+            friend.unfollow(run.member.getId());
+            run.friendFollowed = false;
         }
     }
 
@@ -192,8 +216,13 @@ public class XboxPresenceObservation implements ObservableExperiment {
     private void onClosed(Run run, XboxRtaConnection connection, XboxRtaConnection.CloseCause cause) {
         realtime.recordObservedClose(run.member.getId(), run.variantKey, cause.name());
         synchronized (run) {
-            // opened again at the next sample
-            if (run.connection == connection) run.connection = null;
+            if (run.connection != connection) return;
+            // opened again at a later sample, once its backoff is over
+            run.connection = null;
+            run.reopenAt = clock.instant().plus(run.backoff);
+            Duration doubled = run.backoff.multipliedBy(2);
+            run.backoff = doubled.compareTo(MAX_BACKOFF) > 0 ? MAX_BACKOFF : doubled;
+            if (cause == XboxRtaConnection.CloseCause.ACK_ERROR) run.refusals++;
         }
     }
 
@@ -227,7 +256,17 @@ public class XboxPresenceObservation implements ObservableExperiment {
     }
 
     private void sample(Run run) {
-        if (run.state != null && (run.connection == null || run.connection.closed())) {
+        if (run.state != null && run.state.healthy()) {
+            run.backoff = FIRST_BACKOFF;
+            run.refusals = 0;
+        }
+        if (run.refusals >= MAX_REFUSALS) {
+            if (!run.refusalReported) {
+                run.refusalReported = true;
+                run.sink.suspend("xbox.rta-refused");
+            }
+        } else if (run.state != null && run.connection == null
+                && (run.reopenAt == null || !clock.instant().isBefore(run.reopenAt))) {
             open(run);
         }
         Optional<XboxUserTokenService.XstsSession> session = tokens.getToken(run.member);
@@ -239,7 +278,7 @@ public class XboxPresenceObservation implements ObservableExperiment {
         payload.put("source", seen.available() ? seen.source() : "unavailable");
         payload.put("available", seen.available());
         run.sink.sample(JSON.writeValueAsString(payload));
-        if (run.effective) return;
+        // the effective variant's sink suspends its whole observation: its shadow must not cost the live its calls
         switch (seen.failure()) {
             case XboxPresenceReader.Read.RateLimited r -> run.sink.suspend("xbox.rate-limited");
             case XboxPresenceReader.Read.Refused r -> run.sink.suspend("xbox.auth");

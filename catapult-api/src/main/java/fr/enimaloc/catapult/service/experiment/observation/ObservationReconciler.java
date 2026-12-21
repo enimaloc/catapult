@@ -174,9 +174,17 @@ public class ObservationReconciler {
             @Override
             public void suspend(String reason) {
                 if (observationId == null) {
-                    // the effective variant runs the member's live: only its observers can be suspended
-                    log.warn("Effective variant {} of {} asked to be suspended ({}), ignored",
+                    // the effective variant's shadow runs only for its observers: suspending them all stops it too,
+                    // so it no longer spends the member's calls (a 429 there would skip the member's own detection)
+                    log.info("Effective variant {} of {} suspended ({}): its observations are suspended",
                             r.variantKey(), r.experimentKey(), reason);
+                    for (Running other : Set.copyOf(running.keySet())) {
+                        Wanted w = running.get(other);
+                        if (w == null || !other.userId().equals(r.userId())
+                                || !other.experimentKey().equals(r.experimentKey())) continue;
+                        if (w.observationId() != null) service.suspend(w.observationId(), reason);
+                        stop(other);
+                    }
                     return;
                 }
                 service.suspend(observationId, reason);
