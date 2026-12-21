@@ -1,14 +1,16 @@
 package fr.enimaloc.catapult.api.admin;
 
 import fr.enimaloc.catapult.api.ApiPaths;
+import fr.enimaloc.catapult.api.error.ApiProblem;
 import fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto;
+import fr.enimaloc.catapult.common.error.ErrorCode;
 import fr.enimaloc.catapult.service.experiment.observation.ExperimentObservationService;
 import fr.enimaloc.catapult.service.experiment.observation.MemberObservationAdmin;
 import fr.enimaloc.catapult.service.experiment.observation.ObservationRefusedException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -78,8 +80,9 @@ public class ApiAdminMemberObservationController {
         service.setEffective(id, experimentKey, body.variantId());
     }
 
+    /** A refusal is a 409 problem whose {@code reason} is the message key the admin page shows. */
     @ExceptionHandler(ObservationRefusedException.class)
-    public ResponseEntity<Map<String, String>> refused(ObservationRefusedException e) {
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("reason", e.reason()));
+    public ProblemDetail refused(ObservationRefusedException e) {
+        return new ApiProblem(ErrorCode.CONFLICT, "Observation refused", Map.of("reason", e.reason())).getBody();
     }
 }
