@@ -305,7 +305,33 @@ public class XboxRealtimePresence {
         recordFrame(userId, sent ? Direction.OUT : Direction.IN, operation, text);
     }
 
+    /**
+     * A socket for an experiment observation: it feeds {@code state}, a state of the observation's own, never the
+     * member's (which {@link #stateFor} serves to the detection).
+     */
+    XboxRtaConnection observationConnection(XboxPresenceState state, Consumer<XboxRtaConnection.CloseCause> onClosed,
+                                            XboxRtaConnection.FrameTap tap, boolean richPresence) {
+        return connectionFactory.create(state, onClosed, tap, richPresence);
+    }
+
+    /**
+     * Records a frame of an observation's socket in the member's debug log while they are in debug mode, under
+     * {@code rta.observe.<variant>.}: {@code subscribe} sent, then the answers and events as on their own socket.
+     */
+    public void recordObservedFrame(UUID userId, String variantKey, boolean sent, String text) {
+        String prefix = "rta.observe." + variantKey + ".";
+        String operation = sent
+            ? prefix + (text.startsWith("[2,") ? "unsubscribe" : "subscribe")
+            : prefix + operationOf(text).substring("rta.".length());
+        recordFrame(userId, sent ? Direction.OUT : Direction.IN, operation, text);
+    }
+
     /** Records in the member's debug log that the friend account's socket ended, and why. */
+    /** Records that an observation's socket ended, under {@code rta.observe.<variant>.closed}. */
+    public void recordObservedClose(UUID userId, String variantKey, String cause) {
+        recordFrame(userId, Direction.IN, "rta.observe." + variantKey + ".closed", cause);
+    }
+
     public void recordFriendClose(UUID userId, XboxFriendConnection.CloseCause cause) {
         recordFrame(userId, Direction.IN, "rta.friend.closed", cause.name());
     }

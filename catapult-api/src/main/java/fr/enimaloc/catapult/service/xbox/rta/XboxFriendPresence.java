@@ -147,19 +147,28 @@ public class XboxFriendPresence {
         };
     }
 
-    private boolean open(Instant now) {
-        Optional<XboxUserTokenService.XstsSession> session;
-        Optional<Instant> expiry;
+    /** The friend account's Xbox session, and when it expires (unknown: empty). */
+    record FriendSession(XboxUserTokenService.XstsSession session, Optional<Instant> expiry) {}
+
+    /** The friend account's session; empty without a friend account or a usable token. */
+    Optional<FriendSession> friendSession() {
         if (friendMinecraftAccountId.isPresent()) {
             Optional<MinecraftTokenService.XboxLiveSession> live = minecraftTokens == null ? Optional.empty()
                 : minecraftTokens.xboxLiveSession(friendMinecraftAccountId.get());
-            session = live.map(MinecraftTokenService.XboxLiveSession::session);
-            expiry = live.map(MinecraftTokenService.XboxLiveSession::notAfter);
-        } else {
-            Optional<UserAccount> friend = users.findById(friendAccountId.orElseThrow());
-            session = friend.flatMap(tokenService::getToken);
-            expiry = friend.flatMap(account -> tokenService.expiryOf(account.getId()));
+            return live.map(l -> new FriendSession(l.session(), Optional.ofNullable(l.notAfter())));
         }
+        if (friendAccountId.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<UserAccount> friend = users.findById(friendAccountId.get());
+        return friend.flatMap(tokenService::getToken)
+            .map(session -> new FriendSession(session, friend.flatMap(account -> tokenService.expiryOf(account.getId()))));
+    }
+
+    private boolean open(Instant now) {
+        Optional<FriendSession> friend = friendSession();
+        Optional<XboxUserTokenService.XstsSession> session = friend.map(FriendSession::session);
+        Optional<Instant> expiry = friend.flatMap(FriendSession::expiry);
         if (session.isEmpty()) {
             log.warn("The Catapult friend account has no usable Xbox session: the friend variant stays on /devices");
             scheduleRetry(now);
