@@ -156,6 +156,8 @@ public class AdminTabsFragmentController {
             model.addAttribute("exchanges", exchanges);
             model.addAttribute("services", services == null ? List.of() : services);
             model.addAttribute("filter", filter);
+            model.addAttribute("observations",
+                    state != null && state.active() ? apiService.memberObservations(id) : null);
             return "pages/admin-tab/member-debug :: content";
         });
     }

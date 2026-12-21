@@ -28,6 +28,9 @@ public record MemberObservationsDto(List<ExperimentEntry> experiments) {
     /** {@code best}: the metric keys where this variant has the best value. */
     public record RowDto(String variantKey, boolean effective, Map<String, Double> values, Set<String> best) {}
 
+    /** catapult-api's 409 for an observation it refuses: {@code reason} is the i18n key that says why. */
+    public record Refusal(String reason) {}
+
     /** The variant an admin makes the member's effective one. */
     public record EffectiveVariantRequest(UUID variantId) {}
 }

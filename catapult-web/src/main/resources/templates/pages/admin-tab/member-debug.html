@@ -3,6 +3,7 @@
 <!--/*@thymesVar id="exchanges" type="fr.enimaloc.catapult.common.dto.admin.AdminPage<fr.enimaloc.catapult.common.dto.admin.DebugExchangeSummaryDto>"*/-->
 <!--/*@thymesVar id="services" type="java.util.List<java.lang.String>"*/-->
 <!--/*@thymesVar id="filter" type="fr.enimaloc.catapult.service.DebugExchangeFilter"*/-->
+<!--/*@thymesVar id="observations" type="fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto"*/-->
 <!--/*
   A debugged member's recorded exchanges (#members/{id}/debug): the mode's state, the filters (service, direction,
   outcome, period, status, duration, method, text, grouped calls), one page of exchanges, and a dialog an exchange opens in. The filters and the page travel in the
@@ -10,6 +11,10 @@
   "all": mdui-select never selects an item whose value is blank. "En direct" reloads the first page as exchanges are
   stored (DebugExchangeRecorded on the page's live stream); paused, or on another page, the refresh button counts them. The dialog's texts come
   from the exchange JSON, by textContent only. Driven by admin-member-debug.js.
+  While the mode is on, [data-observations] lists the experiments that can be observed on the member: the effective
+  variant (a native select), a box per other variant, a suspended one's Resume, and the comparison table (one row per
+  variant, one column per metric the experiment defines, its best values marked). Driven by
+  admin-member-observations.js, which swaps the whole section after each action.
 */-->
 <div th:fragment="content" class="admin-view admin-debug" th:with="name=${member.twitchUsername() ?: '—'}"
      th:attr="data-debug-member=${member.id()},data-debug-count=${debugState == null ? 0 : debugState.exchangeCount()},
@@ -44,6 +49,65 @@
             <mdui-chip icon="videocam" th:text="#{admin.debug.replay(${#numbers.formatInteger(debugState.replayRate() * 100, 1)})}">replay</mdui-chip>
             <span th:text="#{admin.debug.count(${debugState.exchangeCount()})}">n</span>
         </mdui-card>
+
+        <section class="admin-observations" data-observations th:if="${observations != null}">
+            <h3 th:text="#{admin.observations.title}">Expériences observées</h3>
+            <p th:if="${observations.experiments().isEmpty()}" th:text="#{admin.observations.none}">none</p>
+            <mdui-card th:each="e : ${observations.experiments()}" variant="outlined" class="admin-observations-experiment"
+                       data-observation-experiment th:attr="data-experiment=${e.key()}"
+                       th:with="active=${e.status() == 'ACTIVE'}">
+                <div class="admin-observations-head">
+                    <strong th:text="${e.key()}">xbox.realtime-presence</strong>
+                    <mdui-chip th:text="${e.status()}">ACTIVE</mdui-chip>
+                </div>
+                <p th:unless="${active}" th:text="#{admin.observations.inactive}">inactive</p>
+                <label class="admin-observations-effective">
+                    <span th:text="#{admin.observations.effective}">Variante effective</span>
+                    <select data-observation-effective th:disabled="${!active}">
+                        <option value="" th:if="${e.effectiveVariant() == null}" selected th:text="#{admin.observations.effective.none}">—</option>
+                        <option th:each="v : ${e.variants()}" th:value="${v.variantId()}" th:selected="${v.effective()}"
+                                th:text="${v.key()}">variant</option>
+                    </select>
+                </label>
+                <div class="admin-observations-variants">
+                    <th:block th:each="v : ${e.variants()}" th:unless="${v.effective()}">
+                        <mdui-checkbox data-observation-variant th:value="${v.key()}" th:checked="${v.observed()}"
+                                       th:disabled="${!active}" th:text="${v.key()}">variant</mdui-checkbox>
+                        <th:block th:if="${v.suspendedReason() != null}">
+                            <mdui-chip icon="pause"
+                                       th:text="${#messages.msgOrNull('admin.observations.suspended.' + v.suspendedReason()) ?: v.suspendedReason()}">suspended</mdui-chip>
+                            <mdui-button variant="text" data-observation-resume th:attr="data-variant=${v.key()}"
+                                         th:text="#{admin.observations.resume}">Reprendre</mdui-button>
+                        </th:block>
+                    </th:block>
+                </div>
+                <th:block th:with="c=${e.comparison()}">
+                    <p th:if="${c != null && c.failure() != null}"
+                       th:text="${#messages.msgOrNull(c.failure()) ?: c.failure()}">failed</p>
+                    <p th:if="${c != null && c.failure() == null && c.rows().isEmpty()}" th:text="#{admin.observations.empty}">empty</p>
+                    <table class="admin-observations-table" th:if="${c != null && !c.rows().isEmpty()}">
+                        <thead>
+                        <tr>
+                            <th th:text="#{admin.observations.variant}">Variante</th>
+                            <th th:each="m : ${c.metrics()}" th:attr="title=${m.lowerIsBetter()} ? #{admin.observations.lower-is-better} : #{admin.observations.higher-is-better}"
+                                th:text="${#messages.msgOrNull(m.labelKey()) ?: m.key()}">metric</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr th:each="r : ${c.rows()}" th:classappend="${r.effective()} ? 'is-effective'">
+                            <td>
+                                <span th:text="${r.variantKey()}">variant</span>
+                                <mdui-chip th:if="${r.effective()}" th:text="#{admin.observations.effective.badge}">effective</mdui-chip>
+                            </td>
+                            <td th:each="m : ${c.metrics()}" th:with="value=${r.values()[m.key()]}"
+                                th:classappend="${r.best().contains(m.key())} ? 'is-best'"
+                                th:text="${value == null} ? '—' : ${#numbers.formatDecimal(value, 1, 1) + (m.unit().isEmpty() ? '' : ' ' + m.unit())}">0</td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </th:block>
+            </mdui-card>
+        </section>
 
         <div class="admin-debug-filters">
             <mdui-select data-debug-filter="service" variant="outlined" th:attr="label=#{admin.debug.filter.service},value=${filter.service() ?: 'all'}">
