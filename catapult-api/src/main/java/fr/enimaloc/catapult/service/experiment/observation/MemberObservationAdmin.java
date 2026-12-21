@@ -58,7 +58,7 @@ public class MemberObservationAdmin {
 
     /**
      * Every observable experiment that exists, for this member. The comparison window is {@code from}..{@code to}
-     * when given, else from the start of the oldest running observation (or the last day) to now.
+     * when given, else from the start of the oldest running observation, at most a day back, to now.
      */
     @Transactional
     public MemberObservationsDto observations(UUID userId, Instant from, Instant to) {
@@ -91,10 +91,13 @@ public class MemberObservationAdmin {
                 .toList();
 
         Instant end = to != null ? to : clock.instant();
+        // at most the last day by default: a long observation would read every sample at each page load
+        Instant floor = end.minus(DEFAULT_WINDOW);
         Instant start = from != null ? from : observed.values().stream()
                 .map(ExperimentObservation::getStartedAt)
                 .min(Comparator.naturalOrder())
-                .orElse(end.minus(DEFAULT_WINDOW));
+                .filter(floor::isBefore)
+                .orElse(floor);
         return new MemberObservationsDto.ExperimentEntry(key, experiment.getStatus().name(), effective, variants,
                 dto(comparison.compare(member.getId(), key, start, end)));
     }

@@ -115,6 +115,22 @@ class MemberObservationAdminTest {
     }
 
     @Test
+    void aLongRunningObservation_isComparedOverTheLastDayOnly() {
+        ExperimentObservation old = new ExperimentObservation();
+        old.setUserId(member.getId());
+        old.setExperimentKey(XBOX);
+        old.setVariantKey("friend");
+        old.setStartedAt(NOW.minusSeconds(10 * 86400));
+        when(service.active(member.getId())).thenReturn(List.of(old));
+        when(comparison.compare(any(), any(), any(), any()))
+                .thenReturn(new ObservationComparison.ComparisonView(List.of(), List.of(), null));
+
+        admin.observations(member.getId(), null, null);
+
+        verify(comparison).compare(member.getId(), XBOX, NOW.minusSeconds(86400), NOW);
+    }
+
+    @Test
     void aChosenWindowIsKept() {
         Instant from = NOW.minusSeconds(60);
         Instant to = NOW.minusSeconds(30);
