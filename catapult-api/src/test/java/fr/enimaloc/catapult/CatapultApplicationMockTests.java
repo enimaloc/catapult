@@ -48,6 +48,25 @@ class CatapultApplicationMockTests extends FullContextTestBase {
     }
 
     @Test
+    void the_xbox_comparison_sets_up_on_a_real_database() {
+        java.util.UUID source = context.getBean(fr.enimaloc.catapult.simulation.xbox.XboxSourceAccounts.class)
+                .importSource("not-a-real-refresh-token");
+        fr.enimaloc.catapult.simulation.xbox.XboxComparisonSetup setup =
+                context.getBean(fr.enimaloc.catapult.simulation.xbox.XboxComparisonSetup.class);
+
+        java.util.Map<String, java.util.UUID> first = setup.setUp(source);
+
+        assertThat(first).containsOnlyKeys("enabled", "richpresence", "friend", "peoplehub");
+        assertThat(setup.setUp(source)).isEqualTo(first);
+        fr.enimaloc.catapult.service.experiment.ExperimentService experiments =
+                context.getBean(fr.enimaloc.catapult.service.experiment.ExperimentService.class);
+        fr.enimaloc.catapult.repository.account.UserAccountRepository users =
+                context.getBean(fr.enimaloc.catapult.repository.account.UserAccountRepository.class);
+        first.forEach((variant, id) -> assertThat(experiments.getVariantKey(users.findById(id).orElseThrow(),
+                fr.enimaloc.catapult.service.xbox.rta.XboxRealtimeGate.EXPERIMENT_KEY)).contains(variant));
+    }
+
+    @Test
     void loadsTheMockBeans() {
         assertThat(environment.getProperty("catapult.simulation.enabled")).isEqualTo("true");
         assertThat(context.getBeansOfType(MockGuard.class)).isNotEmpty();

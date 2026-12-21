@@ -74,7 +74,7 @@ public class HttpTraceLoggingInterceptor implements ClientHttpRequestInterceptor
 
     /** An OAuth token answer, from any provider: its tokens are credentials (they never reach the log). */
     private static final Pattern ACCESS_TOKEN_FIELD =
-            Pattern.compile("(\"(?:access_token|refresh_token|id_token)\"\\s*:\\s*\")(?:[^\"\\\\]|\\\\.)*(\")");
+            Pattern.compile("(\"(?:access_token|refresh_token|id_token)\"\\s*:\\s*\")[^\"\\\\]*+(?:\\\\.[^\"\\\\]*+)*+(\")");
 
     private final DebugMemberRegistry registry;
     private final DebugExchangeRecorder recorder;

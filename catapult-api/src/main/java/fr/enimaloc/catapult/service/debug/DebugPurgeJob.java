@@ -3,6 +3,8 @@ package fr.enimaloc.catapult.service.debug;
 import fr.enimaloc.catapult.domain.debug.MemberDebugSession;
 import fr.enimaloc.catapult.repository.debug.DebugExchangeRepository;
 import fr.enimaloc.catapult.repository.debug.MemberDebugSessionRepository;
+import fr.enimaloc.catapult.repository.experiment.ExperimentObservationRepository;
+import fr.enimaloc.catapult.repository.experiment.ExperimentObservationSampleRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -15,7 +17,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-/** Deletes the exchanges, and the session, of members whose debug mode ended more than 30 days ago. */
+/** Deletes the exchanges, the experiment observations, and the session, of members whose debug mode ended more than 30 days ago. */
 @Slf4j
 @Component
 public class DebugPurgeJob {
@@ -24,16 +26,24 @@ public class DebugPurgeJob {
 
     private final MemberDebugSessionRepository sessions;
     private final DebugExchangeRepository exchanges;
+    private final ExperimentObservationRepository observations;
+    private final ExperimentObservationSampleRepository observationSamples;
     private final Clock clock;
 
     @Autowired
-    public DebugPurgeJob(MemberDebugSessionRepository sessions, DebugExchangeRepository exchanges) {
-        this(sessions, exchanges, Clock.systemUTC());
+    public DebugPurgeJob(MemberDebugSessionRepository sessions, DebugExchangeRepository exchanges,
+                         ExperimentObservationRepository observations,
+                         ExperimentObservationSampleRepository observationSamples) {
+        this(sessions, exchanges, observations, observationSamples, Clock.systemUTC());
     }
 
-    DebugPurgeJob(MemberDebugSessionRepository sessions, DebugExchangeRepository exchanges, Clock clock) {
+    DebugPurgeJob(MemberDebugSessionRepository sessions, DebugExchangeRepository exchanges,
+                  ExperimentObservationRepository observations,
+                  ExperimentObservationSampleRepository observationSamples, Clock clock) {
         this.sessions = sessions;
         this.exchanges = exchanges;
+        this.observations = observations;
+        this.observationSamples = observationSamples;
         this.clock = clock;
     }
 
@@ -47,6 +57,8 @@ public class DebugPurgeJob {
         }
         List<UUID> userIds = expired.stream().map(MemberDebugSession::getUserId).toList();
         exchanges.deleteByUserIdIn(userIds);
+        observationSamples.deleteByUserIdIn(userIds);
+        observations.deleteByUserIdIn(userIds);
         sessions.deleteAll(expired);
         log.info("Purged the debug records of {} member(s)", expired.size());
     }

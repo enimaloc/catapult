@@ -21,6 +21,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -40,10 +41,11 @@ import java.util.stream.Collectors;
  * <p>
  * {@link #realAllowed} rules:
  * <ul>
- *   <li>fictitious or unknown account: never;</li>
+ *   <li>fictitious or unknown account: never, except the {@code xbox} calls of one that borrows a link;</li>
  *   <li>{@code twitch.helix}, {@code twitch.chat}, {@code twitch.eventsub}: an {@link OAuthToken} TWITCH exists;</li>
  *   <li>{@code steam}: the account has a {@code steamId};</li>
- *   <li>{@code xbox}: an {@link OAuthToken} XBOX exists;</li>
+ *   <li>{@code xbox}: an {@link OAuthToken} XBOX exists; for a fictitious account, the account whose link it
+ *       borrows ({@link #borrowedXbox}) holds one;</li>
  *   <li>{@code minecraft.friends}: an enabled Minecraft service account exists;</li>
  *   <li>other {@code minecraft} calls: a Minecraft friend link exists;</li>
  *   <li>{@code battlenet}: never (no per-account link is stored);</li>
@@ -77,8 +79,10 @@ public class SimulationRegistry {
 
     /** What the state file holds. */
     record State(Map<String, CallSetting> global, Map<String, Map<String, CallSetting>> accounts,
-                 Map<String, SimulatedData> data, Set<String> admins, Set<String> converted) {
+                 Map<String, SimulatedData> data, Set<String> admins, Set<String> converted,
+                 Map<String, String> xboxBorrows) {
         State {
+            xboxBorrows = xboxBorrows == null ? Map.of() : xboxBorrows;
             global = global == null ? Map.of() : global;
             accounts = accounts == null ? Map.of() : accounts;
             data = data == null ? Map.of() : data;
@@ -100,6 +104,8 @@ public class SimulationRegistry {
     private final Map<UUID, SimulatedData> data = new ConcurrentHashMap<>();
     private final Set<UUID> admins = ConcurrentHashMap.newKeySet();
     private final Set<UUID> converted = ConcurrentHashMap.newKeySet();
+    /** Fictitious account → the account whose Xbox link it borrows. */
+    private final Map<UUID, UUID> xboxBorrows = new ConcurrentHashMap<>();
 
     public SimulationRegistry(SimulationProperties properties, UserAccountRepository accounts,
                               OAuthTokenRepository tokens, MinecraftFriendLinkRepository minecraftLinks,
@@ -209,6 +215,12 @@ public class SimulationRegistry {
             return false;
         }
         UserAccount account = accounts.findById(accountId).orElse(null);
+        if (account != null && isFictitious(account) && key.api().equals("xbox")) {
+            // A fictitious account reads a real Xbox presence only through the link it borrows
+            return borrowedXbox(accountId).flatMap(accounts::findById)
+                    .map(source -> tokens.findByUserAndProvider(source, OAuthToken.Provider.XBOX).isPresent())
+                    .orElse(false);
+        }
         if (account == null || isFictitious(account)) {
             return false;
         }
@@ -223,6 +235,21 @@ public class SimulationRegistry {
             case "minecraft" -> minecraftLinks.findByUser(account).isPresent();
             default -> false;
         };
+    }
+
+    /** The account whose Xbox link {@code accountId} borrows, see {@code SimulatedXboxLinkHolder}. */
+    public Optional<UUID> borrowedXbox(UUID accountId) {
+        return Optional.ofNullable(xboxBorrows.get(accountId));
+    }
+
+    /** Makes {@code accountId} borrow {@code sourceId}'s Xbox link; {@code null} stops borrowing. */
+    public synchronized void setBorrowedXbox(UUID accountId, @Nullable UUID sourceId) {
+        if (sourceId == null) {
+            xboxBorrows.remove(accountId);
+        } else {
+            xboxBorrows.put(accountId, sourceId);
+        }
+        save();
     }
 
     public SimulatedData data(UUID accountId) {
@@ -270,6 +297,8 @@ public class SimulationRegistry {
         perAccount.remove(accountId);
         data.remove(accountId);
         admins.remove(accountId);
+        xboxBorrows.remove(accountId);
+        xboxBorrows.values().removeIf(accountId::equals);
         save();
     }
 
@@ -316,7 +345,9 @@ public class SimulationRegistry {
             state.data().forEach((id, d) -> data.put(UUID.fromString(id), d));
             state.admins().forEach(id -> admins.add(UUID.fromString(id)));
             state.converted().forEach(id -> converted.add(UUID.fromString(id)));
+            state.xboxBorrows().forEach((id, source) -> xboxBorrows.put(UUID.fromString(id), UUID.fromString(source)));
         } catch (RuntimeException e) {
+            xboxBorrows.clear();
             global.clear();
             perAccount.clear();
             data.clear();
@@ -346,7 +377,9 @@ public class SimulationRegistry {
         data.forEach((id, d) -> accountData.put(id.toString(), d));
         Set<String> adminIds = admins.stream().map(UUID::toString).collect(Collectors.toSet());
         Set<String> convertedIds = converted.stream().map(UUID::toString).collect(Collectors.toSet());
-        State state = new State(Map.copyOf(global), accountSettings, accountData, adminIds, convertedIds);
+        Map<String, String> borrows = new HashMap<>();
+        xboxBorrows.forEach((id, source) -> borrows.put(id.toString(), source.toString()));
+        State state = new State(Map.copyOf(global), accountSettings, accountData, adminIds, convertedIds, borrows);
         try {
             Path parent = stateFile.toAbsolutePath().getParent();
             if (parent != null) {

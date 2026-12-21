@@ -106,3 +106,15 @@ legend { font-size: 11px; color: var(--muted); }
   .layout { flex-direction: column; }
   .side { width: 100%; }
 }
+
+.row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.xbox-timelines { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
+.xbox-line { display: flex; align-items: center; gap: 8px; }
+.xbox-line .name { width: 130px; flex: none; font-weight: 600; }
+.xbox-track { position: relative; flex: 1; height: 16px; background: #0000000a; border-radius: 4px; overflow: hidden; }
+.xbox-track span { position: absolute; top: 0; bottom: 0; min-width: 2px; }
+.xbox-track span.unavailable { background: repeating-linear-gradient(45deg, #999 0 3px, transparent 3px 6px); }
+.xbox-table { border-collapse: collapse; font-size: 12px; }
+.xbox-table th, .xbox-table td { border-bottom: 1px solid var(--border); padding: 2px 8px; text-align: left; }
+.xbox-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.xbox-table td.first { color: #1b5e20; font-weight: 600; }

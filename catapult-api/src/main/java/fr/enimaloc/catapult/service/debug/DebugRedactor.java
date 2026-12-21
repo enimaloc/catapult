@@ -208,8 +208,8 @@ public class DebugRedactor {
 
     /** A JSON field, its value a string, an array of scalars, or a bare scalar. */
     private static final Pattern JSON_FIELD = Pattern.compile(
-            "\"((?:[^\"\\\\]|\\\\.)*)\"\\s*:\\s*"
-                    + "(\"(?:[^\"\\\\]|\\\\.)*\"|\\[[^\\[\\]{}]*\\]|[^,}\\]\\s\\[{\"]+)");
+            "\"([^\"\\\\]*+(?:\\\\.[^\"\\\\]*+)*+)\"\\s*:\\s*"
+                    + "(\"[^\"\\\\]*+(?:\\\\.[^\"\\\\]*+)*+\"|\\[[^\\[\\]{}]*\\]|[^,}\\]\\s\\[{\"]+)");
 
     private static String maskJsonByRegex(String text) {
         return JSON_FIELD.matcher(text).replaceAll(r -> isSecretName(r.group(1))

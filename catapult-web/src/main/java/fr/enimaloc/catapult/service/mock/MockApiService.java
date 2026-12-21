@@ -1661,6 +1661,40 @@ public class MockApiService implements ApiService {
     }
 
     @Override
+    public fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto memberObservations(UUID memberId) {
+        log.trace("memberObservations({})", memberId);
+        // the mock has no observable experiment: the section says so
+        return new fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto(List.of());
+    }
+
+    @Override
+    public ApiClient.Result<fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.Refusal> observeMemberVariant(
+            UUID memberId, String experimentKey, String variantKey) {
+        log.trace("observeMemberVariant({}, {}, {})", memberId, experimentKey, variantKey);
+        return new ApiClient.Result<>(409,
+                new fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.Refusal("observation.refused.no-adapter"));
+    }
+
+    @Override
+    public int stopMemberObservation(UUID memberId, String experimentKey, String variantKey) {
+        log.trace("stopMemberObservation({}, {}, {})", memberId, experimentKey, variantKey);
+        return 204;
+    }
+
+    @Override
+    public int resumeMemberObservation(UUID memberId, String experimentKey, String variantKey) {
+        log.trace("resumeMemberObservation({}, {}, {})", memberId, experimentKey, variantKey);
+        return 204;
+    }
+
+    @Override
+    public ApiClient.Result<fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.Refusal> setMemberEffectiveVariant(
+            UUID memberId, String experimentKey, UUID variantId) {
+        log.trace("setMemberEffectiveVariant({}, {}, {})", memberId, experimentKey, variantId);
+        return new ApiClient.Result<>(404, null);
+    }
+
+    @Override
     public fr.enimaloc.catapult.common.dto.MyDebugDto myDebug() {
         UUID account = currentUserId();
         return account == null ? new fr.enimaloc.catapult.common.dto.MyDebugDto(false, 0) : members.debug().mine(account);

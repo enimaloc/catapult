@@ -287,4 +287,17 @@ class HttpTraceLoggingInterceptorTest {
 
         assertThat(messages()).doesNotContain("MEMBERTOKEN");
     }
+
+    @Test
+    void aLongTokenAnswer_isMaskedWithoutOverflowingTheStack() throws IOException {
+        String token = "M." + "a".repeat(200_000);
+        String body = "{\"access_token\":\"" + token + "\",\"refresh_token\":\"" + token + "\",\"expires_in\":3600}";
+
+        ClientHttpResponse response = interceptor.intercept(request(), new byte[0], respondWith(body));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(messages())
+                .contains("\"access_token\":\"***\"").contains("\"refresh_token\":\"***\"")
+                .doesNotContain("aaaaaaaa");
+    }
 }

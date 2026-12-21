@@ -64,6 +64,89 @@ class SimulatedPresenceGettersTest {
     }
 
     @Test
+    void anUnidentifiedTitleNeverPausesTheBorrowers() {
+        when(fx.tokens.findByUserAndProvider(fx.real, fr.enimaloc.catapult.domain.account.OAuthToken.Provider.XBOX))
+                .thenReturn(Optional.of(new fr.enimaloc.catapult.domain.account.OAuthToken()));
+        fx.registry.setBorrowedXbox(fx.fictitious.getId(), fx.real.getId());
+        fx.set(fx.fictitious, SimulatedCalls.XBOX_PRESENCE, fr.enimaloc.catapult.simulation.CallSetting.real());
+        when(realXbox.getCurrentGame(fx.fictitious))
+                .thenThrow(fr.enimaloc.catapult.getter.DetectionTimeoutException.unidentified("Xbox", "title 42"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> xbox.getCurrentGame(fx.fictitious))
+                .isInstanceOf(fr.enimaloc.catapult.getter.DetectionTimeoutException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> xbox.getCurrentGame(fx.fictitious))
+                .isInstanceOf(fr.enimaloc.catapult.getter.DetectionTimeoutException.class);
+
+        assertThat(xbox.borrowersPaused()).isFalse();
+        org.mockito.Mockito.verify(realXbox, org.mockito.Mockito.times(2)).getCurrentGame(fx.fictitious);
+    }
+
+    @Test
+    void throttledBorrowerPausesAllBorrowersFor15Minutes() {
+        java.time.Instant[] now = {java.time.Instant.parse("2026-12-20T10:00:00Z")};
+        xbox.clock = new java.time.Clock() {
+            @Override public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+            @Override public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public java.time.Instant instant() { return now[0]; }
+        };
+        when(fx.tokens.findByUserAndProvider(fx.real, fr.enimaloc.catapult.domain.account.OAuthToken.Provider.XBOX))
+                .thenReturn(Optional.of(new fr.enimaloc.catapult.domain.account.OAuthToken()));
+        fx.registry.setBorrowedXbox(fx.fictitious.getId(), fx.real.getId());
+        fx.set(fx.fictitious, SimulatedCalls.XBOX_PRESENCE, fr.enimaloc.catapult.simulation.CallSetting.real());
+        fx.set(fx.real, SimulatedCalls.XBOX_PRESENCE, fr.enimaloc.catapult.simulation.CallSetting.real());
+        when(realXbox.getCurrentGame(fx.fictitious))
+                .thenThrow(fr.enimaloc.catapult.getter.DetectionTimeoutException.unavailable("Xbox", null));
+        when(realXbox.getCurrentGame(fx.real)).thenReturn(Optional.empty());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> xbox.getCurrentGame(fx.fictitious))
+                .isInstanceOf(fr.enimaloc.catapult.getter.DetectionTimeoutException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> xbox.getCurrentGame(fx.fictitious))
+                .isInstanceOf(fr.enimaloc.catapult.getter.DetectionTimeoutException.class);
+        org.mockito.Mockito.verify(realXbox, org.mockito.Mockito.times(1)).getCurrentGame(fx.fictitious);
+        assertThat(xbox.borrowersPaused()).isTrue();
+
+        // An account that borrows nothing is never paused
+        assertThat(xbox.getCurrentGame(fx.real)).isEmpty();
+
+        now[0] = now[0].plus(java.time.Duration.ofMinutes(15));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> xbox.getCurrentGame(fx.fictitious))
+                .isInstanceOf(fr.enimaloc.catapult.getter.DetectionTimeoutException.class);
+        org.mockito.Mockito.verify(realXbox, org.mockito.Mockito.times(2)).getCurrentGame(fx.fictitious);
+    }
+
+    @Test
+    void aBorrowerRecordsOneSamplePerCycle_withItsVariantAndSource() {
+        fr.enimaloc.catapult.simulation.xbox.XboxComparisonSamples samples =
+                new fr.enimaloc.catapult.simulation.xbox.XboxComparisonSamples(dir.resolve("samples.jsonl"),
+                        java.time.Clock.systemUTC());
+        fr.enimaloc.catapult.service.xbox.rta.XboxRealtimePresence realtime =
+                mock(fr.enimaloc.catapult.service.xbox.rta.XboxRealtimePresence.class);
+        when(realtime.variantFor(fx.fictitious.getId()))
+                .thenReturn(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.RICHPRESENCE);
+        xbox.setComparison(samples, SimulationFixture.providerOf(realtime));
+        when(fx.tokens.findByUserAndProvider(fx.real, fr.enimaloc.catapult.domain.account.OAuthToken.Provider.XBOX))
+                .thenReturn(Optional.of(new fr.enimaloc.catapult.domain.account.OAuthToken()));
+        fx.registry.setBorrowedXbox(fx.fictitious.getId(), fx.real.getId());
+        fx.set(fx.fictitious, SimulatedCalls.XBOX_PRESENCE, fr.enimaloc.catapult.simulation.CallSetting.real());
+        when(realXbox.getCurrentGame(fx.fictitious)).thenAnswer(i -> {
+            samples.onSource(fx.fictitious.getId(), "rta-richpresence");
+            return Optional.of(new DetectedGame("9NBLGGH4R315", GameBinding.SourceType.XBOX, "Halo Infinite"));
+        });
+
+        xbox.getCurrentGame(fx.fictitious);
+        xbox.getCurrentGame(fx.real);
+
+        assertThat(samples.between(java.time.Instant.EPOCH, java.time.Instant.now().plusSeconds(5)))
+                .singleElement().satisfies(sample -> {
+                    assertThat(sample.accountId()).isEqualTo(fx.fictitious.getId());
+                    assertThat(sample.variant()).isEqualTo("richpresence");
+                    assertThat(sample.gameId()).isEqualTo("9NBLGGH4R315");
+                    assertThat(sample.gameName()).isEqualTo("Halo Infinite");
+                    assertThat(sample.source()).isEqualTo("rta-richpresence");
+                });
+    }
+
+    @Test
     void xbox_presence_ok_returns_the_simulated_game() {
         playing(GetterConfig.Provider.XBOX, "9NBLGGH4R315", "Halo Infinite");
 

@@ -1937,4 +1937,18 @@ class MockApiServiceTest {
         assertThat(service.deleteWebhook(username, id).status()).isEqualTo(204);
         assertThat(service.deleteWebhook(username, id).status()).isEqualTo(404);
     }
+
+    @Test
+    void memberObservations_haveNoAdapterInMock_soObservingIsRefused() {
+        UUID member = UUID.randomUUID();
+        UUID variant = UUID.randomUUID();
+
+        assertThat(service.memberObservations(member).experiments()).isEmpty();
+        var refused = service.observeMemberVariant(member, "xbox.realtime-presence", "friend");
+        assertThat(refused.status()).isEqualTo(409);
+        assertThat(refused.body().reason()).isEqualTo("observation.refused.no-adapter");
+        assertThat(service.stopMemberObservation(member, "xbox.realtime-presence", "friend")).isEqualTo(204);
+        assertThat(service.resumeMemberObservation(member, "xbox.realtime-presence", "friend")).isEqualTo(204);
+        assertThat(service.setMemberEffectiveVariant(member, "xbox.realtime-presence", variant).status()).isEqualTo(404);
+    }
 }
