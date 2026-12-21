@@ -332,6 +332,16 @@ public interface ApiService {
     fr.enimaloc.catapult.common.dto.admin.DebugExchangeDto memberDebugExchange(java.util.UUID memberId, java.util.UUID exchangeId);
     /** The services the member's exchanges were with, for the filter. */
     List<String> memberDebugServices(java.util.UUID memberId);
+    /** The experiments observable on the member in debug mode; null when catapult-api fails. */
+    fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto memberObservations(java.util.UUID memberId);
+    /** Observes the variant beside the member's effective one; a 409's body says why it was refused. */
+    ApiClient.Result<fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.Refusal> observeMemberVariant(
+            java.util.UUID memberId, String experimentKey, String variantKey);
+    int stopMemberObservation(java.util.UUID memberId, String experimentKey, String variantKey);
+    int resumeMemberObservation(java.util.UUID memberId, String experimentKey, String variantKey);
+    /** Forces the member's variant of the experiment (an observation of that same variant stops). */
+    ApiClient.Result<fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.Refusal> setMemberEffectiveVariant(
+            java.util.UUID memberId, String experimentKey, java.util.UUID variantId);
     /** Whether the logged-in member is in debug mode, and their replay rate; null when catapult-api could not tell. */
     fr.enimaloc.catapult.common.dto.MyDebugDto myDebug();
 

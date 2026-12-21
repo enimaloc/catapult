@@ -46,7 +46,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 @RequiredArgsConstructor
 @ConditionalOnBooleanProperty("xbox.enabled")
-public class XboxGameGetter implements GameGetter {
+public class XboxGameGetter implements GameGetter, fr.enimaloc.catapult.service.xbox.rta.XboxPresenceReader {
 
     private static final String PRESENCE_URL = "https://userpresence.xboxlive.com/users/xuid({xuid})";
     /** The member's own presence through the social hub, read by variant {@link XboxPresenceVariant#PEOPLEHUB}. */
@@ -234,29 +234,53 @@ public class XboxGameGetter implements GameGetter {
         boolean peoplehub = variant == XboxPresenceVariant.PEOPLEHUB;
         return apiObservations.observe("xbox", peoplehub ? "get_peoplehub_presence" : "get_presence", () -> {
             try {
-                if (peoplehub) {
-                    Map<String, Object> response = restClient.get()
-                        .uri(PEOPLEHUB_URL, session.xuid())
-                        .header("Authorization", "XBL3.0 x=" + session.userHash() + ";" + session.token())
-                        .header("x-xbl-contract-version", "3")
-                        .header("Accept-Language", "en-US")
-                        .retrieve()
-                        .body(Map.class);
-                    return Optional.of(extractPeoplehubTitles(response));
-                }
-                Map<String, Object> response = restClient.get()
-                    .uri(PRESENCE_URL + "?level=all", session.xuid())
-                    .header("Authorization", "XBL3.0 x=" + session.userHash() + ";" + session.token())
-                    .header("x-xbl-contract-version", "3")
-                    .retrieve()
-                    .body(Map.class);
-                return Optional.of(extractActiveTitles(response));
+                return Optional.of(presence(session, peoplehub));
             } catch (HttpServerErrorException.ServiceUnavailable | HttpClientErrorException.TooManyRequests e) {
                 // An empty presence would read as "stopped playing": the whole detection is skipped instead
                 throw DetectionTimeoutException.unavailable(name(), e);
             } catch (Exception e) {
                 log.warn("Failed to fetch Xbox presence for user {}: {}", user.getId(), e.getMessage());
                 return Optional.empty();
+            }
+        });
+    }
+
+    /** The member's active titles over REST, {@code peoplehub} or {@code userpresence}; throws what the call threw. */
+    @SuppressWarnings("unchecked")
+    private List<XboxActiveTitle> presence(XboxUserTokenService.XstsSession session, boolean peoplehub) {
+        if (peoplehub) {
+            Map<String, Object> response = restClient.get()
+                .uri(PEOPLEHUB_URL, session.xuid())
+                .header("Authorization", "XBL3.0 x=" + session.userHash() + ";" + session.token())
+                .header("x-xbl-contract-version", "3")
+                .header("Accept-Language", "en-US")
+                .retrieve()
+                .body(Map.class);
+            return extractPeoplehubTitles(response);
+        }
+        Map<String, Object> response = restClient.get()
+            .uri(PRESENCE_URL + "?level=all", session.xuid())
+            .header("Authorization", "XBL3.0 x=" + session.userHash() + ";" + session.token())
+            .header("x-xbl-contract-version", "3")
+            .retrieve()
+            .body(Map.class);
+        return extractActiveTitles(response);
+    }
+
+    /** An observation's read (see {@link fr.enimaloc.catapult.service.xbox.rta.XboxPresenceReader}): no state is touched. */
+    @Override
+    public Read read(UserAccount user, XboxUserTokenService.XstsSession session, XboxPresenceVariant variant) {
+        boolean peoplehub = variant == XboxPresenceVariant.PEOPLEHUB;
+        return apiObservations.observe("xbox", peoplehub ? "observe_peoplehub_presence" : "observe_presence", () -> {
+            try {
+                return new Read.Titles(presence(session, peoplehub));
+            } catch (HttpClientErrorException.TooManyRequests e) {
+                return new Read.RateLimited();
+            } catch (HttpClientErrorException.Unauthorized | HttpClientErrorException.Forbidden e) {
+                return new Read.Refused();
+            } catch (Exception e) {
+                log.debug("Observation read of the Xbox presence of user {} failed: {}", user.getId(), e.toString());
+                return new Read.Unavailable();
             }
         });
     }

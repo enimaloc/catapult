@@ -886,6 +886,40 @@ public class RealApiService implements ApiService {
     }
 
     @Override
+    public fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto memberObservations(UUID memberId) {
+        return client.get("/api/internal/admin/members/{id}/debug/observations",
+                fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.class, memberId);
+    }
+
+    @Override
+    public ApiClient.Result<fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.Refusal> observeMemberVariant(
+            UUID memberId, String experimentKey, String variantKey) {
+        return client.call(HttpMethod.PUT, "/api/internal/admin/members/{id}/debug/observations/{experimentKey}/{variantKey}",
+                null, fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.Refusal.class,
+                memberId, experimentKey, variantKey);
+    }
+
+    @Override
+    public int stopMemberObservation(UUID memberId, String experimentKey, String variantKey) {
+        return client.delete("/api/internal/admin/members/{id}/debug/observations/{experimentKey}/{variantKey}",
+                memberId, experimentKey, variantKey);
+    }
+
+    @Override
+    public int resumeMemberObservation(UUID memberId, String experimentKey, String variantKey) {
+        return client.postVoid("/api/internal/admin/members/{id}/debug/observations/{experimentKey}/{variantKey}/resume",
+                null, memberId, experimentKey, variantKey);
+    }
+
+    @Override
+    public ApiClient.Result<fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.Refusal> setMemberEffectiveVariant(
+            UUID memberId, String experimentKey, UUID variantId) {
+        return client.call(HttpMethod.PUT, "/api/internal/admin/members/{id}/debug/effective-variants/{experimentKey}",
+                new fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.EffectiveVariantRequest(variantId),
+                fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.Refusal.class, memberId, experimentKey);
+    }
+
+    @Override
     public fr.enimaloc.catapult.common.dto.MyDebugDto myDebug() {
         UUID me = me();
         if (me == null) return null;

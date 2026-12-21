@@ -133,6 +133,50 @@ class AdminTabsFragmentControllerDebugTest {
         verify(apiService).memberDebugExchanges(ID, new DebugExchangeFilter("steam", "OUT", "error", null, null), 1);
     }
 
+    private static fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto observations() {
+        UUID enabled = UUID.fromString("00000000-0000-0000-0000-0000000000b1");
+        UUID friend = UUID.fromString("00000000-0000-0000-0000-0000000000b2");
+        var lag = new fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.MetricDto(
+                "start-lag", "admin.observations.metric.start-lag", "s", "AVERAGE", true);
+        var comparison = new fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.ComparisonDto(List.of(lag),
+                List.of(new fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.RowDto(
+                                "enabled", true, Map.of("start-lag", 7.0), java.util.Set.of()),
+                        new fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.RowDto(
+                                "friend", false, Map.of("start-lag", 2.0), java.util.Set.of("start-lag"))), null);
+        return new fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto(List.of(
+                new fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.ExperimentEntry(
+                        "xbox.realtime-presence", "ACTIVE", "enabled", List.of(
+                        new fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.VariantEntry(
+                                "enabled", enabled, true, false, null),
+                        new fr.enimaloc.catapult.common.dto.admin.MemberObservationsDto.VariantEntry(
+                                "friend", friend, false, true, "xbox.rate-limited")), comparison)));
+    }
+
+    @Test
+    void page_activeDebug_showsTheObservedExperimentsAndTheirComparison() throws Exception {
+        stubPage();
+        when(apiService.memberObservations(ID)).thenReturn(observations());
+
+        String html = fetch("/spa/admin/members/" + ID + "/debug", Locale.ENGLISH);
+
+        assertThat(html).contains("data-observations", "data-experiment=\"xbox.realtime-presence\"",
+                "data-observation-effective", "value=\"00000000-0000-0000-0000-0000000000b1\" selected",
+                "data-observation-variant", "value=\"friend\"", "checked", "data-observation-resume",
+                "Observed experiments", "Start lag", "is-best", "7.0 s", "2.0 s",
+                "Rate-limited by the provider");
+    }
+
+    @Test
+    void page_inactiveDebug_hasNoObservationSection() throws Exception {
+        stubPage();
+        when(apiService.memberDebug(ID)).thenReturn(state(false, false));
+
+        String html = fetch("/spa/admin/members/" + ID + "/debug", Locale.ENGLISH);
+
+        assertThat(html).doesNotContain("data-observations");
+        verify(apiService, never()).memberObservations(any());
+    }
+
     @Test
     void page_passesTheOtherFiltersThrough_andIgnoresUnreadableOnes() throws Exception {
         stubPage();

@@ -1,5 +1,7 @@
 package fr.enimaloc.catapult.service.debug;
 
+import fr.enimaloc.catapult.repository.experiment.ExperimentObservationRepository;
+import fr.enimaloc.catapult.repository.experiment.ExperimentObservationSampleRepository;
 import fr.enimaloc.catapult.domain.debug.MemberDebugSession;
 import fr.enimaloc.catapult.repository.debug.DebugExchangeRepository;
 import fr.enimaloc.catapult.repository.debug.MemberDebugSessionRepository;
@@ -22,7 +24,10 @@ class DebugPurgeJobTest {
 
     MemberDebugSessionRepository sessions = mock(MemberDebugSessionRepository.class);
     DebugExchangeRepository exchanges = mock(DebugExchangeRepository.class);
-    DebugPurgeJob job = new DebugPurgeJob(sessions, exchanges, Clock.fixed(NOW, ZoneOffset.UTC));
+    ExperimentObservationRepository observations = mock(ExperimentObservationRepository.class);
+    ExperimentObservationSampleRepository observationSamples = mock(ExperimentObservationSampleRepository.class);
+    DebugPurgeJob job = new DebugPurgeJob(sessions, exchanges, observations, observationSamples,
+            Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
     void purge_deletesOnlySessionsDisabledMoreThan30DaysAgo() {
@@ -39,6 +44,18 @@ class DebugPurgeJobTest {
     }
 
     @Test
+    void purgesObservationsWithTheDebugLog() {
+        MemberDebugSession old = new MemberDebugSession();
+        old.setUserId(UUID.randomUUID());
+        when(sessions.findByActiveFalseAndDisabledAtBefore(NOW.minus(30, ChronoUnit.DAYS))).thenReturn(List.of(old));
+
+        job.run();
+
+        verify(observationSamples).deleteByUserIdIn(List.of(old.getUserId()));
+        verify(observations).deleteByUserIdIn(List.of(old.getUserId()));
+    }
+
+    @Test
     void purge_keepsEverythingWhenNothingIsOldEnough() {
         // a 29-day-old or active session is not returned by the cutoff query
         when(sessions.findByActiveFalseAndDisabledAtBefore(any())).thenReturn(List.of());
@@ -48,7 +65,7 @@ class DebugPurgeJobTest {
         ArgumentCaptor<Instant> cutoff = ArgumentCaptor.forClass(Instant.class);
         verify(sessions).findByActiveFalseAndDisabledAtBefore(cutoff.capture());
         assertThat(cutoff.getValue()).isEqualTo(NOW.minus(30, ChronoUnit.DAYS));
-        verifyNoInteractions(exchanges);
+        verifyNoInteractions(exchanges, observations, observationSamples);
         verify(sessions, never()).deleteAll(any());
     }
 }

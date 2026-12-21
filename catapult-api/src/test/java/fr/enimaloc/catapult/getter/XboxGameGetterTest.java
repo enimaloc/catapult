@@ -43,6 +43,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -717,5 +718,61 @@ class XboxGameGetterTest {
 
         assertThat(entry.path("reason").asString()).isEqualTo("only apps are active");
         assertThat(entry.at("/details/skipped/0").asString()).isEqualTo("5678 (App)");
+    }
+
+    // --- the observation's reads: never stored in the member's realtime state ---
+
+    private fr.enimaloc.catapult.service.xbox.rta.XboxPresenceReader.Read observe(
+            fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant variant) {
+        return getter.read(user, new XboxUserTokenService.XstsSession("xsts-token", "user-hash", "1234567890"), variant);
+    }
+
+    @Test
+    void observationRead_givesTheActiveTitles_withoutTouchingTheRealtimeState() {
+        doReturn(Map.of("devices", List.of(Map.of("titles", List.of(
+                Map.of("id", "1234", "name", "Halo Infinite", "state", "Active"))))))
+            .when(responseSpec).body(Map.class);
+
+        var read = observe(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.CONTROL);
+
+        assertThat(read).isEqualTo(new fr.enimaloc.catapult.service.xbox.rta.XboxPresenceReader.Read.Titles(
+                List.of(new fr.enimaloc.catapult.service.xbox.XboxActiveTitle("1234", "Halo Infinite"))));
+        verifyNoInteractions(realtime);
+    }
+
+    @Test
+    void observationRead_ofPeoplehub_readsPeoplehub() {
+        doReturn(peoplehub(Map.of("titleId", "1234", "presenceText", "Halo Infinite", "state", "Active",
+                "isGame", true, "isPrimary", true))).when(responseSpec).body(Map.class);
+
+        var read = observe(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.PEOPLEHUB);
+
+        assertThat(read).isInstanceOf(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceReader.Read.Titles.class);
+        verify(getSpec).uri(eq(XboxGameGetter.PEOPLEHUB_URL), any(Object[].class));
+    }
+
+    @Test
+    void observationRead_tellsARateLimitAnOutageAndARefusalApart() {
+        doThrow(org.springframework.web.client.HttpClientErrorException.create(
+                org.springframework.http.HttpStatus.TOO_MANY_REQUESTS, "", null, null, null))
+            .when(responseSpec).body(Map.class);
+        assertThat(observe(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.CONTROL))
+            .isEqualTo(new fr.enimaloc.catapult.service.xbox.rta.XboxPresenceReader.Read.RateLimited());
+
+        doThrow(org.springframework.web.client.HttpServerErrorException.create(
+                org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "", null, null, null))
+            .when(responseSpec).body(Map.class);
+        assertThat(observe(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.CONTROL))
+            .isEqualTo(new fr.enimaloc.catapult.service.xbox.rta.XboxPresenceReader.Read.Unavailable());
+
+        doThrow(org.springframework.web.client.HttpClientErrorException.create(
+                org.springframework.http.HttpStatus.UNAUTHORIZED, "", null, null, null))
+            .when(responseSpec).body(Map.class);
+        assertThat(observe(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.CONTROL))
+            .isEqualTo(new fr.enimaloc.catapult.service.xbox.rta.XboxPresenceReader.Read.Refused());
+
+        doThrow(new IllegalStateException("boom")).when(responseSpec).body(Map.class);
+        assertThat(observe(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.CONTROL))
+            .isEqualTo(new fr.enimaloc.catapult.service.xbox.rta.XboxPresenceReader.Read.Unavailable());
     }
 }

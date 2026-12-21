@@ -354,6 +354,28 @@ class XboxRealtimePresenceTest {
     }
 
     @Test
+    void observationFramesAreRecordedUnderTheirVariant() {
+        UUID a = UUID.randomUUID();
+        manager.recordObservedFrame(a, "friend", false, "[3,40,{}]");
+        verify(debugRecorder, never()).record(any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any());
+
+        when(debugMembers.modeOf(a)).thenReturn(Optional.of(new DebugMemberRegistry.DebugMode(a, false)));
+        manager.recordObservedFrame(a, "richpresence", true, "[1,1,\"https://userpresence.xboxlive.com/users/xuid(1)/devices\"]");
+        manager.recordObservedFrame(a, "richpresence", false, "[1,1,0,40,{}]");
+        manager.recordObservedFrame(a, "friend", false, "[3,40,{}]");
+        manager.recordObservedClose(a, "friend", "IDLE");
+
+        for (String[] expected : new String[][] {{"OUT", "rta.observe.richpresence.subscribe"},
+            {"IN", "rta.observe.richpresence.ack"}, {"IN", "rta.observe.friend.event"},
+            {"IN", "rta.observe.friend.closed"}}) {
+            verify(debugRecorder).record(org.mockito.ArgumentMatchers.eq(a),
+                org.mockito.ArgumentMatchers.eq(Direction.valueOf(expected[0])), any(),
+                org.mockito.ArgumentMatchers.eq(expected[1]), org.mockito.ArgumentMatchers.eq(false),
+                org.mockito.ArgumentMatchers.eq("xbox"));
+        }
+    }
+
+    @Test
     void framesAreNamedByTheirType() {
         assertThat(XboxRealtimePresence.operationOf("[1,1,0,42,{}]")).isEqualTo("rta.ack");
         assertThat(XboxRealtimePresence.operationOf("[1,1,1015,\"refused\"]")).isEqualTo("rta.ack.refused");
