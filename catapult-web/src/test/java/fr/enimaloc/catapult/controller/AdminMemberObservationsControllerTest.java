@@ -102,6 +102,17 @@ class AdminMemberObservationsControllerTest {
     void aMissingField_is400() throws Exception {
         mvc.perform(action("observe", "{\"experimentKey\":\"" + XBOX + "\"}", true)).andExpect(status().isBadRequest());
         mvc.perform(action("effective", "{\"experimentKey\":\"" + XBOX + "\"}", true)).andExpect(status().isBadRequest());
+        mvc.perform(action("stop", "{\"experimentKey\":\"" + XBOX + "\"}", true)).andExpect(status().isBadRequest());
+        mvc.perform(action("resume", "{\"variantKey\":\"friend\"}", true)).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void aRefusalWithoutReason_isToldAsUnknown() throws Exception {
+        when(apiService.observeMemberVariant(ID, XBOX, "friend")).thenReturn(new ApiClient.Result<>(409, null));
+
+        mvc.perform(action("observe", variant("friend"), true).locale(Locale.ENGLISH))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("This variant cannot be observed on this member."));
     }
 
     @Test
