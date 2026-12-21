@@ -364,4 +364,13 @@ class DebugRedactorTest {
         assertThat(redactor.text("osu! refused client_secret=CSECRET&refresh_token=RSECRET", false))
                 .doesNotContain("CSECRET").doesNotContain("RSECRET");
     }
+
+    @Test
+    void aLongJsonValueInFreeText_isMaskedWithoutOverflowingTheStack() {
+        String token = "a".repeat(200_000);
+
+        String masked = redactor.text("failed: {\"refresh_token\":\"" + token + "\",\"note\":\"" + token + "\"", false);
+
+        assertThat(masked).contains("\"refresh_token\":\"" + DebugRedactor.MASK + "\"");
+    }
 }

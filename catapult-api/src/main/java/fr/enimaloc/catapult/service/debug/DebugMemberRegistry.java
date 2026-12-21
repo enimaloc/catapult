@@ -4,8 +4,7 @@ import fr.enimaloc.catapult.domain.debug.MemberDebugSession;
 import fr.enimaloc.catapult.repository.debug.MemberDebugSessionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
+import org.springframework.beans.factory.InitializingBean;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -16,13 +15,14 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * In-memory view of the members currently in debug mode, so that the hot path (every outbound HTTP call) costs one
- * map lookup (lock-free). Loaded at startup, kept up to date by {@link MemberDebugService}.
+ * map lookup (lock-free). Loaded when the bean is initialized, before the scheduled tasks start (a socket opened by
+ * the first run records its subscription), and kept up to date by {@link MemberDebugService}.
  * Writers are serialized, load() reading the DB under the lock, so none of them can be lost or undone by another.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class DebugMemberRegistry {
+public class DebugMemberRegistry implements InitializingBean {
 
     public record DebugMode(UUID userId, boolean revealSecrets) {}
 
@@ -43,7 +43,11 @@ public class DebugMemberRegistry {
         return Set.copyOf(modes.keySet());
     }
 
-    @EventListener(ApplicationReadyEvent.class)
+    @Override
+    public void afterPropertiesSet() {
+        load();
+    }
+
     public synchronized void load() {
         Map<UUID, DebugMode> loaded = new ConcurrentHashMap<>();
         for (MemberDebugSession s : sessions.findByActiveTrue()) {

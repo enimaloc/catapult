@@ -47,6 +47,49 @@ class XboxPresenceStateTest {
     }
 
     @Test
+    void realtimeEmptyPresenceIsServable() {
+        state.markHealthy();
+        state.markDirty();
+        state.storeRealtime(List.of(), "rta-richpresence");
+
+        assertThat(state.cleanPresence()).contains(List.of());
+        assertThat(state.origin()).isEqualTo("rta-richpresence");
+    }
+
+    @Test
+    void realtimePresenceExpiresLikeAnyOther() {
+        state.markHealthy();
+        state.storeRealtime(HALO, "rta-friend");
+
+        now[0] = start.plus(XboxPresenceState.MAX_AGE);
+        assertThat(state.cleanPresence()).isEmpty();
+        assertThat(state.expiredPresence()).contains(HALO);
+    }
+
+    @Test
+    void restStoreAfterRealtimeIsNotTrustedWhenEmpty() {
+        state.markHealthy();
+        state.storeRealtime(HALO, "rta-richpresence");
+        state.markDirty();
+        state.storeIfUnchanged(state.generation(), List.of());
+
+        assertThat(state.cleanPresence()).isEmpty();
+        assertThat(state.origin()).isEqualTo("rest");
+    }
+
+    @Test
+    void realtimeStoreSupersedesAnOngoingRestRead() {
+        state.markHealthy();
+        long before = state.generation();
+        state.storeRealtime(HALO, "rta-richpresence");
+        state.storeIfUnchanged(before, List.of());
+
+        // The REST answer was asked before the event: the event is newer and stays the one served
+        assertThat(state.cleanPresence()).contains(HALO);
+        assertThat(state.origin()).isEqualTo("rta-richpresence");
+    }
+
+    @Test
     void noGameIsNeverServable() {
         // Starting a game on a console already on signals nothing: "no game" must be read again each time
         state.markHealthy();

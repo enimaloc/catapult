@@ -10,12 +10,25 @@ import java.util.concurrent.TimeoutException;
  */
 public class DetectionTimeoutException extends RuntimeException {
 
+    /** Whether the provider could not be read at all (timeout, 503, 429), as opposed to a title it could not name. */
+    private final boolean unreachable;
+
     public DetectionTimeoutException(String provider, Throwable cause) {
         this(provider, "did not answer in time", cause);
     }
 
     protected DetectionTimeoutException(String provider, String reason, Throwable cause) {
+        this(provider, reason, cause, true);
+    }
+
+    private DetectionTimeoutException(String provider, String reason, Throwable cause, boolean unreachable) {
         super(provider + " " + reason, cause);
+        this.unreachable = unreachable;
+    }
+
+    /** False for {@link #unidentified}: the provider answered, only the title could not be named. */
+    public boolean unreachable() {
+        return unreachable;
     }
 
     /** The provider answered but declared itself unavailable (503): just as uninformative as a timeout. */
@@ -28,7 +41,7 @@ public class DetectionTimeoutException extends RuntimeException {
      * the channel to an unknown game, so the pass is dropped just like a timeout.
      */
     public static DetectionTimeoutException unidentified(String provider, String what) {
-        return new DetectionTimeoutException(provider, "could not identify " + what, null);
+        return new DetectionTimeoutException(provider, "could not identify " + what, null, false);
     }
 
     /** Whether {@code e}, or anything it wraps, is a timeout (a future's, a socket's or the HTTP client's). */

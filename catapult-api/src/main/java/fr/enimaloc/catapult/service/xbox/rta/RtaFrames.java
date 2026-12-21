@@ -2,6 +2,7 @@ package fr.enimaloc.catapult.service.xbox.rta;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.MissingNode;
 
 /**
  * Xbox Live Real-Time Activity frames, as observed on {@code rta.xboxlive.com.V2}: JSON arrays whose first element is
@@ -14,16 +15,22 @@ final class RtaFrames {
     private static final int SUBSCRIBE = 1;
     private static final int EVENT = 3;
     private static final int RESYNC = 4;
+    /** A subscription's status when Xbox holds no data for the resource yet. */
+    static final int NO_RESOURCE_DATA = 3;
 
     private RtaFrames() {
     }
 
     sealed interface Frame permits SubscribeAck, Event, Resync, Other {}
 
-    /** {@code subscriptionId} is -1 when the subscription was refused. */
-    record SubscribeAck(int sequence, int status, long subscriptionId) implements Frame {}
+    /**
+     * {@code subscriptionId} is -1 when the subscription was refused; {@code data} is the resource's current content
+     * (a missing node when refused).
+     */
+    record SubscribeAck(int sequence, int status, long subscriptionId, JsonNode data) implements Frame {}
 
-    record Event(long subscriptionId) implements Frame {}
+    /** {@code data} is what changed (a missing node when the frame has none). */
+    record Event(long subscriptionId, JsonNode data) implements Frame {}
 
     record Resync() implements Frame {}
 
@@ -34,11 +41,20 @@ final class RtaFrames {
     }
 
     /**
-     * The member's presence on all their devices. Only this resource (on {@code http}) is accepted by RTA:
-     * {@code /presence}, {@code /richpresence} and {@code /devices/current/titles/current} are refused.
+     * The member's presence on all their devices: its events only say a device went on or off. The 2026-12-01 spike
+     * saw {@code /presence} and {@code /devices/current/titles/current} refused, and {@code /richpresence} answer
+     * status 3 ("no data"), see {@link #richPresenceResource}.
      */
     static String presenceResource(String xuid) {
         return "http://userpresence.xboxlive.com/users/xuid(" + xuid + ")/devices";
+    }
+
+    /**
+     * The member's rich presence, whose events carry the running titles ({@code presenceDetails}). Xbox answers status
+     * 3 while it holds no data for it, so the subscription is asked again later.
+     */
+    static String richPresenceResource(String xuid) {
+        return "https://userpresence.xboxlive.com/users/xuid(" + xuid + ")/richpresence";
     }
 
     static Frame parse(String text) {
@@ -54,9 +70,12 @@ final class RtaFrames {
         return switch (node.get(0).asInt()) {
             case SUBSCRIBE -> node.size() >= 3
                 ? new SubscribeAck(node.get(1).asInt(), node.get(2).asInt(),
-                    node.size() >= 4 && node.get(3).isIntegralNumber() ? node.get(3).asLong() : -1)
+                    node.size() >= 4 && node.get(3).isIntegralNumber() ? node.get(3).asLong() : -1,
+                    node.size() >= 5 && node.get(3).isIntegralNumber() ? node.get(4) : MissingNode.getInstance())
                 : new Other(text);
-            case EVENT -> node.size() >= 2 ? new Event(node.get(1).asLong()) : new Other(text);
+            case EVENT -> node.size() >= 2
+                ? new Event(node.get(1).asLong(), node.size() >= 3 ? node.get(2) : MissingNode.getInstance())
+                : new Other(text);
             case RESYNC -> new Resync();
             default -> new Other(text);
         };

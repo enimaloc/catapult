@@ -4,6 +4,7 @@ import fr.enimaloc.catapult.domain.minecraft.MinecraftServiceAccount;
 import fr.enimaloc.catapult.repository.minecraft.MinecraftServiceAccountRepository;
 import fr.enimaloc.catapult.security.TokenEncryptionService;
 import fr.enimaloc.catapult.service.xbox.XboxService;
+import fr.enimaloc.catapult.service.xbox.XboxUserTokenService;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
@@ -94,6 +95,39 @@ public class MinecraftTokenService {
     }
 
     public record ValidatedChain(String minecraftToken, String rotatedRefreshTokenEncrypted, long expiresIn) {}
+
+    /**
+     * The account's Xbox Live session (XSTS for {@link XboxService#XBOX_LIVE_RELYING_PARTY}), so a service account
+     * can follow members' presence on the realtime socket. Walks the chain afresh under the account's refresh lock,
+     * reading the stored refresh token again, and stores its rotation once the whole chain has succeeded.
+     */
+    public Optional<XboxLiveSession> xboxLiveSession(UUID accountId) {
+        synchronized (refreshLocks.computeIfAbsent(accountId, id -> new Object())) {
+            Optional<MinecraftServiceAccount> found = accountRepository.findById(accountId);
+            if (found.isEmpty()) {
+                return Optional.empty();
+            }
+            MinecraftServiceAccount account = found.get();
+            try {
+                MsaAuthClient.MsaTokens msa = msaAuthClient.refresh(encryption.decrypt(account.getMsaRefreshToken()));
+                XboxService.Token xbox = xboxService.getXboxToken("d=" + msa.accessToken());
+                XboxService.Token xsts = xboxService.getXstsToken(XboxService.XBOX_LIVE_RELYING_PARTY, xbox);
+                XboxService.DisplayClaims.Xui claim = xsts.displayClaims().xui()[0];
+                account.setMsaRefreshToken(encryption.encrypt(msa.refreshToken()));
+                account.setUpdatedAt(Instant.now());
+                accountRepository.save(account);
+                return Optional.of(new XboxLiveSession(
+                        new XboxUserTokenService.XstsSession(xsts.token(), claim.uhs(), claim.xid()), xsts.notAfter()));
+            } catch (Exception e) {
+                log.warn("Xbox Live session failed for Minecraft account {}: {}",
+                        account.getMinecraftUsername(), e.getMessage());
+                return Optional.empty();
+            }
+        }
+    }
+
+    /** An Xbox Live session and when it stops being valid. */
+    public record XboxLiveSession(XboxUserTokenService.XstsSession session, Instant notAfter) {}
 
     public void evict(UUID accountId) {
         cache.remove(accountId);

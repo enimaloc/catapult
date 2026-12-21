@@ -23,8 +23,9 @@ class XboxRealtimeGateTest {
         ExperimentSpec spec = XboxRealtimePresenceExperiment.class.getAnnotation(ExperimentSpec.class);
 
         assertThat(spec.key()).isEqualTo(XboxRealtimeGate.EXPERIMENT_KEY).isEqualTo("xbox.realtime-presence");
-        assertThat(spec.variants()).extracting(ExperimentSpec.Variant::key).containsExactly("control", "enabled");
-        assertThat(spec.variants()).extracting(ExperimentSpec.Variant::weight).containsExactly(0, 100);
+        assertThat(spec.variants()).extracting(ExperimentSpec.Variant::key).containsExactly("control", "enabled",
+                "richpresence", "friend", "peoplehub");
+        assertThat(spec.variants()).extracting(ExperimentSpec.Variant::weight).containsExactly(0, 100, 0, 0, 0);
         assertThat(spec.variants()[0].control()).isTrue();
         assertThat(spec.rules()).singleElement().satisfies(rule -> {
             assertThat(rule.type()).isEqualTo(ExperimentAssignmentRule.RuleType.RANDOM);
@@ -34,10 +35,30 @@ class XboxRealtimeGateTest {
 
     @Test
     void evaluateAssignsThroughTheExperiment() {
-        when(experiments.evaluateGate(user, "xbox.realtime-presence")).thenReturn(true);
+        when(experiments.getVariantKey(user, "xbox.realtime-presence")).thenReturn(java.util.Optional.of("enabled"));
 
         assertThat(new XboxRealtimeGate(experiments, true).evaluate(user)).isTrue();
-        verify(experiments).evaluateGate(user, "xbox.realtime-presence");
+        verify(experiments).getVariantKey(user, "xbox.realtime-presence");
+    }
+
+    @Test
+    void variantOf_mapsEachExperimentKey() {
+        XboxRealtimeGate gate = new XboxRealtimeGate(experiments, true);
+        for (XboxPresenceVariant variant : XboxPresenceVariant.values()) {
+            when(experiments.getVariantKey(user, "xbox.realtime-presence")).thenReturn(java.util.Optional.of(variant.key()));
+            assertThat(gate.variantOf(user)).isEqualTo(variant);
+        }
+        when(experiments.getVariantKey(user, "xbox.realtime-presence")).thenReturn(java.util.Optional.of("someday"));
+        assertThat(gate.variantOf(user)).isEqualTo(XboxPresenceVariant.DEVICES);
+        when(experiments.getVariantKey(user, "xbox.realtime-presence")).thenReturn(java.util.Optional.empty());
+        assertThat(gate.variantOf(user)).isEqualTo(XboxPresenceVariant.CONTROL);
+        assertThat(XboxPresenceVariant.DEVICES.key()).isEqualTo("enabled");
+    }
+
+    @Test
+    void variantOfIsControlWithoutXbox() {
+        assertThat(new XboxRealtimeGate(experiments, false).variantOf(user)).isEqualTo(XboxPresenceVariant.CONTROL);
+        verifyNoInteractions(experiments);
     }
 
     @Test

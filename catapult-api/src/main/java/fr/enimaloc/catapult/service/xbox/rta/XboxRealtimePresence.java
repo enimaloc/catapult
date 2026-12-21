@@ -8,6 +8,7 @@ import fr.enimaloc.catapult.repository.account.UserAccountRepository;
 import fr.enimaloc.catapult.service.debug.DebugExchangeRecorder;
 import fr.enimaloc.catapult.service.debug.DebugMemberRegistry;
 import fr.enimaloc.catapult.service.debug.RawExchange;
+import fr.enimaloc.catapult.service.xbox.XboxLinkHolder;
 import fr.enimaloc.catapult.service.xbox.XboxUserTokenService;
 import fr.enimaloc.catapult.simulation.SimulatedCalls;
 import fr.enimaloc.catapult.simulation.SimulationGate;
@@ -73,14 +74,26 @@ public class XboxRealtimePresence {
     });
     private final HttpClient httpClient = HttpClient.newHttpClient();
 
+    private volatile Set<String> excludedTitleIds = Set.of("1626579248");
+
     /** Builds a member's socket; tests swap in mocks. */
     interface ConnectionFactory {
         XboxRtaConnection create(XboxPresenceState state, Consumer<XboxRtaConnection.CloseCause> onClosed,
-                                 XboxRtaConnection.FrameTap tap);
+                                 XboxRtaConnection.FrameTap tap, boolean richPresence);
     }
 
-    ConnectionFactory connectionFactory = (state, onClosed, tap) -> new XboxRtaConnection(state,
-        XboxRtaConnection.Opener.http(httpClient), pings, PING_INTERVAL, onClosed, tap);
+    ConnectionFactory connectionFactory = (state, onClosed, tap, richPresence) -> new XboxRtaConnection(state,
+        XboxRtaConnection.Opener.http(httpClient), pings, PING_INTERVAL, onClosed, tap, richPresence,
+        excludedTitleIds);
+
+    /** The getter's blacklist, also kept out of a {@code richpresence} event. */
+    @org.springframework.beans.factory.annotation.Value("${xbox.title-id-blacklist:1626579248}")
+    void setExcludedTitleIds(String raw) {
+        excludedTitleIds = java.util.Arrays.stream(raw.split(","))
+            .map(String::trim)
+            .filter(id -> !id.isEmpty())
+            .collect(Collectors.toUnmodifiableSet());
+    }
 
     @Autowired
     public XboxRealtimePresence(UserAccountRepository users, OAuthTokenRepository tokens,
@@ -111,6 +124,47 @@ public class XboxRealtimePresence {
             .register(meterRegistry);
     }
 
+    /** Whether the Catapult friend account is set ({@code xbox.friend-account-id}), read by the getter's trace. */
+    @org.springframework.beans.factory.annotation.Value("${xbox.friend-account-id:}")
+    void setFriendAccountId(String id) {
+        friendLinkConfigured = id != null && !id.isBlank();
+    }
+
+    /** Or a Minecraft service account as the friend account ({@code xbox.friend-minecraft-account-id}). */
+    @org.springframework.beans.factory.annotation.Value("${xbox.friend-minecraft-account-id:}")
+    void setFriendMinecraftAccountId(String id) {
+        friendMinecraftConfigured = id != null && !id.isBlank();
+    }
+
+    private volatile boolean friendLinkConfigured;
+    private volatile boolean friendMinecraftConfigured;
+
+    public boolean friendAccountConfigured() {
+        return friendLinkConfigured || friendMinecraftConfigured;
+    }
+
+    /** The titles never counted as a game (the getter's blacklist). */
+    public Set<String> excludedTitleIds() {
+        return excludedTitleIds;
+    }
+
+    /** The members of {@code variant} whose socket opened, with their xuid. */
+    public Map<UUID, String> membersIn(XboxPresenceVariant variant) {
+        Map<UUID, String> result = new java.util.HashMap<>();
+        members.forEach((id, member) -> {
+            if (member.variant == variant && member.xuid != null) {
+                result.put(id, member.xuid);
+            }
+        });
+        return Map.copyOf(result);
+    }
+
+    /** The member's variant as of the last reconcile; {@link XboxPresenceVariant#CONTROL} without a socket. */
+    public XboxPresenceVariant variantFor(UUID userId) {
+        Member member = members.get(userId);
+        return member == null ? XboxPresenceVariant.CONTROL : member.variant;
+    }
+
     /** The member's presence state while their presence goes through a socket, healthy or not. */
     public Optional<XboxPresenceState> stateFor(UUID userId) {
         return Optional.ofNullable(members.get(userId)).map(Member::state);
@@ -122,8 +176,16 @@ public class XboxRealtimePresence {
             closeAll();
             return;
         }
+        Map<UUID, XboxPresenceVariant> variants = new java.util.HashMap<>();
         Map<UUID, UserAccount> target = users.findByBotEnabledTrueAndStatus(UserAccount.Status.ACTIVE).stream()
-            .filter(this::eligible)
+            .filter(user -> {
+                if (!eligible(user)) {
+                    return false;
+                }
+                XboxPresenceVariant variant = gate.variantOf(user);
+                variants.put(user.getId(), variant);
+                return variant != XboxPresenceVariant.CONTROL;
+            })
             .collect(Collectors.toMap(UserAccount::getId, user -> user, (a, b) -> a));
 
         for (UUID userId : Set.copyOf(members.keySet())) {
@@ -136,7 +198,17 @@ public class XboxRealtimePresence {
         }
 
         Instant now = clock.instant();
-        target.values().forEach(user -> keepOpen(user, members.computeIfAbsent(user.getId(), id -> new Member()), now));
+        target.values().forEach(user -> {
+            Member member = members.computeIfAbsent(user.getId(), id -> new Member());
+            XboxPresenceVariant variant = variants.get(user.getId());
+            if (member.variant != variant) {
+                // A socket serves one variant: what it follows changes with it
+                member.close();
+                member.clearRetry();
+                member.variant = variant;
+            }
+            keepOpen(user, member, now);
+        });
     }
 
     @EventListener
@@ -159,11 +231,24 @@ public class XboxRealtimePresence {
         pings.shutdownNow();
     }
 
+    /**
+     * A real member, or a fictitious account that borrows another's Xbox link (the simulation's comparison), whose
+     * presence call is real and whose link holder has an Xbox token.
+     */
     private boolean eligible(UserAccount user) {
-        return !SimulationGate.isFictitious(user)
+        UserAccount holder = linkHolder.holderOf(user);
+        boolean borrows = !holder.getId().equals(user.getId());
+        return (borrows || !SimulationGate.isFictitious(user))
             && !SimulationGate.blocks(simulationGate, user.getId(), SimulatedCalls.XBOX_PRESENCE)
-            && tokens.findByUserAndProvider(user, OAuthToken.Provider.XBOX).isPresent()
-            && gate.evaluate(user);
+            && tokens.findByUserAndProvider(holder, OAuthToken.Provider.XBOX).isPresent();
+    }
+
+    /** Whose link serves a member: their own outside the simulation. */
+    private XboxLinkHolder linkHolder = XboxLinkHolder.SELF;
+
+    @Autowired(required = false)
+    public void setLinkHolder(XboxLinkHolder linkHolder) {
+        this.linkHolder = linkHolder;
     }
 
     private void keepOpen(UserAccount user, Member member, Instant now) {
@@ -180,18 +265,21 @@ public class XboxRealtimePresence {
             return;
         }
 
-        Optional<XboxUserTokenService.XstsSession> session = tokenService.getToken(user);
+        UserAccount holder = linkHolder.holderOf(user);
+        Optional<XboxUserTokenService.XstsSession> session = tokenService.getToken(holder);
         if (session.isEmpty()) {
             member.scheduleRetry(now);
             return;
         }
         XboxRtaConnection[] self = new XboxRtaConnection[1];
         XboxRtaConnection connection = connectionFactory.create(member.state,
-            cause -> onClosed(member, self[0], cause), debugTap(user.getId()));
+            cause -> onClosed(member, self[0], cause), debugTap(user.getId()),
+            member.variant == XboxPresenceVariant.RICHPRESENCE);
         self[0] = connection;
         member.connection = connection;
+        member.xuid = session.get().xuid();
         member.clearRetry();
-        member.renewAt = tokenService.expiryOf(user.getId())
+        member.renewAt = tokenService.expiryOf(holder.getId())
             .map(expiry -> expiry.minus(XboxUserTokenService.RENEW_BEFORE_EXPIRY))
             .orElse(null);
         connection.start(session.get());
@@ -203,6 +291,33 @@ public class XboxRealtimePresence {
         if (member.connection == connection) {
             member.scheduleRetry(clock.instant());
         }
+    }
+
+    /**
+     * Records a frame of the friend account's socket that concerns the member, in their debug log while they are in
+     * debug mode: {@code rta.friend.subscribe} / {@code rta.friend.unsubscribe} sent, then the answers and events
+     * named as on the member's own socket, under {@code rta.friend.}.
+     */
+    public void recordFriendFrame(UUID userId, boolean sent, String text) {
+        String operation = sent
+            ? (text.startsWith("[2,") ? "rta.friend.unsubscribe" : "rta.friend.subscribe")
+            : "rta.friend." + operationOf(text).substring("rta.".length());
+        recordFrame(userId, sent ? Direction.OUT : Direction.IN, operation, text);
+    }
+
+    /** Records in the member's debug log that the friend account's socket ended, and why. */
+    public void recordFriendClose(UUID userId, XboxFriendConnection.CloseCause cause) {
+        recordFrame(userId, Direction.IN, "rta.friend.closed", cause.name());
+    }
+
+    private void recordFrame(UUID userId, Direction direction, String operation, String text) {
+        if (debugMembers.modeOf(userId).isEmpty()) {
+            return;
+        }
+        byte[] body = text.getBytes(StandardCharsets.UTF_8);
+        RawExchange raw = new RawExchange(clock.instant(), "WS", XboxRtaConnection.RTA_URI, null,
+            direction == Direction.OUT ? body : null, null, null, direction == Direction.IN ? body : null, null, 0);
+        debugRecorder.record(userId, direction, raw, operation, false, "xbox");
     }
 
     /** Records the member's frames in their debug log while they are in debug mode. */
@@ -222,12 +337,7 @@ public class XboxRealtimePresence {
                 if (debugMembers.modeOf(userId).isEmpty()) {
                     return;
                 }
-                String operation = operationOf.get();
-                byte[] body = text.getBytes(StandardCharsets.UTF_8);
-                RawExchange raw = new RawExchange(clock.instant(), "WS", XboxRtaConnection.RTA_URI, null,
-                    direction == Direction.OUT ? body : null, null, null, direction == Direction.IN ? body : null,
-                    null, 0);
-                debugRecorder.record(userId, direction, raw, operation, false, "xbox");
+                recordFrame(userId, direction, operationOf.get(), text);
             }
         };
     }
@@ -251,6 +361,10 @@ public class XboxRealtimePresence {
 
     private static final class Member {
         private final XboxPresenceState state = new XboxPresenceState();
+        /** Only touched by reconcile, which holds the manager's lock; read by the getter. */
+        private volatile XboxPresenceVariant variant;
+        /** The member's xuid, known once a socket opened for them. */
+        private volatile String xuid;
         private volatile XboxRtaConnection connection;
         /** Only touched by reconcile, which holds the manager's lock. */
         private Instant renewAt;

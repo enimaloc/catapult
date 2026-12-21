@@ -38,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -325,6 +326,26 @@ class XboxGameGetterTest {
         assertThatThrownBy(() -> getter.getCurrentGame(user)).isInstanceOf(DetectionTimeoutException.class);
     }
 
+    private static org.springframework.web.client.HttpClientErrorException tooManyRequests() {
+        return org.springframework.web.client.HttpClientErrorException.create(HttpStatus.TOO_MANY_REQUESTS,
+            "Too Many Requests", HttpHeaders.EMPTY, null, null);
+    }
+
+    @Test
+    void tooManyRequestsOnPresenceSkipsTheDetection() {
+        doThrow(tooManyRequests()).when(responseSpec).body(Map.class);
+
+        assertThatThrownBy(() -> getter.getCurrentGame(user)).isInstanceOf(DetectionTimeoutException.class);
+    }
+
+    @Test
+    void tooManyRequestsOnTitlehubSkipsTheDetection() {
+        Map<String, Object> presence = presence(Map.of("id", "1234", "name", "Halo Infinite", "state", "Active"));
+        when(responseSpec.body(Map.class)).thenReturn(presence).thenThrow(tooManyRequests());
+
+        assertThatThrownBy(() -> getter.getCurrentGame(user)).isInstanceOf(DetectionTimeoutException.class);
+    }
+
     // --- Titlehub cache ---
 
     @Test
@@ -484,6 +505,84 @@ class XboxGameGetterTest {
         getter.getCurrentGame(user);
 
         verifyPresenceCalls(1);
+    }
+
+    private static Map<String, Object> peoplehub(Map<String, Object>... details) {
+        return Map.of("people", List.of(Map.of("xuid", "1234567890", "presenceDetails", List.of(details))));
+    }
+
+    @Test
+    void peoplehubVariantReadsPeoplehub() {
+        when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
+        when(realtime.variantFor(user.getId())).thenReturn(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.PEOPLEHUB);
+        doReturn(peoplehub(Map.of("titleId", "1234", "presenceText", "Halo Infinite", "state", "Active",
+                "isGame", true, "isPrimary", true)), titlehub("Game", "9NP1P1WFS0LB"))
+            .when(responseSpec).body(Map.class);
+
+        Optional<DetectedGame> result = getter.getCurrentGame(user);
+
+        assertThat(result).map(DetectedGame::getSourceId).contains("9NP1P1WFS0LB");
+        verify(getSpec).uri(eq(XboxGameGetter.PEOPLEHUB_URL), any(Object[].class));
+        verify(getSpec, never()).uri(contains("userpresence"), any(Object[].class));
+        assertThat(source("rest-peoplehub-no-rta")).isEqualTo(1.0);
+    }
+
+    @Test
+    void otherVariantsKeepUserpresence() {
+        when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
+        when(realtime.variantFor(user.getId())).thenReturn(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.RICHPRESENCE);
+        doReturn(presence(HALO), titlehub("Game", "9NP1P1WFS0LB")).when(responseSpec).body(Map.class);
+
+        getter.getCurrentGame(user);
+
+        verify(getSpec, never()).uri(eq(XboxGameGetter.PEOPLEHUB_URL), any(Object[].class));
+        verifyPresenceCalls(1);
+    }
+
+    @Test
+    void peoplehubEmptyPeopleGivesNoTitle() {
+        when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
+        when(realtime.variantFor(user.getId())).thenReturn(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.PEOPLEHUB);
+        doReturn(Map.of("people", List.of())).when(responseSpec).body(Map.class);
+
+        assertThat(getter.getCurrentGame(user)).isEmpty();
+    }
+
+    @Test
+    void realtimePresenceIsServedWithItsOrigin_anEmptyOneIncluded() {
+        XboxPresenceState state = new XboxPresenceState();
+        state.markHealthy();
+        state.storeRealtime(List.of(), "rta-richpresence");
+        when(realtime.stateFor(user.getId())).thenReturn(Optional.of(state));
+
+        JsonNode entry = TraceProbe.entryAfter(user, () -> assertThat(getter.getCurrentGame(user)).isEmpty());
+
+        verify(restClient, never()).get();
+        assertThat(entry.at("/details/presenceSource").asString()).isEqualTo("rta-richpresence");
+    }
+
+    @Test
+    void friendVariantWithoutFriendAccountSaysSo() {
+        when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
+        when(realtime.variantFor(user.getId())).thenReturn(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.FRIEND);
+        when(realtime.friendAccountConfigured()).thenReturn(false);
+        doReturn(presence(HALO), titlehub("Game", "9NP1P1WFS0LB")).when(responseSpec).body(Map.class);
+
+        JsonNode entry = TraceProbe.entryAfter(user, () -> getter.getCurrentGame(user));
+
+        assertThat(entry.at("/details/friendAccount").asString()).isEqualTo("missing");
+    }
+
+    @Test
+    void theSourceListenerHearsEachRead() {
+        java.util.List<String> heard = new java.util.ArrayList<>();
+        getter.setSourceListener((id, source) -> heard.add(id + ":" + source));
+        when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
+        doReturn(presence(HALO), titlehub("Game", "9NP1P1WFS0LB")).when(responseSpec).body(Map.class);
+
+        getter.getCurrentGame(user);
+
+        assertThat(heard).containsExactly(user.getId() + ":rest-no-rta");
     }
 
     @Test

@@ -55,6 +55,7 @@ class XboxRealtimePresenceTest {
     /** Every connection the manager built, with the onClosed it was given. */
     private final List<Built> built = new ArrayList<>();
     private final Map<UUID, UserAccount> eligible = new HashMap<>();
+    private final List<Boolean> richPresences = new ArrayList<>();
 
     private XboxRealtimePresence manager;
 
@@ -68,9 +69,10 @@ class XboxRealtimePresenceTest {
         when(tokenService.expiryOf(any())).thenReturn(Optional.empty());
         manager = new XboxRealtimePresence(users, tokens, tokenService, gate, siteRole, simulation,
             new SimpleMeterRegistry(), debugMembers, debugRecorder, clock);
-        manager.connectionFactory = (state, onClosed, tap) -> {
+        manager.connectionFactory = (state, onClosed, tap, richPresence) -> {
             XboxRtaConnection connection = mock(XboxRtaConnection.class);
             built.add(new Built(state, connection, onClosed, tap));
+            richPresences.add(richPresence);
             return connection;
         };
     }
@@ -81,7 +83,7 @@ class XboxRealtimePresenceTest {
         user.setTwitchId(twitchId);
         eligible.put(user.getId(), user);
         when(tokens.findByUserAndProvider(user, OAuthToken.Provider.XBOX)).thenReturn(Optional.of(new OAuthToken()));
-        when(gate.evaluate(user)).thenReturn(true);
+        when(gate.variantOf(user)).thenReturn(XboxPresenceVariant.DEVICES);
         when(tokenService.getToken(user)).thenReturn(Optional.of(new XboxUserTokenService.XstsSession("t", "h", "1")));
         return user;
     }
@@ -100,6 +102,75 @@ class XboxRealtimePresenceTest {
     }
 
     @Test
+    void reconcile_opensASocketForEveryNonControlVariant_andRemembersIt() {
+        UserAccount a = member("1");
+        when(gate.variantOf(a)).thenReturn(XboxPresenceVariant.PEOPLEHUB);
+        UserAccount c = member("2");
+        when(gate.variantOf(c)).thenReturn(XboxPresenceVariant.CONTROL);
+
+        manager.reconcile();
+
+        assertThat(built).hasSize(1);
+        assertThat(manager.variantFor(a.getId())).isEqualTo(XboxPresenceVariant.PEOPLEHUB);
+        assertThat(manager.variantFor(c.getId())).isEqualTo(XboxPresenceVariant.CONTROL);
+
+        when(gate.variantOf(a)).thenReturn(XboxPresenceVariant.RICHPRESENCE);
+        manager.reconcile();
+
+        assertThat(built).hasSize(2);
+        verify(built.get(0).connection()).close();
+        assertThat(manager.variantFor(a.getId())).isEqualTo(XboxPresenceVariant.RICHPRESENCE);
+    }
+
+    @Test
+    void onlyTheRichpresenceVariantFollowsRichpresenceOnItsSocket() {
+        UserAccount a = member("1");
+        when(gate.variantOf(a)).thenReturn(XboxPresenceVariant.RICHPRESENCE);
+        UserAccount b = member("2");
+        when(gate.variantOf(b)).thenReturn(XboxPresenceVariant.FRIEND);
+
+        manager.reconcile();
+
+        assertThat(richPresences).containsExactlyInAnyOrder(true, false);
+    }
+
+    @Test
+    void membersInGivesEachMembersXuid() {
+        UserAccount a = member("1");
+        when(gate.variantOf(a)).thenReturn(XboxPresenceVariant.FRIEND);
+        UserAccount b = member("2");
+
+        manager.reconcile();
+
+        assertThat(manager.membersIn(XboxPresenceVariant.FRIEND)).isEqualTo(Map.of(a.getId(), "1"));
+        assertThat(manager.membersIn(XboxPresenceVariant.DEVICES)).containsOnlyKeys(b.getId());
+    }
+
+    @Test
+    void borrowerUsesTheSourceToken_butItsOwnState_andTwoBorrowersShareOneSource() {
+        UserAccount source = new UserAccount();
+        source.setId(UUID.randomUUID());
+        source.setTwitchId("m900");
+        when(tokens.findByUserAndProvider(source, OAuthToken.Provider.XBOX)).thenReturn(Optional.of(new OAuthToken()));
+        when(tokenService.getToken(source)).thenReturn(Optional.of(new XboxUserTokenService.XstsSession("t", "h", "777")));
+        UserAccount a = member("m1");
+        UserAccount b = member("m2");
+        when(tokens.findByUserAndProvider(a, OAuthToken.Provider.XBOX)).thenReturn(Optional.empty());
+        when(tokens.findByUserAndProvider(b, OAuthToken.Provider.XBOX)).thenReturn(Optional.empty());
+        when(simulation.getIfAvailable()).thenReturn(null);
+        manager.setLinkHolder(user -> user.getTwitchId().startsWith("m") && !user.equals(source) ? source : user);
+
+        manager.reconcile();
+
+        assertThat(built).hasSize(2);
+        verify(tokenService, times(2)).getToken(source);
+        verify(tokenService, never()).getToken(a);
+        assertThat(manager.stateFor(a.getId())).isPresent();
+        assertThat(manager.stateFor(a.getId()).get()).isNotSameAs(manager.stateFor(b.getId()).get());
+        assertThat(manager.membersIn(XboxPresenceVariant.DEVICES)).containsEntry(a.getId(), "777");
+    }
+
+    @Test
     void keepsAnOpenConnection() {
         member("1");
 
@@ -112,7 +183,7 @@ class XboxRealtimePresenceTest {
     @Test
     void skipsMembersOutsideTheGate() {
         UserAccount a = member("1");
-        when(gate.evaluate(a)).thenReturn(false);
+        when(gate.variantOf(a)).thenReturn(XboxPresenceVariant.CONTROL);
 
         manager.reconcile();
 
@@ -148,7 +219,7 @@ class XboxRealtimePresenceTest {
 
         switch (how) {
             case "bot-off" -> eligible.remove(a.getId());
-            case "gate-closed" -> when(gate.evaluate(a)).thenReturn(false);
+            case "gate-closed" -> when(gate.variantOf(a)).thenReturn(XboxPresenceVariant.CONTROL);
             default -> when(tokens.findByUserAndProvider(a, OAuthToken.Provider.XBOX)).thenReturn(Optional.empty());
         }
         manager.reconcile();
@@ -254,6 +325,32 @@ class XboxRealtimePresenceTest {
         verify(debugRecorder).record(org.mockito.ArgumentMatchers.eq(a.getId()), org.mockito.ArgumentMatchers.eq(Direction.IN),
             any(), org.mockito.ArgumentMatchers.eq("rta.event"), org.mockito.ArgumentMatchers.eq(false),
             org.mockito.ArgumentMatchers.eq("xbox"));
+    }
+
+    @Test
+    void friendSocketFramesAreRecordedForTheDebuggedMember() {
+        UUID a = UUID.randomUUID();
+        manager.recordFriendFrame(a, false, "[3,40,{}]");
+        verify(debugRecorder, never()).record(any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any());
+
+        when(debugMembers.modeOf(a)).thenReturn(Optional.of(new DebugMemberRegistry.DebugMode(a, false)));
+        manager.recordFriendFrame(a, true, "[1,1,\"https://userpresence.xboxlive.com/users/xuid(1)/richpresence\"]");
+        manager.recordFriendFrame(a, true, "[2,2,40]");
+        manager.recordFriendFrame(a, false, "[1,1,0,40,{}]");
+        manager.recordFriendFrame(a, false, "[3,40,{}]");
+        manager.recordFriendClose(a, XboxFriendConnection.CloseCause.IDLE);
+
+        for (String[] expected : new String[][] {{"OUT", "rta.friend.subscribe"}, {"OUT", "rta.friend.unsubscribe"},
+            {"IN", "rta.friend.ack"}, {"IN", "rta.friend.event"}, {"IN", "rta.friend.closed"}}) {
+            verify(debugRecorder).record(org.mockito.ArgumentMatchers.eq(a),
+                org.mockito.ArgumentMatchers.eq(Direction.valueOf(expected[0])), any(),
+                org.mockito.ArgumentMatchers.eq(expected[1]), org.mockito.ArgumentMatchers.eq(false),
+                org.mockito.ArgumentMatchers.eq("xbox"));
+        }
+        org.mockito.ArgumentCaptor<RawExchange> raw = org.mockito.ArgumentCaptor.forClass(RawExchange.class);
+        verify(debugRecorder).record(org.mockito.ArgumentMatchers.eq(a), any(), raw.capture(),
+            org.mockito.ArgumentMatchers.eq("rta.friend.closed"), org.mockito.ArgumentMatchers.anyBoolean(), any());
+        assertThat(new String(raw.getValue().responseBody(), java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("IDLE");
     }
 
     @Test
