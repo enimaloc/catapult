@@ -711,6 +711,12 @@ class RealApiServiceTest {
     }
 
     @Test
+    void steamPrivateAck() {
+        expectPost(channel("enimaloc") + "/bindings/b1/steam-private-ack");
+        service.steamPrivateAck("enimaloc", "b1");
+    }
+
+    @Test
     void deleteBinding() {
         expectDelete(channel("enimaloc") + "/bindings/b1");
         service.deleteBinding("enimaloc", "b1");

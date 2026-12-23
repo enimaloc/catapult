@@ -274,6 +274,12 @@ public class RealApiService implements ApiService {
     }
 
     @Override
+    public int steamPrivateAck(String username, String bindingId) {
+        return onChannel(username, id -> client.postVoid("/api/internal/users/{userId}/bindings/{bindingId}/steam-private-ack",
+                null, id, bindingId), status -> status);
+    }
+
+    @Override
     public int ignoredToggle(String username, String bindingId, boolean ignored) {
         return onChannel(username, id -> client.putVoid("/api/internal/users/{userId}/bindings/{bindingId}/ignored",
                 new IgnoredToggleRequest(ignored), id, bindingId), status -> status);

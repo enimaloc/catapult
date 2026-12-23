@@ -102,6 +102,14 @@ class ChannelActionsControllerTest {
     }
 
     @Test
+    void steamPrivateAck_callsApiService() throws Exception {
+        mvc.perform(post("/channel/enimaloc/bindings/abc-123/steam-private-ack").with(csrf()))
+                .andExpect(status().isNoContent());
+
+        verify(apiService).steamPrivateAck("enimaloc", "abc-123");
+    }
+
+    @Test
     void deleteBinding_callsApiService() throws Exception {
         mvc.perform(post("/channel/enimaloc/bindings/abc-123/delete").with(csrf()))
                 .andExpect(status().isNoContent());

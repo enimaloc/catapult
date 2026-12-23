@@ -67,3 +67,62 @@ describe("the reset to default", () => {
         expect(refresh).not.toHaveBeenCalled();
     });
 });
+
+describe("the games to make private on Steam", () => {
+    function advisedPage() {
+        html(`
+            <mdui-card id="steam-private-advice">
+                <ul>
+                    <li class="steam-private-entry"><strong>Wallpaper Engine</strong>
+                        <mdui-button class="steam-private-ack" data-binding-id="b1"></mdui-button></li>
+                    <li class="steam-private-entry"><strong>Soundpad</strong>
+                        <mdui-button class="steam-private-ack" data-binding-id="b2"></mdui-button></li>
+                </ul>
+            </mdui-card>
+            <mdui-list id="channel-bindings-list">
+                <mdui-collapse-item data-binding-id="b1"><mdui-icon class="binding-steam-private-icon"></mdui-icon></mdui-collapse-item>
+                <mdui-collapse-item data-binding-id="b2"><mdui-icon class="binding-steam-private-icon"></mdui-icon></mdui-collapse-item>
+            </mdui-list>`);
+        render();
+    }
+
+    const banner = () => document.getElementById("steam-private-advice");
+    const ack = id => document.querySelector(`.steam-private-ack[data-binding-id="${id}"]`);
+    const icon = id => document.querySelector(`[data-binding-id="${id}"] .binding-steam-private-icon`);
+
+    it("ack removes the icon and the banner entry", async () => {
+        advisedPage();
+
+        ack("b1").click();
+        await flush();
+
+        expect(postJson).toHaveBeenCalledWith("/channel/enimaloc/bindings/b1/steam-private-ack", {});
+        expect(ack("b1")).toBeNull();
+        expect(icon("b1")).toBeNull();
+        expect(icon("b2")).not.toBeNull();
+        expect(banner().hidden).toBe(false);
+    });
+
+    it("banner hides when its last entry goes", async () => {
+        advisedPage();
+
+        ack("b1").click();
+        await flush();
+        ack("b2").click();
+        await flush();
+
+        expect(banner().hidden).toBe(true);
+    });
+
+    it("failed ack keeps everything", async () => {
+        postJson.mockResolvedValue({ ok: false, status: 403 });
+        advisedPage();
+
+        ack("b1").click();
+        await flush();
+
+        expect(ack("b1")).not.toBeNull();
+        expect(icon("b1")).not.toBeNull();
+        expect(banner().hidden).toBe(false);
+    });
+});

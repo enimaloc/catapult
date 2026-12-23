@@ -394,6 +394,18 @@ class MockApiServiceTest {
     }
 
     @Test
+    void steamPrivateAck_clearsThePresetsAdvice() {
+        // The first preset session draws STUNTBOOST, the advised preset
+        loginAs("0");
+        assertThat(binding().sourceName()).isEqualTo("STUNTBOOST");
+        assertThat(binding().steamPrivateAdvice()).isTrue();
+
+        assertThat(service.steamPrivateAck(username, bindingId)).isEqualTo(204);
+
+        assertThat(binding().steamPrivateAdvice()).isFalse();
+    }
+
+    @Test
     void updateBinding() {
         service.updateBinding(username, bindingId, "7", "Doom", Set.of("Gore"));
 
