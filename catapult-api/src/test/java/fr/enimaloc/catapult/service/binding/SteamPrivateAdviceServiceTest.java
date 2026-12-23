@@ -1,10 +1,8 @@
 package fr.enimaloc.catapult.service.binding;
 
-import fr.enimaloc.catapult.common.dto.notification.Severity;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.repository.binding.GameBindingRepository;
-import fr.enimaloc.catapult.service.notification.NotificationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -37,7 +35,7 @@ class SteamPrivateAdviceServiceTest {
 
     @Mock SteamPrivateAdviceLookup lookup;
     @Mock GameBindingRepository bindings;
-    @Mock NotificationService notifications;
+    @Mock SteamPrivateNotifier notifications;
 
     private SteamPrivateAdviceService service;
     private UserAccount owner;
@@ -73,11 +71,7 @@ class SteamPrivateAdviceServiceTest {
 
         service.onDetected(binding);
 
-        verify(notifications).create(argThat(r -> r.severity() == Severity.WARNING
-                && r.title().equals("Jeu à passer en privé sur Steam")
-                && r.body().contains("« Wallpaper Engine »") && r.body().contains("Marquer comme privé")
-                && r.ctaUrl().equals("/channel/streamer") && r.ctaLabel().equals("Voir mon tableau de bord")
-                && owner.getId().equals(r.targetUserId())), eq(owner));
+        verify(notifications).send(binding);
         assertThat(binding.getSteamPrivateNotifiedAt()).isEqualTo(NOW);
         verify(bindings).save(binding);
     }
@@ -113,7 +107,7 @@ class SteamPrivateAdviceServiceTest {
 
         service.onDetected(binding);
 
-        verify(notifications, times(1)).create(any(), eq(owner));
+        verify(notifications, times(1)).send(any());
         assertThat(binding.getSteamPrivateAcknowledgedAt()).isNull();
         assertThat(binding.getSteamPrivateNotifiedAt()).isEqualTo(NOW);
         verify(bindings).save(binding);
@@ -148,13 +142,13 @@ class SteamPrivateAdviceServiceTest {
 
         service.onDetected(binding);
 
-        verify(notifications).create(any(), eq(owner));
+        verify(notifications).send(binding);
     }
 
     @Test
     void onDetected_notificationFails_doesNotThrow() {
         GameBinding binding = advised();
-        when(notifications.create(any(), any())).thenThrow(new IllegalStateException("redis down"));
+        org.mockito.Mockito.doThrow(new IllegalStateException("redis down")).when(notifications).send(binding);
 
         service.onDetected(binding);
 
@@ -175,7 +169,7 @@ class SteamPrivateAdviceServiceTest {
         int told = service.notifyExisting("431960");
 
         assertThat(told).isEqualTo(1);
-        verify(notifications, times(1)).create(any(), eq(owner));
+        verify(notifications, times(1)).send(any());
         assertThat(fresh.getSteamPrivateNotifiedAt()).isEqualTo(NOW);
     }
 

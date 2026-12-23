@@ -1,10 +1,8 @@
 package fr.enimaloc.catapult.service.binding;
 
-import fr.enimaloc.catapult.common.dto.notification.Severity;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.repository.binding.GameBindingRepository;
-import fr.enimaloc.catapult.service.notification.NotificationService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -13,7 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -30,20 +27,20 @@ public class SteamPrivateAdviceService {
 
     private final SteamPrivateAdviceLookup lookup;
     private final GameBindingRepository bindings;
-    private final NotificationService notifications;
+    private final SteamPrivateNotifier notifier;
     private final Clock clock;
 
     @Autowired
     public SteamPrivateAdviceService(SteamPrivateAdviceLookup lookup, GameBindingRepository bindings,
-                                     NotificationService notifications) {
-        this(lookup, bindings, notifications, Clock.systemUTC());
+                                     SteamPrivateNotifier notifier) {
+        this(lookup, bindings, notifier, Clock.systemUTC());
     }
 
     SteamPrivateAdviceService(SteamPrivateAdviceLookup lookup, GameBindingRepository bindings,
-                              NotificationService notifications, Clock clock) {
+                              SteamPrivateNotifier notifier, Clock clock) {
         this.lookup = lookup;
         this.bindings = bindings;
-        this.notifications = notifications;
+        this.notifier = notifier;
         this.clock = clock;
     }
 
@@ -93,18 +90,16 @@ public class SteamPrivateAdviceService {
                 .orElse(false);
     }
 
-    /** Sends the notification; stamped only when sent, so a failure is told again at the next detection. */
+    /**
+     * Sends the notification (in its own transaction, {@link SteamPrivateNotifier}); stamped only when sent, so a
+     * failure is told again at the next detection.
+     */
     private boolean tell(GameBinding binding, Instant now) {
-        UserAccount owner = binding.getUser();
-        String login = owner.getTwitchUsername() == null ? "" : owner.getTwitchUsername().toLowerCase(Locale.ROOT);
         try {
-            notifications.create(new NotificationService.CreateRequest("Jeu à passer en privé sur Steam",
-                    "Steam signale « " + binding.getSourceName() + " » comme jeu en cours, ce qui peut fausser la "
-                            + "détection de Catapult. Dans ta bibliothèque Steam, fais un clic droit sur le jeu → Gérer → "
-                            + "Marquer comme privé, puis clique « C'est fait » sur ton tableau de bord.",
-                    Severity.WARNING, "/channel/" + login, "Voir mon tableau de bord", null, owner.getId()), owner);
+            notifier.send(binding);
         } catch (RuntimeException e) {
-            log.warn("Could not tell user {} to make Steam game {} private", owner.getId(), binding.getSourceId(), e);
+            log.warn("Could not tell user {} to make Steam game {} private", binding.getUser().getId(),
+                    binding.getSourceId(), e);
             return false;
         }
         binding.setSteamPrivateNotifiedAt(now);
