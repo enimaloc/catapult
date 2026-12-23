@@ -81,6 +81,8 @@ import static org.mockito.Mockito.when;
 class ChannelDashboardAssemblerTest {
 
     private final GameBindingRepository bindings = mock(GameBindingRepository.class);
+    private final fr.enimaloc.catapult.service.binding.SteamPrivateAdviceLookup steamPrivateAdvice =
+            mock(fr.enimaloc.catapult.service.binding.SteamPrivateAdviceLookup.class);
     private final UserSettingsRepository settingsRepository = mock(UserSettingsRepository.class);
     private final StreamStateService streamState = mock(StreamStateService.class);
     private final GameStateService gameState = mock(GameStateService.class);
@@ -171,7 +173,7 @@ class ChannelDashboardAssemblerTest {
                         org.mockito.Mockito.mock(fr.enimaloc.catapult.service.premium.PremiumService.class)), categoryCache,
                 streamTitle, dropsGate, dropsCatalog, speedrunAccounts, raAccounts, java.util.Optional.of(blizzardAccounts),
                 bungieLinks, riotAccounts, faceitAccounts, chessAccounts, osuLinks, hypixelAccounts,
-                supercellAccounts, guestStarConsent, webhookService, gameEventsGate, streamVariables);
+                supercellAccounts, guestStarConsent, webhookService, gameEventsGate, streamVariables, steamPrivateAdvice);
         ReflectionTestUtils.setField(assembler, "xboxEnabled", xboxEnabled);
         return assembler;
     }
@@ -286,6 +288,22 @@ class ChannelDashboardAssemblerTest {
             when(bindings.findByUser(eq(owner), any())).thenReturn(new PageImpl<>(List.of(bound("7"))));
 
             assertThat(assembler().page(owner, owner, "streamer", 0, null, "DROPS").bindings().content()).hasSize(1);
+        }
+
+        @Test
+        void marksPendingSteamPrivateBindings() {
+            GameBinding advised = bound("7");
+            GameBinding other = bound("8");
+            when(bindings.findByUser(eq(owner), any())).thenReturn(new PageImpl<>(List.of(advised, other)));
+            when(steamPrivateAdvice.pending(List.of(advised, other))).thenReturn(Set.of(advised.getId()));
+
+            ChannelPageData page = assembler().page(owner, owner, "streamer", 0, null, null);
+
+            assertThat(page.bindings().content())
+                    .extracting(b -> b.id(), b -> b.steamPrivateAdvice())
+                    .containsExactly(org.assertj.core.groups.Tuple.tuple(advised.getId().toString(), true),
+                            org.assertj.core.groups.Tuple.tuple(other.getId().toString(), false));
+            verify(steamPrivateAdvice, org.mockito.Mockito.times(1)).pending(any());
         }
 
         @Test

@@ -88,6 +88,7 @@ class AccountResolutionPerRequestTest {
     @MockitoBean UserSettingsRepository userSettingsRepository;
     @MockitoBean ChannelAccessService channelAccessService;
     @MockitoBean BindingService bindingService;
+    @MockitoBean fr.enimaloc.catapult.service.binding.SteamPrivateAdviceService steamPrivateAdviceService;
     @MockitoBean BotToggleService botToggleService;
     @MockitoBean TwitchService twitchService;
     @MockitoBean GameStateService gameStateService;

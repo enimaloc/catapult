@@ -252,7 +252,8 @@ public class ChannelFixture {
         channelActionsController = new ApiChannelActionsController(
                 new ApiUserResolver(accountRepository),
                 new ChannelDashboardActions(bindingService, mock(SchedulerService.class), gameStateService,
-                        publisher, new fr.enimaloc.catapult.service.title.StreamTitleService(experimentService, mock(fr.enimaloc.catapult.repository.title.StreamTitleStateRepository.class), mock(fr.enimaloc.catapult.service.drops.DropsGate.class), mock(fr.enimaloc.catapult.service.drops.DropsCatalog.class), mock(fr.enimaloc.catapult.service.gueststar.GuestStarRoster.class), mock(fr.enimaloc.catapult.service.gueststar.GuestStarConsent.class))),
+                        publisher, new fr.enimaloc.catapult.service.title.StreamTitleService(experimentService, mock(fr.enimaloc.catapult.repository.title.StreamTitleStateRepository.class), mock(fr.enimaloc.catapult.service.drops.DropsGate.class), mock(fr.enimaloc.catapult.service.drops.DropsCatalog.class), mock(fr.enimaloc.catapult.service.gueststar.GuestStarRoster.class), mock(fr.enimaloc.catapult.service.gueststar.GuestStarConsent.class)),
+                        mock(fr.enimaloc.catapult.service.binding.SteamPrivateAdviceService.class)),
                 mock(BotToggleService.class),
                 new ChannelSettingsService(settingsRepository, categoryChain,
                         new RaidRestoreGateService(experimentService), publisher,

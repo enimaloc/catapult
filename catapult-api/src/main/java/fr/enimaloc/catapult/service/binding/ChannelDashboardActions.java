@@ -29,10 +29,16 @@ public class ChannelDashboardActions {
     private final GameStateService gameStateService;
     private final ChannelEventPublisher channelEventPublisher;
     private final StreamTitleService streamTitle;
+    private final SteamPrivateAdviceService steamPrivateAdvice;
 
     public void toggleCcl(UserAccount channel, UUID bindingId, boolean enabled) {
         bindingService.toggleCclEnabled(channel, bindingId, enabled);
         publishBinding(channel, bindingId);
+    }
+
+    /** The streamer says the binding's game is now private on Steam: its advice goes until Steam reports it again. */
+    public void acknowledgeSteamPrivate(UserAccount channel, UUID bindingId) {
+        steamPrivateAdvice.acknowledge(channel, bindingId);
     }
 
     public void toggleIgnored(UserAccount channel, UUID bindingId, boolean ignored) {
