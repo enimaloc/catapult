@@ -29,8 +29,13 @@ public record BindingDto(
         String title,
         String parentName,
         String parentBindingId,
-        boolean steamPrivateAdvice
+        Boolean steamPrivateAdvice
 ) {
+    /** Boxed so a catapult-api that predates it still reads (Jackson refuses a missing primitive): absent, false. */
+    public BindingDto {
+        steamPrivateAdvice = Boolean.TRUE.equals(steamPrivateAdvice);
+    }
+
     /** A binding with no Steam private advice pending. */
     public BindingDto(String id, String status, String sourceType, String sourceName, String twitchGameId,
                       String twitchGameName, boolean ignored, boolean cclEnabled, Set<String> ccls,
