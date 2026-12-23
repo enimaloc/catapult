@@ -30,6 +30,7 @@ function page() {
                         <span class="admin-gm-game-name"></span>
                         <div class="admin-gm-suggestions"></div>
                         <input type="checkbox" name="ignoredByDefault">
+                        <div class="admin-gm-steam-private-field"><input type="checkbox" name="steamPrivateAdvised"></div>
                         <input name="igdbGame"><button class="admin-gm-igdb-clear"></button>
                         <div class="admin-gm-igdb-results"></div>
                         <input name="category">
@@ -152,6 +153,7 @@ function fullPage(rows = ROW) {
                         <input name="sourceId"><span class="admin-gm-game-name"></span>
                         <div class="admin-gm-suggestions"></div>
                         <input type="checkbox" name="ignoredByDefault">
+                        <div class="admin-gm-steam-private-field"><input type="checkbox" name="steamPrivateAdvised"></div>
                         <input name="igdbGame"><button class="admin-gm-igdb-clear"></button>
                         <div class="admin-gm-igdb-results"></div>
                         <input name="category"><div class="admin-gm-category-results"></div>
@@ -288,7 +290,8 @@ describe("admin-game-mappings form and lists", () => {
         expect([url, init.method]).toEqual(["/admin/game-mappings", "POST"]);
         expect(JSON.parse(init.body)).toEqual({
             sourceType: "STEAM", sourceId: "s1", twitchGameId: "9", twitchGameName: "Portal TW",
-            ccls: ["a"], tws: null, applyLive: false, ignoredByDefault: false, igdbId: null, eventProviders: null
+            ccls: ["a"], tws: null, applyLive: false, ignoredByDefault: false, igdbId: null, eventProviders: null,
+            steamPrivateAdvised: false
         });
         expect(result().textContent).toBe("B 2 L 1 F 0");
         expect(q(".admin-gm-form-title").textContent).toBe("Edit");
@@ -328,7 +331,8 @@ describe("admin-game-mappings form and lists", () => {
         expect(error().hidden).toBe(true);
         expect(JSON.parse(fetched.mock.calls[0][1].body)).toEqual({
             sourceType: "STEAM", sourceId: "WoW", twitchGameId: null, twitchGameName: null,
-            ccls: null, tws: null, applyLive: false, ignoredByDefault: false, igdbId: "123", eventProviders: null
+            ccls: null, tws: null, applyLive: false, ignoredByDefault: false, igdbId: "123", eventProviders: null,
+            steamPrivateAdvised: false
         });
     });
 
@@ -388,8 +392,50 @@ describe("admin-game-mappings form and lists", () => {
         expect(error().hidden).toBe(true);
         expect(JSON.parse(fetched.mock.calls[0][1].body)).toEqual({
             sourceType: "STEAM", sourceId: "431960", twitchGameId: null, twitchGameName: null,
-            ccls: null, tws: null, applyLive: false, ignoredByDefault: true, igdbId: null, eventProviders: null
+            ccls: null, tws: null, applyLive: false, ignoredByDefault: true, igdbId: null, eventProviders: null,
+            steamPrivateAdvised: false
         });
+    });
+
+    it("saves a Steam game advised private on Steam, without a category", async () => {
+        fullPage();
+        click("#admin-gm-new");
+        sourceId().value = "431960";
+        q('[name="steamPrivateAdvised"]').checked = true;
+        fetched.mockResolvedValueOnce(response(200, { mapping: { id: "91" } }));
+
+        click(".admin-gm-save");
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(error().hidden).toBe(true);
+        expect(JSON.parse(fetched.mock.calls[0][1].body)).toMatchObject({
+            sourceType: "STEAM", sourceId: "431960", twitchGameId: null, steamPrivateAdvised: true
+        });
+    });
+
+    it("hides the Steam private switch for a non-Steam source, and never sends it there", async () => {
+        fullPage();
+        click("#admin-gm-new");
+        expect(q(".admin-gm-steam-private-field").hidden).toBe(false);
+        q('[name="steamPrivateAdvised"]').checked = true;
+        q('[name="sourceType"]').value = "XBOX";
+        q('[name="sourceType"]').dispatchEvent(new Event("change"));
+        expect(q(".admin-gm-steam-private-field").hidden).toBe(true);
+        sourceId().value = "1942";
+        selected = { id: "506416", name: "Halo Infinite" };
+        fetched.mockResolvedValueOnce(response(200, { mapping: { id: "92" } }));
+
+        click(".admin-gm-save");
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(JSON.parse(fetched.mock.calls.at(-1)[1].body).steamPrivateAdvised).toBe(false);
+    });
+
+    it("opens a row's form with its Steam private advice", () => {
+        fullPage(`<div class="admin-gm-row" data-id="7" data-source-type="STEAM" data-source-id="431960"
+                       data-steam-private-advised="true"><button data-gm-edit></button></div>`);
+        click("[data-gm-edit]");
+        expect(q('[name="steamPrivateAdvised"]').checked).toBe(true);
     });
 
     it("saves a game that only chooses its event sources, without a category", async () => {
@@ -407,7 +453,7 @@ describe("admin-game-mappings form and lists", () => {
         expect(JSON.parse(fetched.mock.calls[0][1].body)).toEqual({
             sourceType: "STEAM", sourceId: "1118310", twitchGameId: null, twitchGameName: null,
             ccls: null, tws: null, applyLive: false, ignoredByDefault: false, igdbId: null,
-            eventProviders: ["retroachievements"]
+            eventProviders: ["retroachievements"], steamPrivateAdvised: false
         });
     });
 

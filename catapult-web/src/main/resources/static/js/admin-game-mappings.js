@@ -128,6 +128,8 @@ window.CatapultAdminGameMappings = (function () {
             suggestions: el.querySelector(".admin-gm-suggestions"),
             category: el.querySelector('[name="category"]'),
             ignored: el.querySelector('[name="ignoredByDefault"]'),
+            steamPrivate: el.querySelector('[name="steamPrivateAdvised"]'),
+            steamPrivateField: el.querySelector(".admin-gm-steam-private-field"),
             applyLive: el.querySelector('[name="applyLive"]'),
             error: el.querySelector(".admin-gm-error"),
             result: el.querySelector(".admin-gm-result"),
@@ -217,6 +219,8 @@ window.CatapultAdminGameMappings = (function () {
     function showFormat(form) {
         const item = Array.from(form.platform.querySelectorAll("mdui-menu-item")).find(i => i.value === form.platform.value);
         form.sourceId.helper = item?.dataset.format ?? "";
+        // The Steam private advice is about Steam games only
+        if (form.steamPrivateField) form.steamPrivateField.hidden = form.platform.value !== "STEAM";
     }
 
     function showChoices(fieldset) {
@@ -254,7 +258,7 @@ window.CatapultAdminGameMappings = (function () {
 
     /**
      * Fills the form with `mapping` (`{ id?, sourceType, sourceId, sourceName, twitchGameId, twitchGameName, igdbId, igdbGameName, ccls, tws,
-     * eventProviders, ignoredByDefault? }`) and opens it.
+     * eventProviders, ignoredByDefault?, steamPrivateAdvised? }`) and opens it.
      */
     function open(form, mapping) {
         form.id = mapping.id ?? null;
@@ -270,6 +274,7 @@ window.CatapultAdminGameMappings = (function () {
         setOverride(form, "tws", mapping.tws ?? null);
         setOverride(form, "eventProviders", mapping.eventProviders ?? null);
         form.ignored.checked = mapping.ignoredByDefault === true;
+        if (form.steamPrivate) form.steamPrivate.checked = mapping.steamPrivateAdvised === true;
         form.applyLive.checked = false;
         hideMessages(form);
         form.dialog.open = true;
@@ -292,7 +297,8 @@ window.CatapultAdminGameMappings = (function () {
             ccls: list("ccls"),
             tws: list("tws"),
             eventProviders: list("event-providers"),
-            ignoredByDefault: row.hasAttribute("data-ignored-by-default")
+            ignoredByDefault: row.hasAttribute("data-ignored-by-default"),
+            steamPrivateAdvised: row.hasAttribute("data-steam-private-advised")
         };
     }
 
@@ -302,11 +308,12 @@ window.CatapultAdminGameMappings = (function () {
         const category = form.search.selected();
         const igdb = form.igdb.selected();
         const ignoredByDefault = form.ignored.checked;
+        const steamPrivateAdvised = form.platform.value === "STEAM" && form.steamPrivate?.checked === true;
         const eventProviders = overrideOf(form, "eventProviders");
         if (sourceId === "") return tell(form.error, form.root.dataset.labelErrorId);
-        // A game ignored by default, or only choosing its event sources, needs no category: its bindings keep IGDB's;
-        // one pinned to an IGDB game has its deduced
-        if (!category && !igdb && !ignoredByDefault && eventProviders === null) {
+        // A game ignored by default, only choosing its event sources or advised private on Steam, needs no category: its
+        // bindings keep IGDB's; one pinned to an IGDB game has its deduced
+        if (!category && !igdb && !ignoredByDefault && !steamPrivateAdvised && eventProviders === null) {
             return tell(form.error, form.root.dataset.labelErrorCategory);
         }
         const body = {
@@ -319,7 +326,8 @@ window.CatapultAdminGameMappings = (function () {
             tws: overrideOf(form, "tws"),
             applyLive: form.applyLive.checked,
             ignoredByDefault,
-            eventProviders
+            eventProviders,
+            steamPrivateAdvised
         };
         form.save.disabled = true;
         const { status, body: result } = form.id

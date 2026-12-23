@@ -86,7 +86,7 @@ class MockGameMappingsStore {
                     now.minus(10, ChronoUnit.DAYS), "enimaloc", false, b[3], igdbName(b[3])));
         }
         mappings.add(new GameMappingDto(UUID.randomUUID(), "STEAM", "431960", "Wallpaper Engine", null, null,
-                null, null, 0, now.minus(3, ChronoUnit.DAYS), "enimaloc", true, null, null));
+                null, null, 0, now.minus(3, ChronoUnit.DAYS), "enimaloc", true, null, null, null, true));
     }
 
     /** The mock's IGDB games whose name contains {@code q}; none for a blank {@code q}. */
@@ -129,7 +129,8 @@ class MockGameMappingsStore {
 
     synchronized ApiClient.Result<GameMappingResult> create(GameMappingRequest request, String updatedBy) {
         if (request == null || invalid(request.sourceType(), request.sourceId(), request.twitchGameId(),
-                categoryOptional(request), request.igdbId()) || unknownEventProvider(request)) {
+                categoryOptional(request), request.igdbId()) || unknownEventProvider(request)
+                || steamAdviceOffSteam(request)) {
             return new ApiClient.Result<>(400, null);
         }
         String sourceId = request.sourceId().trim();
@@ -141,7 +142,8 @@ class MockGameMappingsStore {
         GameMappingDto mapping = new GameMappingDto(UUID.randomUUID(), request.sourceType(), sourceId,
                 game == null ? null : game.sourceName(), category[0], category[1],
                 request.ccls(), request.tws(), game == null ? 0 : game.streamerCount(), clock.instant(), updatedBy,
-                request.ignoredByDefault(), request.igdbId(), igdbName(request.igdbId()), request.eventProviders());
+                request.ignoredByDefault(), request.igdbId(), igdbName(request.igdbId()), request.eventProviders(),
+                request.steamPrivateAdvised());
         mappings.add(mapping);
         return new ApiClient.Result<>(201, result(mapping, request.applyLive()));
     }
@@ -152,14 +154,15 @@ class MockGameMappingsStore {
         if (index < 0) return new ApiClient.Result<>(404, null);
         GameMappingDto current = mappings.get(index);
         if (request == null || unresolved(request.twitchGameId(), categoryOptional(request), request.igdbId())
-                || unknownEventProvider(request)) {
+                || unknownEventProvider(request)
+                || request.steamPrivateAdvised() && !"STEAM".equalsIgnoreCase(current.sourceType())) {
             return new ApiClient.Result<>(400, null);
         }
         String[] category = category(request);
         GameMappingDto changed = new GameMappingDto(id, current.sourceType(), current.sourceId(), current.sourceName(),
                 category[0], category[1], request.ccls(), request.tws(),
                 current.bindingCount(), clock.instant(), updatedBy, request.ignoredByDefault(),
-                request.igdbId(), igdbName(request.igdbId()), request.eventProviders());
+                request.igdbId(), igdbName(request.igdbId()), request.eventProviders(), request.steamPrivateAdvised());
         mappings.set(index, changed);
         return new ApiClient.Result<>(200, result(changed, request.applyLive()));
     }
@@ -201,8 +204,13 @@ class MockGameMappingsStore {
     }
 
     /** Ignored by default, or only choosing its event sources, a game needs no category, as catapult-api checks it. */
+    /** The Steam private advice is for Steam games only, as catapult-api checks it. */
+    private static boolean steamAdviceOffSteam(GameMappingRequest request) {
+        return request.steamPrivateAdvised() && !"STEAM".equalsIgnoreCase(request.sourceType());
+    }
+
     private static boolean categoryOptional(GameMappingRequest request) {
-        return request.ignoredByDefault() || request.eventProviders() != null;
+        return request.ignoredByDefault() || request.eventProviders() != null || request.steamPrivateAdvised();
     }
 
     private static boolean unknownEventProvider(GameMappingRequest request) {
