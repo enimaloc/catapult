@@ -113,6 +113,14 @@ public class GameBinding {
     @Transient
     private String gameName;
 
+    /** When its streamer was last told to make the game private on Steam (its mapping advises it); null: never. */
+    @Column(name = "steam_private_notified_at")
+    private Instant steamPrivateNotifiedAt;
+
+    /** When its streamer said the game is now private on Steam; null: not said, or Steam reported it since. */
+    @Column(name = "steam_private_acknowledged_at")
+    private Instant steamPrivateAcknowledgedAt;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
