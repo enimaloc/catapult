@@ -13,15 +13,27 @@ import java.util.UUID;
  * ({@code twitchGameId}, {@code twitchGameName}) is then null when it sets none.
  * {@code igdbId}: the IGDB game the source is pinned to, null for none; {@code igdbGameName} its name when known.
  * {@code eventProviders}: the sources the game's events are read from, null when Catapult picks them.
+ * {@code steamPrivateAdvised}: its streamers are advised to make the (Steam) game private on Steam.
  */
 public record GameMappingDto(UUID id, String sourceType, String sourceId, String sourceName, String twitchGameId,
                              String twitchGameName, Set<String> ccls, Set<String> tws, long bindingCount,
                              Instant updatedAt, String updatedBy, Boolean ignoredByDefault,
-                             String igdbId, String igdbGameName, Set<String> eventProviders) {
+                             String igdbId, String igdbGameName, Set<String> eventProviders,
+                             Boolean steamPrivateAdvised) {
 
-    /** Boxed so a catapult-api that predates it still reads (Jackson refuses a missing primitive): absent, false. */
+    /** Boxed so a catapult-api that predates them still reads (Jackson refuses a missing primitive): absent, false. */
     public GameMappingDto {
         ignoredByDefault = Boolean.TRUE.equals(ignoredByDefault);
+        steamPrivateAdvised = Boolean.TRUE.equals(steamPrivateAdvised);
+    }
+
+    /** A mapping that advises nothing about Steam. */
+    public GameMappingDto(UUID id, String sourceType, String sourceId, String sourceName, String twitchGameId,
+                          String twitchGameName, Set<String> ccls, Set<String> tws, long bindingCount,
+                          Instant updatedAt, String updatedBy, Boolean ignoredByDefault, String igdbId,
+                          String igdbGameName, Set<String> eventProviders) {
+        this(id, sourceType, sourceId, sourceName, twitchGameId, twitchGameName, ccls, tws, bindingCount, updatedAt,
+                updatedBy, ignoredByDefault, igdbId, igdbGameName, eventProviders, false);
     }
 
     /** A mapping whose events come from the sources Catapult picks. */
@@ -30,7 +42,7 @@ public record GameMappingDto(UUID id, String sourceType, String sourceId, String
                           Instant updatedAt, String updatedBy, Boolean ignoredByDefault, String igdbId,
                           String igdbGameName) {
         this(id, sourceType, sourceId, sourceName, twitchGameId, twitchGameName, ccls, tws, bindingCount, updatedAt,
-                updatedBy, ignoredByDefault, igdbId, igdbGameName, null);
+                updatedBy, ignoredByDefault, igdbId, igdbGameName, null, false);
     }
 
     /** A mapping that doesn't ignore its game and pins no IGDB game. */

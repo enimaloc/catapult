@@ -48,6 +48,8 @@ public class BindingService {
     private final ExtensionLayoutApplier extensionLayoutApplier;
     /** Tells a binding whose Steam signals were missed (the store rate limited). */
     private final ApplicationEventPublisher events;
+    /** Tells the streamer of a detected game an admin advises making private on Steam. */
+    private final SteamPrivateAdviceService steamPrivateAdvice;
 
     /**
      * Applies {@code change} to the user's binding (if it exists), saves it, and applies it when it is the game
@@ -89,7 +91,9 @@ public class BindingService {
             existing = existing.map(binding -> updateWithIgdbResolution(user, detectedGame, binding));
         }
 
-        return existing.orElseGet(() -> createWithIgdbResolution(user, detectedGame));
+        GameBinding binding = existing.orElseGet(() -> createWithIgdbResolution(user, detectedGame));
+        steamPrivateAdvice.onDetected(binding);
+        return binding;
     }
 
     @Transactional
