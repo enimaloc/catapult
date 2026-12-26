@@ -82,13 +82,16 @@ public class AdminGameMappingService {
     private final ChannelEventPublisher channelEventPublisher;
     private final CategoryChain categoryChain;
     private final TransactionTemplate transactions;
+    /** Tells the streamers of a game newly advised to be made private on Steam. */
+    private final SteamPrivateAdviceService steamPrivateAdvice;
 
     public AdminGameMappingService(GameMappingRepository mappingRepository, GameBindingRepository bindingRepository,
                                    UserAccountRepository userAccountRepository, BindingService bindingService,
                                    IgdbService igdbService,
                                    GameStateService gameStateService, StreamStateService streamStateService,
                                    ChannelEventPublisher channelEventPublisher, CategoryChain categoryChain,
-                                   PlatformTransactionManager transactionManager) {
+                                   PlatformTransactionManager transactionManager,
+                                   SteamPrivateAdviceService steamPrivateAdvice) {
         this.mappingRepository = mappingRepository;
         this.bindingRepository = bindingRepository;
         this.userAccountRepository = userAccountRepository;
@@ -99,6 +102,7 @@ public class AdminGameMappingService {
         this.channelEventPublisher = channelEventPublisher;
         this.categoryChain = categoryChain;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.steamPrivateAdvice = steamPrivateAdvice;
     }
 
     /** A game: its platform (enum name) and ID. */
@@ -194,6 +198,7 @@ public class AdminGameMappingService {
             if (saved.isIgnoredByDefault()) {
                 applyIgnore(saved.getSourceType(), saved.getSourceId(), true, changes);
             }
+            if (saved.isSteamPrivateAdvised()) steamPrivateAdvice.notifyExisting(saved.getSourceId());
             log.info("Game mapping {} {} created by {} — '{}' (twitchId={}, ignored={}), {} binding(s) updated",
                     saved.getSourceType(), saved.getSourceId(), admin == null ? null : admin.getId(),
                     saved.getTwitchGameName(), saved.getTwitchGameId(), saved.isIgnoredByDefault(),
@@ -211,6 +216,7 @@ public class AdminGameMappingService {
                     || !mapping.getSourceId().equals(target.sourceId());
             // What the game's bindings were told before: on another game, nothing
             boolean wasIgnored = !moved && mapping.isIgnoredByDefault();
+            boolean wasAdvised = !moved && mapping.isSteamPrivateAdvised();
             Changes changes = new Changes();
             if (moved) {
                 if (mappingRepository.findBySourceTypeAndSourceId(target.sourceType(), target.sourceId()).isPresent()) {
@@ -231,6 +237,8 @@ public class AdminGameMappingService {
             if (saved.isIgnoredByDefault() != wasIgnored) {
                 applyIgnore(saved.getSourceType(), saved.getSourceId(), saved.isIgnoredByDefault(), changes);
             }
+            // Newly advised, or now about another game: its streamers are told (once each)
+            if (saved.isSteamPrivateAdvised() && !wasAdvised) steamPrivateAdvice.notifyExisting(saved.getSourceId());
             log.info("Game mapping {} {} updated by {} — '{}' (twitchId={}, ignored={}), {} binding(s) updated",
                     saved.getSourceType(), saved.getSourceId(), admin == null ? null : admin.getId(),
                     saved.getTwitchGameName(), saved.getTwitchGameId(), saved.isIgnoredByDefault(),
@@ -430,6 +438,7 @@ public class AdminGameMappingService {
         mapping.getTws().clear();
         if (request.tws() != null) mapping.getTws().addAll(request.tws());
         mapping.setIgnoredByDefault(request.ignoredByDefault());
+        mapping.setSteamPrivateAdvised(request.steamPrivateAdvised());
         mapping.setEventProvidersOverridden(request.eventProviders() != null);
         mapping.getEventProviders().clear();
         if (request.eventProviders() != null) mapping.getEventProviders().addAll(request.eventProviders());
@@ -463,8 +472,13 @@ public class AdminGameMappingService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown event source " + unknown);
             }
         }
-        // A mapping that only says where the game's events come from needs no category: its bindings keep IGDB's
-        boolean categoryOptional = request.ignoredByDefault() || request.eventProviders() != null;
+        if (request.steamPrivateAdvised() && platform != SourceType.STEAM) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Steam private advice applies to Steam games only");
+        }
+        // A mapping that only says where the game's events come from, or advises making it private on Steam, needs
+        // no category: its bindings keep IGDB's
+        boolean categoryOptional = request.ignoredByDefault() || request.eventProviders() != null
+                || request.steamPrivateAdvised();
         String twitchGameId = request.twitchGameId() == null ? "" : request.twitchGameId().trim();
         String twitchGameName = request.twitchGameName() == null ? "" : request.twitchGameName().trim();
         if (twitchGameId.isEmpty() && twitchGameName.isEmpty()) {
@@ -549,7 +563,8 @@ public class AdminGameMappingService {
                     followers.getOrDefault(key, 0L), m.getUpdatedAt(),
                     m.getUpdatedBy() == null ? null : logins.get(m.getUpdatedBy()), m.isIgnoredByDefault(),
                     m.getIgdbId(), igdbName(m.getIgdbId()),
-                    m.isEventProvidersOverridden() ? Set.copyOf(m.getEventProviders()) : null);
+                    m.isEventProvidersOverridden() ? Set.copyOf(m.getEventProviders()) : null,
+                    m.isSteamPrivateAdvised());
         }).toList();
     }
 

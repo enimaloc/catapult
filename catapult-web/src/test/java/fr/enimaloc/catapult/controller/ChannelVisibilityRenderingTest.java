@@ -599,6 +599,36 @@ class ChannelVisibilityRenderingTest {
     }
 
     @Test
+    void steamPrivateAdvice_bannerAndRowWarning_onlyForTheAdvisedBinding() throws Exception {
+        BindingDto advised = new BindingDto("binding-1", "AUTO", "STEAM", "Wallpaper Engine", "7", "Wallpaper Engine",
+                false, true, Set.of(), true, false, Set.of(), null, List.of(), null, null, null, true);
+        BindingDto other = new BindingDto("binding-2", "AUTO", "STEAM", "Other", "8", "Other",
+                false, true, Set.of(), true, false, Set.of());
+        when(apiService.channelSettings(any())).thenReturn(null);
+        when(apiService.channelPage(any(), anyInt(), any(), any())).thenReturn(new ChannelPageData(
+                new ChannelUserDto("id-1", "twitch-1", "enimaloc", "https://example.test/avatar.png"),
+                "enimaloc", false, true, true, null,
+                new PagedBindings(0, 1, 2, List.of(advised, other)),
+                List.of(), Set.of(), List.of(), Set.of(),
+                null, null, null, null, null, null, null, null, null));
+
+        String html = mvc.perform(get("/spa/channel/enimaloc").locale(java.util.Locale.FRENCH)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("id=\"steam-private-advice\"", "Jeux à passer en privé sur Steam",
+                "data-binding-id=\"binding-1\"", "C&#39;est fait");
+        assertThat(countOccurrences(html, "class=\"steam-private-entry\"")).isEqualTo(1);
+        assertThat(countOccurrences(html, "class=\"binding-steam-private-icon\"")).isEqualTo(1);
+        String otherRow = html.substring(html.indexOf("data-binding-id=\"binding-2\""));
+        assertThat(otherRow.substring(0, otherRow.indexOf("</mdui-list-item>"))).doesNotContain("binding-steam-private-icon");
+
+        when(apiService.channelPage(any(), anyInt(), any(), any())).thenReturn(pageWithDrops(null));
+        String none = mvc.perform(get("/spa/channel/enimaloc")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(none).doesNotContain("steam-private-advice", "binding-steam-private-icon");
+    }
+
+    @Test
     void raidCard_offSuggestsFifteenMinutes() throws Exception {
         when(apiService.channelPage(any(), anyInt(), any(), any())).thenReturn(channelPageData(false));
         when(apiService.channelSettings(any())).thenReturn(new UserSettingsDto(

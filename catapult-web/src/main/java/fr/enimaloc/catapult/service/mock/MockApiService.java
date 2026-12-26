@@ -394,6 +394,13 @@ public class MockApiService implements ApiService {
     }
 
     @Override
+    public int steamPrivateAck(String username, String bindingId) {
+        log.trace("steamPrivateAck({}, {})", username, bindingId);
+        currentData().setBindingSteamPrivateDone(bindingId);
+        return 204;
+    }
+
+    @Override
     public int ignoredToggle(String username, String bindingId, boolean ignored) {
         log.trace("ignoredToggle({}, {}, {})", username, bindingId, ignored);
         currentData().setBindingIgnored(bindingId, ignored);

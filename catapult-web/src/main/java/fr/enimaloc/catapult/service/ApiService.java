@@ -99,6 +99,8 @@ public interface ApiService {
     int recheckGame(String username);
     int cclToggle(String username, String bindingId, boolean enabled);
     int ignoredToggle(String username, String bindingId, boolean ignored);
+    /** The binding's game is now private on Steam, its streamer says (the admin's advice); catapult-api's status. */
+    int steamPrivateAck(String username, String bindingId);
     /**
      * A game's own stream title, blank for the channel-wide one; catapult-api's answer (204, or 400/403/404), its
      * problem kept (a TEMPLATE_INVALID's problems, for the page to tell).

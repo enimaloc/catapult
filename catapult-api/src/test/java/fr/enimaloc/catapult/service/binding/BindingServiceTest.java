@@ -45,6 +45,7 @@ class BindingServiceTest {
     @Mock private TwResolverService twResolverService;
     @Mock private GameStateService gameStateService;
     @Mock private GameMappingRepository gameMappingRepository;
+    @Mock private SteamPrivateAdviceService steamPrivateAdvice;
 
     private BindingService bindingService;
 
@@ -60,7 +61,7 @@ class BindingServiceTest {
         bindingService = new BindingService(gameBindingRepository, igdbService, igdbGameDetailsService, twitchService, twResolverService, gameMappingRepository, new GameBindingLookup(gameBindingRepository),
                 new CategoryChain(mock(CustomBindingActivations.class), streamState,
                         mock(UserSettingsRepository.class), new RaidRestoreHold(), gameStateService,
-                        mock(UserAccountRepository.class), new CategoryApplier(twitchService, streamState, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)), mock(RaidRestoreGateService.class), mock(GameBindingLookup.class), mock(ExtensionLayoutApplier.class)), mock(ExtensionLayoutApplier.class), org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class));
+                        mock(UserAccountRepository.class), new CategoryApplier(twitchService, streamState, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)), mock(RaidRestoreGateService.class), mock(GameBindingLookup.class), mock(ExtensionLayoutApplier.class)), mock(ExtensionLayoutApplier.class), org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class), steamPrivateAdvice);
 
         user = new UserAccount();
         bindingId = UUID.randomUUID();
@@ -215,6 +216,28 @@ class BindingServiceTest {
 
         assertThat(result).isSameAs(binding);
         verifyNoInteractions(igdbService);
+    }
+
+    @Test
+    void resolveOrCreate_tellsTheAdviceServiceOfTheDetectedBinding() {
+        DetectedGame game = new DetectedGame("steam-123", GameBinding.SourceType.STEAM, "Portal");
+        when(gameBindingRepository.findByUserAndSourceIdAndSourceType(user, "steam-123", GameBinding.SourceType.STEAM))
+            .thenReturn(Optional.of(binding));
+
+        GameBinding existing = bindingService.resolveOrCreate(user, game);
+
+        verify(steamPrivateAdvice).onDetected(existing);
+
+        // A binding just created is told too
+        DetectedGame other = new DetectedGame("steam-456", GameBinding.SourceType.STEAM, "Portal 2");
+        when(gameBindingRepository.findByUserAndSourceIdAndSourceType(user, "steam-456", GameBinding.SourceType.STEAM))
+            .thenReturn(Optional.empty());
+        when(igdbService.resolveDetected(eq(GameBinding.SourceType.STEAM), eq("steam-456"), any())).thenReturn(Optional.empty());
+        when(gameBindingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        GameBinding created = bindingService.resolveOrCreate(user, other);
+
+        verify(steamPrivateAdvice).onDetected(created);
     }
 
     @Test

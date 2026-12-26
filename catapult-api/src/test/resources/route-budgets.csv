@@ -1,6 +1,6 @@
 method,pattern,vars,caller,sql,notes
 # owner
-GET,/api/internal/users/{userId}/dashboard,,owner,46,
+GET,/api/internal/users/{userId}/dashboard,,owner,47,
 GET,/api/internal/users/{userId}/seen-features,,owner,2,
 GET,/api/internal/users/{userId}/settings,,owner,9,fixed:one settings row and one gate per experimented card plus two for the event messages' experiments; the CCL and TW catalogs are global
 GET,/api/internal/users/{userId}/dtdd-mapping,,owner,5,fixed:the mapping of the one game the channel plays
@@ -14,12 +14,12 @@ GET,/api/internal/users/{userId}/invite,,owner,4,
 GET,/api/internal/users/{userId}/channels,,owner,3,
 GET,/api/internal/users/{userId}/api-token,,owner,6,fixed:one token
 GET,/api/internal/users/{userId}/api-token/read,,owner,6,fixed:one token
-GET,/api/internal/users/{userId}/bindings/current,,owner,6,fixed:the binding of the one game the channel plays
+GET,/api/internal/users/{userId}/bindings/current,,owner,7,fixed:the binding of the one game the channel plays
 GET,/api/internal/auth/validate,,owner,1,fixed:the caller's own account
 GET,/api/internal/config/app,,owner,0,fixed:configuration only
 GET,/api/internal/config/launched-platforms,,owner,0,fixed:no query while the gated platforms are off
 # visitor
-GET,/api/internal/users/{userId}/dashboard,,visitor,19,
+GET,/api/internal/users/{userId}/dashboard,,visitor,20,
 # admin
 GET,/api/internal/admin/members,?page=0&q=,admin,4,
 GET,/api/internal/admin/members/search,?q=budget,admin,4,

@@ -91,6 +91,24 @@ class AdminGameMappingsRenderingTest {
     }
 
     @Test
+    void steamPrivateAdvice_chipOnItsRow_andTheSwitchInTheForm() throws Exception {
+        UUID advised = UUID.fromString("00000000-0000-0000-0000-000000000021");
+        Instant at = Instant.parse("2026-12-23T10:00:00Z");
+        when(apiService.adminGameMappings(0)).thenReturn(new AdminPage<>(List.of(
+                new GameMappingDto(advised, "STEAM", "431960", "Wallpaper Engine", null, null, null, null, 0, at,
+                        "a", true, null, null, null, true),
+                new GameMappingDto(IGDB_ID, "STEAM", "730", "Counter-Strike 2", "32399", "Counter-Strike",
+                        null, null, 14, at, "enimaloc")), 0, 1, 2));
+
+        String html = render(Locale.ENGLISH);
+
+        String advisedRow = html.substring(html.indexOf("data-id=\"" + advised + "\""), html.indexOf("data-id=\"" + IGDB_ID + "\""));
+        assertThat(advisedRow).contains("data-steam-private-advised=\"true\"", "admin-gm-steam-private", "Steam private advised");
+        assertThat(html.substring(html.indexOf("data-id=\"" + IGDB_ID + "\""))).doesNotContain("data-steam-private-advised");
+        assertThat(html).contains("name=\"steamPrivateAdvised\"", "Advise making this game private on Steam");
+    }
+
+    @Test
     void igdbColumn_showsNameAndId_theIdAlone_orNothing_andEscapesIgdbText() throws Exception {
         UUID named = UUID.fromString("00000000-0000-0000-0000-000000000011");
         UUID idOnly = UUID.fromString("00000000-0000-0000-0000-000000000012");

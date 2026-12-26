@@ -3132,6 +3132,42 @@ mdui-text-field[data-title-highlight].title-highlighted::part(input) {
     background-color: rgba(145, 70, 255, 0.32);
 }
 
+/* A game an admin advises making private on Steam: the row's warning and the list above the bindings */
+.binding-steam-private-icon {
+    color: rgb(var(--mdui-color-error));
+    font-size: 1.1rem;
+}
+
+.steam-private-advice {
+    display: block;
+    margin-bottom: 16px;
+    padding: 12px 16px;
+}
+
+.steam-private-advice-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.steam-private-advice-title h3 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.steam-private-advice ul {
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.steam-private-entry {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
 /* A game variant's binding (WoW: Forever), set in under its parent game's row, a line joining them */
 .binding-child {
     position: relative;

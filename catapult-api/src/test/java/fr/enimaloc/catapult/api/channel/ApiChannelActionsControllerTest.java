@@ -219,6 +219,24 @@ class ApiChannelActionsControllerTest extends ApiChannelActionsTestSupport {
         }
 
         @Test
+        void steamPrivateAck_byAModerator_acknowledges() throws Exception {
+            mvc.perform(as(moderator, HttpMethod.POST, "/bindings/" + bindingId + "/steam-private-ack", null))
+                    .andExpect(status().isNoContent());
+
+            verify(steamPrivateAdviceService).acknowledge(owner, bindingId);
+        }
+
+        @Test
+        void steamPrivateAck_onAnInaccessibleChannel_isForbidden() throws Exception {
+            when(channelAccessService.canAccess(moderator, owner)).thenReturn(false);
+
+            mvc.perform(as(moderator, HttpMethod.POST, "/bindings/" + bindingId + "/steam-private-ack", null))
+                    .andExpect(status().isForbidden());
+
+            verifyNoInteractions(steamPrivateAdviceService);
+        }
+
+        @Test
         void inaccessibleChannel_isForbidden() throws Exception {
             when(channelAccessService.canAccess(moderator, owner)).thenReturn(false);
 

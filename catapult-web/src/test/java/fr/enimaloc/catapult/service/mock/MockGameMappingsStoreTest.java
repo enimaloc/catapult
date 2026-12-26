@@ -178,4 +178,26 @@ class MockGameMappingsStoreTest {
         assertThat(store.create(new GameMappingRequest("STEAM", "1118311", "1", "One", null, null, false, false,
                 null, java.util.Set.of("gog")), "me").status()).isEqualTo(400);
     }
+
+    @Test
+    void steamPrivateAdvice_needsNoCategory_isKept_andIsSteamOnly() {
+        var created = store.create(new GameMappingRequest("STEAM", "413150", null, null, null, null, false, false,
+                null, null, true), "me");
+
+        assertThat(created.status()).isEqualTo(201);
+        assertThat(created.body().mapping().steamPrivateAdvised()).isTrue();
+        assertThat(store.update(created.body().mapping().id(), new GameMappingRequest("STEAM", "413150", "1", "One",
+                null, null, false), "me").body().mapping().steamPrivateAdvised()).isFalse();
+        assertThat(store.create(new GameMappingRequest("XBOX", "99", "1", "One", null, null, false, false, null,
+                null, true), "me").status()).isEqualTo(400);
+    }
+
+    @Test
+    void seeded_wallpaperApp_isAdvisedPrivateOnSteam() {
+        var all = new java.util.ArrayList<GameMappingDto>();
+        for (int page = 0; page < 6; page++) all.addAll(store.list(page).content());
+
+        assertThat(all).filteredOn(GameMappingDto::steamPrivateAdvised).singleElement()
+                .satisfies(m -> assertThat(m.sourceId()).isEqualTo("431960"));
+    }
 }

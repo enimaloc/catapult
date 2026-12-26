@@ -235,7 +235,7 @@ public class ChannelFixture {
                 new CategoryApplier(twitch, streamStateService, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)), new RaidRestoreGateService(experimentService), lookup, mock(ExtensionLayoutApplier.class));
         bindingService = new BindingService(bindingRepository, igdbService, mock(IgdbGameDetailsService.class),
                 twitch, mock(TwResolverService.class), mappingRepository, lookup, categoryChain,
-                mock(ExtensionLayoutApplier.class), org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class));
+                mock(ExtensionLayoutApplier.class), org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class), org.mockito.Mockito.mock(fr.enimaloc.catapult.service.binding.SteamPrivateAdviceService.class));
         raidRestoreGameService = new RaidRestoreGameService(categoryChain, new CategoryApplier(twitch, streamStateService, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)),
                 raidRestoreHold);
         listener = new GameEventListener(bindingService, streamStateService, publisher,
@@ -252,7 +252,8 @@ public class ChannelFixture {
         channelActionsController = new ApiChannelActionsController(
                 new ApiUserResolver(accountRepository),
                 new ChannelDashboardActions(bindingService, mock(SchedulerService.class), gameStateService,
-                        publisher, new fr.enimaloc.catapult.service.title.StreamTitleService(experimentService, mock(fr.enimaloc.catapult.repository.title.StreamTitleStateRepository.class), mock(fr.enimaloc.catapult.service.drops.DropsGate.class), mock(fr.enimaloc.catapult.service.drops.DropsCatalog.class), mock(fr.enimaloc.catapult.service.gueststar.GuestStarRoster.class), mock(fr.enimaloc.catapult.service.gueststar.GuestStarConsent.class))),
+                        publisher, new fr.enimaloc.catapult.service.title.StreamTitleService(experimentService, mock(fr.enimaloc.catapult.repository.title.StreamTitleStateRepository.class), mock(fr.enimaloc.catapult.service.drops.DropsGate.class), mock(fr.enimaloc.catapult.service.drops.DropsCatalog.class), mock(fr.enimaloc.catapult.service.gueststar.GuestStarRoster.class), mock(fr.enimaloc.catapult.service.gueststar.GuestStarConsent.class)),
+                        mock(fr.enimaloc.catapult.service.binding.SteamPrivateAdviceService.class)),
                 mock(BotToggleService.class),
                 new ChannelSettingsService(settingsRepository, categoryChain,
                         new RaidRestoreGateService(experimentService), publisher,

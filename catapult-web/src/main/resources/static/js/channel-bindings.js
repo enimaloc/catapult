@@ -40,6 +40,23 @@ document.addEventListener("catapult:render", function () {
         window.scrollTo({ top, behavior: "instant" });
     });
 
+    // The games an admin advises making private on Steam: "Done" says so, then their entry and their rows' warning
+    // go (Steam reporting one again brings it back on a later page).
+    const steamPrivate = document.getElementById("steam-private-advice");
+    steamPrivate?.querySelectorAll(".steam-private-ack").forEach(button => {
+        button.addEventListener("click", async () => {
+            const id = button.dataset.bindingId;
+            button.disabled = true;
+            const response = await postJson(
+                `${CatapultChannel.baseUrl()}/bindings/${encodeURIComponent(id)}/steam-private-ack`, {});
+            button.disabled = false;
+            if (!response.ok) return;
+            button.closest(".steam-private-entry")?.remove();
+            list.querySelector(`[data-binding-id="${id}"] .binding-steam-private-icon`)?.remove();
+            if (!steamPrivate.querySelector(".steam-private-entry")) steamPrivate.hidden = true;
+        });
+    });
+
     // ccl-toggle/ignored-toggle/delete/edit hit ApiChannelActionsController, which IS
     // username-scoped.
     function bindingUrl(row, suffix) {
