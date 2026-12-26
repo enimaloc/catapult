@@ -1,34 +1,33 @@
-package fr.enimaloc.catapult.api.admin;
+package fr.enimaloc.catapult.service.drops;
 
 import fr.enimaloc.catapult.common.dto.admin.AdminDropCampaignDto;
 import fr.enimaloc.catapult.common.dto.admin.AdminDropsDto;
 import fr.enimaloc.catapult.common.dto.admin.AdminDropsRefreshDto;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.repository.account.UserAccountRepository;
-import fr.enimaloc.catapult.service.drops.DropCampaign;
-import fr.enimaloc.catapult.service.drops.DropsCatalog;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** The admin drops endpoints called directly: the listing with the members concerned, and the refresh outcomes. */
-class ApiAdminDropsControllerTest {
+/** The admin drops view: the listing with the members concerned, and the refresh outcomes. */
+class AdminDropsServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-12-26T12:00:00Z");
     private final DropsCatalog catalog = mock(DropsCatalog.class);
     private final UserAccountRepository accounts = mock(UserAccountRepository.class);
-    private final ApiAdminDropsController controller = new ApiAdminDropsController(catalog, accounts);
+    private final AdminDropsService service = new AdminDropsService(catalog, accounts);
 
     private static DropCampaign campaign(String id, boolean restricted, String... allowed) {
         return new DropCampaign(id, "Campaign " + id, "509658", "Just Chatting", NOW.minusSeconds(60),
@@ -51,7 +50,7 @@ class ApiAdminDropsControllerTest {
         viewOf(campaign("open", false), campaign("r", true, "42", "43"));
         when(accounts.findByTwitchIdIn(anyCollection())).thenReturn(List.of(account("42", "alice")));
 
-        AdminDropsDto dto = controller.list();
+        AdminDropsDto dto = service.view();
 
         assertThat(dto.fetchedAt()).isEqualTo(NOW);
         assertThat(dto.stale()).isFalse();
@@ -68,7 +67,7 @@ class ApiAdminDropsControllerTest {
         viewOf(campaign("r", true, "42"));
         when(accounts.findByTwitchIdIn(anyCollection())).thenReturn(List.of());
 
-        AdminDropCampaignDto restricted = controller.list().campaigns().getFirst();
+        AdminDropCampaignDto restricted = service.view().campaigns().getFirst();
 
         assertThat(restricted.allowedChannelCount()).isEqualTo(1);
         assertThat(restricted.memberLogins()).isEmpty();
@@ -78,7 +77,7 @@ class ApiAdminDropsControllerTest {
     void get_noRestricted_neverQueriesAccounts() {
         viewOf(campaign("open", false));
 
-        controller.list();
+        service.view();
 
         verify(accounts, never()).findByTwitchIdIn(anyCollection());
     }
@@ -87,7 +86,7 @@ class ApiAdminDropsControllerTest {
     void get_neverRead() {
         when(catalog.adminView()).thenReturn(new DropsCatalog.AdminView(List.of(), null, true, "down", NOW));
 
-        AdminDropsDto dto = controller.list();
+        AdminDropsDto dto = service.view();
 
         assertThat(dto.fetchedAt()).isNull();
         assertThat(dto.stale()).isTrue();
@@ -101,35 +100,33 @@ class ApiAdminDropsControllerTest {
         when(catalog.refreshNow()).thenReturn(new DropsCatalog.RefreshOutcome.Refreshed(1, NOW));
         viewOf(campaign("open", false));
 
-        ResponseEntity<AdminDropsRefreshDto> response = controller.refresh();
+        AdminDropsRefreshDto outcome = service.refresh();
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getBody().ok()).isTrue();
-        assertThat(response.getBody().count()).isEqualTo(1);
-        assertThat(response.getBody().error()).isNull();
-        assertThat(response.getBody().state().campaigns()).hasSize(1);
+        assertThat(outcome.ok()).isTrue();
+        assertThat(outcome.count()).isEqualTo(1);
+        assertThat(outcome.error()).isNull();
+        assertThat(outcome.state().campaigns()).hasSize(1);
     }
 
     @Test
-    void refresh_failed_returns200WithError() {
+    void refresh_failed_returnsTheError() {
         when(catalog.refreshNow()).thenReturn(new DropsCatalog.RefreshOutcome.Failed("boom", NOW));
         viewOf(campaign("open", false));
 
-        ResponseEntity<AdminDropsRefreshDto> response = controller.refresh();
+        AdminDropsRefreshDto outcome = service.refresh();
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getBody().ok()).isFalse();
-        assertThat(response.getBody().error()).isEqualTo("boom");
-        assertThat(response.getBody().state().campaigns()).hasSize(1);
+        assertThat(outcome.ok()).isFalse();
+        assertThat(outcome.error()).isEqualTo("boom");
+        assertThat(outcome.state().campaigns()).hasSize(1);
     }
 
     @Test
-    void refresh_busy_returns409() {
+    void refresh_busy_throws409() {
         when(catalog.refreshNow()).thenReturn(new DropsCatalog.RefreshOutcome.Busy());
 
-        ResponseEntity<AdminDropsRefreshDto> response = controller.refresh();
-
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(response.getBody()).isNull();
+        assertThatThrownBy(service::refresh).isInstanceOfSatisfying(ResponseStatusException.class, e -> {
+            assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(e.getReason()).isNotBlank();
+        });
     }
 }
