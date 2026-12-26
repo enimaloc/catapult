@@ -86,6 +86,13 @@ public class GameMapping {
     @Column(name = "provider")
     private Set<String> eventProviders = new HashSet<>();
 
+    /**
+     * true (a Steam game only): its streamers are advised to make it private on Steam, which then stops reporting it
+     * as the game being played; changes nothing in the detection.
+     */
+    @Column(name = "steam_private_advised", nullable = false)
+    private boolean steamPrivateAdvised = false;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

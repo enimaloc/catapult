@@ -51,7 +51,7 @@ class BindingServiceSteamLimitTest {
             mock(StreamStateService.class), mock(UserSettingsRepository.class), new RaidRestoreHold(),
             mock(GameStateService.class), mock(UserAccountRepository.class),
             new CategoryApplier(twitch, mock(StreamStateService.class), org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)), mock(RaidRestoreGateService.class),
-            mock(GameBindingLookup.class), mock(ExtensionLayoutApplier.class)), mock(ExtensionLayoutApplier.class), events);
+            mock(GameBindingLookup.class), mock(ExtensionLayoutApplier.class)), mock(ExtensionLayoutApplier.class), events, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.binding.SteamPrivateAdviceService.class));
 
     private final UserAccount user = new UserAccount();
     private final DetectedGame steamGame = new DetectedGame("730", GameBinding.SourceType.STEAM, "Counter-Strike 2");

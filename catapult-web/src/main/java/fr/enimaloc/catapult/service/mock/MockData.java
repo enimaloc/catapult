@@ -704,6 +704,11 @@ public class MockData {
         updateBinding(bindingId, b -> BindingCopy.of(b).cclEnabled(enabled).build());
     }
 
+    /** Its streamer says the game is now private on Steam: the admin's advice no longer shows. */
+    public void setBindingSteamPrivateDone(String bindingId) {
+        updateBinding(bindingId, b -> BindingCopy.of(b).steamPrivateAdvice(false).build());
+    }
+
     public void setBindingIgnored(String bindingId, boolean ignored) {
         updateBinding(bindingId, b -> BindingCopy.of(b).ignored(ignored).build());
     }
@@ -1112,6 +1117,7 @@ public class MockData {
         private Set<String> tws;
         private List<ExtensionSlotDto> extensions;
         private String title;
+        private boolean steamPrivateAdvice;
 
         private BindingCopy(BindingDto from) {
             this.from = from;
@@ -1125,6 +1131,7 @@ public class MockData {
             this.tws = from.tws();
             this.extensions = from.extensions();
             this.title = from.title();
+            this.steamPrivateAdvice = from.steamPrivateAdvice();
         }
 
         static BindingCopy of(BindingDto from) {
@@ -1173,10 +1180,15 @@ public class MockData {
             return this;
         }
 
+        BindingCopy steamPrivateAdvice(boolean steamPrivateAdvice) {
+            this.steamPrivateAdvice = steamPrivateAdvice;
+            return this;
+        }
+
         BindingDto build() {
             return new BindingDto(from.id(), from.status(), from.sourceType(), from.sourceName(), twitchGameId,
                     twitchGameName, ignored, cclEnabled, ccls, twEnabled, twOverride, tws, from.boxArtUrl(), extensions,
-                    title, from.parentName(), from.parentBindingId());
+                    title, from.parentName(), from.parentBindingId(), steamPrivateAdvice);
         }
     }
 

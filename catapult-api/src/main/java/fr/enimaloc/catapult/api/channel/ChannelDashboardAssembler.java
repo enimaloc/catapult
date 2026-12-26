@@ -134,6 +134,8 @@ public class ChannelDashboardAssembler {
     private final fr.enimaloc.catapult.service.webhook.WebhookService webhookService;
     private final fr.enimaloc.catapult.service.gameevents.GameEventsGate gameEventsGate;
     private final fr.enimaloc.catapult.service.template.StreamVariables streamVariables;
+    /** Which bindings' games are advised to be made private on Steam, not yet done. */
+    private final fr.enimaloc.catapult.service.binding.SteamPrivateAdviceLookup steamPrivateAdvice;
 
     @Value("${xbox.enabled:false}")
     private boolean xboxEnabled;
@@ -249,8 +251,10 @@ public class ChannelDashboardAssembler {
         }
         Map<String, String> boxArts = boxArts(bindings.getContent());
         Map<String, GameBinding> parents = parents(channel, bindings.getContent());
+        Set<UUID> advised = steamPrivateAdvice.pending(bindings.getContent());
         List<BindingDto> content = bindings.getContent().stream()
-                .map(binding -> toBindingDto(binding, boxArt(boxArts, binding.getTwitchGameId()), parents))
+                .map(binding -> toBindingDto(binding, boxArt(boxArts, binding.getTwitchGameId()), parents,
+                        advised.contains(binding.getId())))
                 .toList();
         return new PagedBindings(bindings.getNumber(), bindings.getTotalPages(), bindings.getTotalElements(), content);
     }
@@ -280,7 +284,8 @@ public class ChannelDashboardAssembler {
     }
 
     /** A binding of the page; a variant names its parent: the parent's binding, or the game when there is none. */
-    private static BindingDto toBindingDto(GameBinding binding, String boxArtUrl, Map<String, GameBinding> parents) {
+    private static BindingDto toBindingDto(GameBinding binding, String boxArtUrl, Map<String, GameBinding> parents,
+                                           boolean steamPrivateAdvice) {
         String parentId = binding.parentSourceId();
         GameBinding parent = parentId == null ? null : parents.get(parentId);
         String parentName = parentId == null ? null
@@ -289,7 +294,7 @@ public class ChannelDashboardAssembler {
                 binding.getSourceName(), binding.getTwitchGameId(), binding.getTwitchGameName(), binding.isIgnored(),
                 binding.isCclEnabled(), binding.getCcls(), binding.isTwEnabled(), binding.isTwOverride(),
                 binding.getTws(), boxArtUrl, ExtensionSlotSetting.toDtos(binding.getExtensionSlots()),
-                binding.getTitle(), parentName, parent == null ? null : parent.getId().toString());
+                binding.getTitle(), parentName, parent == null ? null : parent.getId().toString(), steamPrivateAdvice);
     }
 
     /** Steam state, null without Steam; only the owner's profile is probed live. */
@@ -471,7 +476,7 @@ public class ChannelDashboardAssembler {
                 .flatMap(game -> gameBindingRepository
                         .findByUserAndSourceIdAndSourceType(channel, game.getSourceId(), game.getSourceType()))
                 .map(binding -> toBindingDto(binding, boxArt(boxArts(List.of(binding)), binding.getTwitchGameId()),
-                        parents(channel, List.of(binding))));
+                        parents(channel, List.of(binding)), !steamPrivateAdvice.pending(List.of(binding)).isEmpty()));
     }
 
     /** The detected game, with the id of the channel's binding for it when there is one. */

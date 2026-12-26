@@ -1,5 +1,7 @@
 package fr.enimaloc.catapult.service.real;
 
+import fr.enimaloc.catapult.common.dto.admin.AdminDropsDto;
+import fr.enimaloc.catapult.common.dto.admin.AdminDropsRefreshDto;
 import fr.enimaloc.catapult.common.dto.DegradedStatusDto;
 import fr.enimaloc.catapult.common.dto.InvitePageData;
 import fr.enimaloc.catapult.common.dto.UserInfoResponse;
@@ -271,6 +273,12 @@ public class RealApiService implements ApiService {
     public int cclToggle(String username, String bindingId, boolean enabled) {
         return onChannel(username, id -> client.putVoid("/api/internal/users/{userId}/bindings/{bindingId}/ccl-enabled",
                 new CclToggleRequest(enabled), id, bindingId), status -> status);
+    }
+
+    @Override
+    public int steamPrivateAck(String username, String bindingId) {
+        return onChannel(username, id -> client.postVoid("/api/internal/users/{userId}/bindings/{bindingId}/steam-private-ack",
+                null, id, bindingId), status -> status);
     }
 
     @Override
@@ -1032,6 +1040,19 @@ public class RealApiService implements ApiService {
     @Override
     public int adminDeleteCacheEntry(String name, String key) {
         return client.call(HttpMethod.DELETE, "/api/internal/admin/caches/{name}?key={key}", null, Void.class, name, key).status();
+    }
+
+    @Override
+    public AdminDropsDto adminDrops() {
+        return client.get("/api/internal/admin/drops", AdminDropsDto.class);
+    }
+
+    @Override
+    public AdminCall<AdminDropsRefreshDto> adminRefreshDrops() {
+        ApiClient.Result<AdminDropsRefreshDto> result = client.call(HttpMethod.POST, "/api/internal/admin/drops/refresh",
+                null, AdminDropsRefreshDto.class);
+        return new AdminCall<>(result.status(), result.ok() ? result.body() : null,
+                result.error() == null ? null : result.error().detail());
     }
 
     @Override

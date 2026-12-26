@@ -4,6 +4,49 @@ Toutes les versions publiées de Catapult, la plus récente en premier.
 
 Ce fichier est régénéré par le bot à chaque release à partir des notes des [GitHub Releases](https://github.com/enimaloc/catapult/releases) : pour corriger une entrée, modifie les notes de la release (ou le changelog de la PR de release avant sa publication), pas ce fichier.
 
+## [v1.14.0](https://github.com/enimaloc/catapult/releases/tag/v1.14.0) - 2026-12-21
+
+### Features
+- **xbox:** add the presence source variants to the realtime presence experiment (752c6e9)
+- **xbox:** read the presence details block shared by richpresence and peoplehub (8baa63b)
+- **xbox:** read the presence through peoplehub for its variant (d812778)
+- **xbox:** let a realtime source store the presence, an empty one included (a84f0e1)
+- **xbox:** follow the member's richpresence on their realtime socket (b6e39d0)
+- **xbox:** follow members' richpresence from a Catapult friend account (ddb9c7f)
+- **mock:** let fictitious accounts borrow another account's Xbox link (6da2098)
+- **mock:** pause every Xbox borrower after a throttled call (781044c)
+- **mock:** sample borrowing accounts and compare the Xbox presence variants (3c0d07c)
+- **mock:** set up and show the Xbox presence comparison (8369e17)
+- **xbox:** let a Minecraft service account be the presence friend account (7c79a21)
+- **debug:** record the friend account's RTA frames in the debug log of each member they concern (5621d2b)
+- **xbox:** merge the Xbox presence variants into dev (d088653)
+- **experiment:** store experiment observations and their samples (528eb4e)
+- **experiment:** define what an observable experiment provides (4022197)
+- **experiment:** let an admin observe variants on a member in debug mode (d1592a9)
+- **experiment:** run the observed variants on the active instance (63c4958)
+- **experiment:** compare the observed variants by their experiment's metrics (9c247f2)
+- **api:** expose a member's experiment observations to the admin (0aae226)
+- **admin:** choose and compare a debugged member's observed variants (7d71e4c)
+- **xbox:** observe the presence variants on a member in debug mode (6a80614)
+- **experiment:** merge the member experiment observation into dev (71a9a73)
+
+### Fixes
+- **xbox:** skip the detection on a 429 instead of reading no game (8e7a535)
+- **xbox:** read the presence again on a device change while following richpresence (b80622a)
+- **xbox:** follow a member again once the friend account got no data yet (ca24b6b)
+- **mock:** pause the Xbox borrowers only when Xbox is unreachable (1bd8b0b)
+- **mock:** keep a missed session from skewing the Xbox comparison (b7df4d5)
+- **xbox:** read peoplehub's PascalCase presence details (daaafd4)
+- **http:** mask a long token answer in the trace log without overflowing the stack (489cd6e)
+- **debug:** mask long JSON values in the debug log without overflowing the stack (0a5d3d7)
+- **debug:** know the members in debug mode before the scheduled tasks record their first exchanges (57695d0)
+- **api:** answer an observation refusal as a conflict problem (2f5bfda)
+- **experiment:** compare a long observation over its last day by default (4d9b5e2)
+- **xbox:** keep the observation from spending the member's Xbox calls (ab8e4d1)
+
+### Other
+- **web:** cover the member observation actions of the mock and the admin controller (ca029d7)
+
 ## [v1.13.0](https://github.com/enimaloc/catapult/releases/tag/v1.13.0) - 2026-12-19
 
 ### Features

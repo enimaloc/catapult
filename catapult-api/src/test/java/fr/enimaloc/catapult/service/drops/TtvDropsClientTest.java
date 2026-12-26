@@ -105,6 +105,24 @@ class TtvDropsClientTest {
     }
 
     @Test
+    void imageUrl_onTwitchCdn_isKept() {
+        String cdn = "https://static-cdn.jtvnw.net/twitch-quests-assets/CAMPAIGN/f615c6b1.png";
+        page(1, 1, campaign("a", "1", false).replace("/media/campaigns/a.png", cdn));
+
+        assertThat(client.activeCampaigns().getFirst().imageUrl()).isEqualTo(cdn);
+    }
+
+    @Test
+    void imageUrl_onTwitchCdn_onlyOverHttps_andNotALookalikeHost() {
+        page(1, 2, campaign("a", "1", false).replace("/media/campaigns/a.png",
+                        "http://static-cdn.jtvnw.net/x.png"),
+                campaign("b", "2", false).replace("/media/campaigns/b.png",
+                        "https://static-cdn.jtvnw.net.evil.example/x.png"));
+
+        assertThat(client.activeCampaigns()).extracting(DropCampaign::imageUrl).containsOnlyNulls();
+    }
+
+    @Test
     void aFailingCampaignDetail_onlyLeavesThatRestrictedCampaignForNobody() {
         page(1, 2, campaign("a", "1", false), campaign("b", "2", true));
         ttv.expect(once(), requestTo(BASE + "campaigns/b/")).andRespond(withServerError());

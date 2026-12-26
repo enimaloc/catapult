@@ -140,6 +140,14 @@ public class ApiChannelActionsController {
         dashboardActions.toggleIgnored(userResolver.user(userId), bindingId, body.ignored());
     }
 
+    /** The binding's game is now private on Steam, its streamer (or a moderator) says; a no-op on another's binding. */
+    @PreAuthorize("@authz.canAccessChannel(#userId)")
+    @PostMapping("/bindings/{bindingId}/steam-private-ack")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void acknowledgeSteamPrivate(@PathVariable UUID userId, @PathVariable UUID bindingId) {
+        dashboardActions.acknowledgeSteamPrivate(userResolver.user(userId), bindingId);
+    }
+
     /** Blank or null: back to the channel-wide title; refused (403) outside the stream.title experiment. */
     @PreAuthorize("@authz.canAccessChannel(#userId)")
     @PutMapping("/bindings/{bindingId}/title")

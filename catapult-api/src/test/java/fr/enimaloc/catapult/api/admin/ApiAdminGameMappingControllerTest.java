@@ -67,7 +67,7 @@ class ApiAdminGameMappingControllerTest {
     void setUp() {
         AdminGameMappingService service = new AdminGameMappingService(mappingRepo, bindingRepo, userRepo,
                 bindingService, igdbService, gameStateService, streamStateService, channelEventPublisher, categoryChain,
-                transactionManager);
+                transactionManager, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.binding.SteamPrivateAdviceService.class));
         controller = new ApiAdminGameMappingController(service, categories, userResolver, events);
         admin = new UserAccount();
         admin.setId(UUID.randomUUID());

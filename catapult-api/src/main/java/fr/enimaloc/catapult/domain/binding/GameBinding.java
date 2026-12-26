@@ -3,6 +3,7 @@ package fr.enimaloc.catapult.domain.binding;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.DynamicUpdate;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.BatchSize;
@@ -14,6 +15,11 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
+/*
+ * Its changed columns only: a copy held by a long transaction (the INCOMPLETE refresh) never writes back what another
+ * one saved meanwhile, a streamer's "done" for the Steam private advice included.
+ */
+@DynamicUpdate
 @Entity
 @Table(name = "game_binding")
 @Getter
@@ -112,6 +118,14 @@ public class GameBinding {
      */
     @Transient
     private String gameName;
+
+    /** When its streamer was last told to make the game private on Steam (its mapping advises it); null: never. */
+    @Column(name = "steam_private_notified_at")
+    private Instant steamPrivateNotifiedAt;
+
+    /** When its streamer said the game is now private on Steam; null: not said, or Steam reported it since. */
+    @Column(name = "steam_private_acknowledged_at")
+    private Instant steamPrivateAcknowledgedAt;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

@@ -86,6 +86,11 @@ public class ChannelActionsController {
         return ApiStatus.answer(apiService.cclToggle(username, bindingId, body.enabled()));
     }
 
+    @PostMapping("/channel/{username}/bindings/{bindingId}/steam-private-ack")
+    public ResponseEntity<Void> steamPrivateAck(@PathVariable String username, @PathVariable String bindingId) {
+        return ApiStatus.answer(apiService.steamPrivateAck(username, bindingId));
+    }
+
     @PostMapping("/channel/{username}/bindings/{bindingId}/ignored-toggle")
     public ResponseEntity<Void> ignoredToggle(@PathVariable String username, @PathVariable String bindingId,
                                @RequestBody IgnoredToggleRequest body) {

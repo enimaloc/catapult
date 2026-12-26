@@ -5,6 +5,7 @@ import fr.enimaloc.catapult.domain.account.OAuthToken;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.repository.account.OAuthTokenRepository;
+import fr.enimaloc.catapult.service.binding.SourceIdMigration;
 import fr.enimaloc.catapult.service.metrics.ExternalApiObservations;
 import fr.enimaloc.catapult.service.dryrun.DryRunRegistry;
 import fr.enimaloc.catapult.service.xbox.XboxActiveTitle;
@@ -64,6 +65,8 @@ class XboxGameGetterTest {
 
     @Mock private XboxRealtimePresence realtime;
     @Mock private DryRunRegistry dryRuns;
+    @Mock private XboxProductIdLookup productIdLookup;
+    @Mock private SourceIdMigration sourceIdMigration;
 
     private SimpleMeterRegistry meters;
     private XboxTitleDetailCache titleCache;
@@ -75,7 +78,7 @@ class XboxGameGetterTest {
         meters = new SimpleMeterRegistry();
         titleCache = new XboxTitleDetailCache(Clock.systemUTC());
         getter = new XboxGameGetter(restClient, oAuthTokenRepository, tokenService, apiObservations, Optional.empty(),
-            titleCache, Optional.of(realtime), dryRuns, meters);
+            titleCache, Optional.of(realtime), dryRuns, meters, productIdLookup, sourceIdMigration);
         ReflectionTestUtils.setField(getter, "titleIdBlacklistRaw", "1626579248");
         ReflectionTestUtils.invokeMethod(getter, "init");
 
@@ -95,6 +98,13 @@ class XboxGameGetterTest {
         doReturn(headersSpec).when(getSpec).uri(anyString(), any(Object[].class));
         doReturn(headersSpec).when(headersSpec).header(anyString(), anyString());
         doReturn(responseSpec).when(headersSpec).retrieve();
+        when(productIdLookup.productIdOf(anyString())).thenReturn(Optional.empty());
+        storeKnowsHalo();
+    }
+
+    /** The Store names {@code productId} as the product of Halo Infinite's titleId 1234. */
+    private void storeKnowsHalo() {
+        when(productIdLookup.productIdOf("1234")).thenReturn(Optional.of("9NP1P1WFS0LB"));
     }
 
     @Test
@@ -110,7 +120,7 @@ class XboxGameGetterTest {
         Optional<DetectedGame> result = getter.getCurrentGame(user);
 
         assertThat(result).isPresent();
-        assertThat(result.get().getSourceId()).isEqualTo("1234");
+        assertThat(result.get().getSourceId()).isEqualTo("9NP1P1WFS0LB");
         assertThat(result.get().getSourceName()).isEqualTo("Halo Infinite");
         assertThat(result.get().getSourceType()).isEqualTo(GameBinding.SourceType.XBOX);
     }
@@ -128,7 +138,7 @@ class XboxGameGetterTest {
         Optional<DetectedGame> result = getter.getCurrentGame(user);
 
         assertThat(result).isPresent();
-        assertThat(result.get().getSourceId()).isEqualTo("1234");
+        assertThat(result.get().getSourceId()).isEqualTo("9NP1P1WFS0LB");
         assertThat(result.get().getSourceName()).isEqualTo("Halo Infinite");
     }
 
@@ -181,14 +191,14 @@ class XboxGameGetterTest {
         Optional<DetectedGame> result = getter.getCurrentGame(user);
 
         assertThat(result).isPresent();
-        assertThat(result.get().getSourceId()).isEqualTo("1234");
+        assertThat(result.get().getSourceId()).isEqualTo("9NP1P1WFS0LB");
         assertThat(result.get().getSourceName()).isEqualTo("Halo Infinite");
     }
 
-    private static Map<String, Object> titlehub(String type, String productId) {
+    private static Map<String, Object> titlehub(String type, String availabilityId) {
         return Map.of("titles", List.of(Map.of(
             "type", type,
-            "detail", Map.of("availabilities", List.of(Map.of("AvailabilityId", productId))))));
+            "detail", Map.of("availabilities", List.of(Map.of("AvailabilityId", availabilityId))))));
     }
 
     private static Map<String, Object> presence(Map<String, Object>... titles) {
@@ -208,7 +218,7 @@ class XboxGameGetterTest {
         doReturn(presence(
                 Map.of("id", "5678", "name", "Twitch", "state", "Active"),
                 Map.of("id", "1234", "name", "Halo Infinite", "state", "Active")),
-            titlehub("App", "9Q5CCV8BCC32"), titlehub("game", "9NP1P1WFS0LB")).when(responseSpec).body(Map.class);
+            titlehub("App", "9Q5CCV8BCC32"), titlehub("game", "9R3F7V8SQ2XD")).when(responseSpec).body(Map.class);
 
         Optional<DetectedGame> result = getter.getCurrentGame(user);
 
@@ -220,7 +230,7 @@ class XboxGameGetterTest {
     @Test
     void getCurrentGame_titlehubTypeGame_returnsProductId() {
         doReturn(presence(Map.of("id", "1234", "name", "Halo Infinite", "state", "Active")),
-            titlehub("Game", "9NP1P1WFS0LB")).when(responseSpec).body(Map.class);
+            titlehub("Game", "9R3F7V8SQ2XD")).when(responseSpec).body(Map.class);
 
         Optional<DetectedGame> result = getter.getCurrentGame(user);
 
@@ -231,7 +241,7 @@ class XboxGameGetterTest {
     @Test
     void getCurrentGame_titlehubTypeDGame_isAGame() {
         doReturn(presence(Map.of("id", "1234", "name", "Halo Infinite", "state", "Active")),
-            titlehub("DGame", "9NP1P1WFS0LB")).when(responseSpec).body(Map.class);
+            titlehub("DGame", "9R3F7V8SQ2XD")).when(responseSpec).body(Map.class);
 
         Optional<DetectedGame> result = getter.getCurrentGame(user);
 
@@ -240,14 +250,82 @@ class XboxGameGetterTest {
     }
 
     @Test
-    void getCurrentGame_titlehubFailure_fallsBackToTitleId() {
+    void getCurrentGame_titlehubFailure_stillTakesTheStoreProductId() {
         Map<String, Object> presence = presence(Map.of("id", "1234", "name", "Halo Infinite", "state", "Active"));
         when(responseSpec.body(Map.class)).thenReturn(presence).thenThrow(new RuntimeException("400"));
 
         Optional<DetectedGame> result = getter.getCurrentGame(user);
 
         assertThat(result).isPresent();
+        assertThat(result.get().getSourceId()).isEqualTo("9NP1P1WFS0LB");
+    }
+
+    @Test
+    void getCurrentGame_noStoreProduct_fallsBackToTitleId() {
+        when(productIdLookup.productIdOf("1234")).thenReturn(Optional.empty());
+        doReturn(presence(Map.of("id", "1234", "name", "Halo Infinite", "state", "Active")),
+            titlehub("Game", "9R3F7V8SQ2XD")).when(responseSpec).body(Map.class);
+
+        Optional<DetectedGame> result = getter.getCurrentGame(user);
+
+        assertThat(result).isPresent();
         assertThat(result.get().getSourceId()).isEqualTo("1234");
+    }
+
+    @Test
+    void getCurrentGame_rotatingAvailabilityIds_keepTheSameSourceId() {
+        // Seen in prod with GTA VI: Titlehub's first AvailabilityId changed with each offer of the product
+        Map<String, Object> halo = Map.of("id", "1234", "name", "Halo Infinite", "state", "Active");
+        doReturn(presence(halo), titlehub("Game", "9NNSH80C4LJ7")).when(responseSpec).body(Map.class);
+        Optional<DetectedGame> first = getter.getCurrentGame(user);
+        titleCache = new XboxTitleDetailCache(Clock.systemUTC());
+        getter = new XboxGameGetter(restClient, oAuthTokenRepository, tokenService, apiObservations, Optional.empty(),
+            titleCache, Optional.of(realtime), dryRuns, meters, productIdLookup, sourceIdMigration);
+        ReflectionTestUtils.setField(getter, "titleIdBlacklistRaw", "1626579248");
+        ReflectionTestUtils.invokeMethod(getter, "init");
+        doReturn(presence(halo), titlehub("Game", "9T879T557049")).when(responseSpec).body(Map.class);
+
+        Optional<DetectedGame> second = getter.getCurrentGame(user);
+
+        assertThat(first).map(DetectedGame::getSourceId).contains("9NP1P1WFS0LB");
+        assertThat(second).map(DetectedGame::getSourceId).contains("9NP1P1WFS0LB");
+    }
+
+    @Test
+    void getCurrentGame_storeUnavailable_skipsTheDetectionWithoutCaching() {
+        when(productIdLookup.productIdOf("1234")).thenThrow(new RestClientException("503"))
+            .thenReturn(Optional.of("9NP1P1WFS0LB"));
+        Map<String, Object> halo = Map.of("id", "1234", "name", "Halo Infinite", "state", "Active");
+        doReturn(presence(halo), titlehub("Game", "9R3F7V8SQ2XD"), presence(halo), titlehub("Game", "9R3F7V8SQ2XD"))
+            .when(responseSpec).body(Map.class);
+
+        assertThatThrownBy(() -> getter.getCurrentGame(user)).isInstanceOf(DetectionTimeoutException.class);
+        Optional<DetectedGame> second = getter.getCurrentGame(user);
+
+        assertThat(second).map(DetectedGame::getSourceId).contains("9NP1P1WFS0LB");
+    }
+
+    @Test
+    void getCurrentGame_app_doesNotAskTheStore() {
+        doReturn(presence(Map.of("id", "5678", "name", "Microsoft Store", "state", "Active")),
+            titlehub("App", "9QPQ53BM3J3T")).when(responseSpec).body(Map.class);
+
+        getter.getCurrentGame(user);
+
+        verify(productIdLookup, never()).productIdOf("5678");
+    }
+
+    @Test
+    void getCurrentGame_movesTheBindingStoredUnderAnOlderId() {
+        doReturn(presence(Map.of("id", "1234", "name", "Halo Infinite", "state", "Active")),
+            Map.of("titles", List.of(Map.of("type", "Game", "detail", Map.of("availabilities", List.of(
+                Map.of("AvailabilityId", "9R3F7V8SQ2XD"), Map.of("AvailabilityId", "9T879T557049")))))))
+            .when(responseSpec).body(Map.class);
+
+        getter.getCurrentGame(user);
+
+        verify(sourceIdMigration).adopt(user, GameBinding.SourceType.XBOX, "9NP1P1WFS0LB",
+            List.of("9R3F7V8SQ2XD", "9T879T557049", "1234"));
     }
 
     @Test
@@ -352,7 +430,7 @@ class XboxGameGetterTest {
     @Test
     void titleDetailFetchedOncePerTitle() {
         Map<String, Object> halo = Map.of("id", "1234", "name", "Halo Infinite", "state", "Active");
-        doReturn(presence(halo), titlehub("Game", "9NP1P1WFS0LB"), presence(halo)).when(responseSpec).body(Map.class);
+        doReturn(presence(halo), titlehub("Game", "9R3F7V8SQ2XD"), presence(halo)).when(responseSpec).body(Map.class);
 
         Optional<DetectedGame> first = getter.getCurrentGame(user);
         Optional<DetectedGame> second = getter.getCurrentGame(user);
@@ -369,7 +447,7 @@ class XboxGameGetterTest {
         doReturn(presence(halo))
             .doThrow(new RestClientException("boom"))
             .doReturn(presence(halo))
-            .doReturn(titlehub("Game", "9NP1P1WFS0LB"))
+            .doReturn(titlehub("Game", "9R3F7V8SQ2XD"))
             .when(responseSpec).body(Map.class);
 
         getter.getCurrentGame(user);
@@ -387,7 +465,7 @@ class XboxGameGetterTest {
             .doThrow(HttpServerErrorException.create(HttpStatus.SERVICE_UNAVAILABLE, "unavailable",
                 HttpHeaders.EMPTY, new byte[0], null))
             .doReturn(presence(halo))
-            .doReturn(titlehub("Game", "9NP1P1WFS0LB"))
+            .doReturn(titlehub("Game", "9R3F7V8SQ2XD"))
             .when(responseSpec).body(Map.class);
 
         assertThatThrownBy(() -> getter.getCurrentGame(user)).isInstanceOf(DetectionTimeoutException.class);
@@ -439,7 +517,7 @@ class XboxGameGetterTest {
     @Test
     void dirtyStateCallsRestOnceThenServesCache() {
         healthyState();
-        doReturn(presence(HALO), titlehub("Game", "9NP1P1WFS0LB")).when(responseSpec).body(Map.class);
+        doReturn(presence(HALO), titlehub("Game", "9R3F7V8SQ2XD")).when(responseSpec).body(Map.class);
 
         Optional<DetectedGame> first = getter.getCurrentGame(user);
         Optional<DetectedGame> second = getter.getCurrentGame(user);
@@ -456,7 +534,7 @@ class XboxGameGetterTest {
         XboxPresenceState state = healthyState();
         doThrow(new RestClientException("boom"))
             .doReturn(presence(HALO))
-            .doReturn(titlehub("Game", "9NP1P1WFS0LB"))
+            .doReturn(titlehub("Game", "9R3F7V8SQ2XD"))
             .when(responseSpec).body(Map.class);
 
         assertThat(getter.getCurrentGame(user)).isEmpty();
@@ -517,7 +595,7 @@ class XboxGameGetterTest {
         when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
         when(realtime.variantFor(user.getId())).thenReturn(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.PEOPLEHUB);
         doReturn(peoplehub(Map.of("titleId", "1234", "presenceText", "Halo Infinite", "state", "Active",
-                "isGame", true, "isPrimary", true)), titlehub("Game", "9NP1P1WFS0LB"))
+                "isGame", true, "isPrimary", true)), titlehub("Game", "9R3F7V8SQ2XD"))
             .when(responseSpec).body(Map.class);
 
         Optional<DetectedGame> result = getter.getCurrentGame(user);
@@ -532,7 +610,7 @@ class XboxGameGetterTest {
     void otherVariantsKeepUserpresence() {
         when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
         when(realtime.variantFor(user.getId())).thenReturn(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.RICHPRESENCE);
-        doReturn(presence(HALO), titlehub("Game", "9NP1P1WFS0LB")).when(responseSpec).body(Map.class);
+        doReturn(presence(HALO), titlehub("Game", "9R3F7V8SQ2XD")).when(responseSpec).body(Map.class);
 
         getter.getCurrentGame(user);
 
@@ -567,7 +645,7 @@ class XboxGameGetterTest {
         when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
         when(realtime.variantFor(user.getId())).thenReturn(fr.enimaloc.catapult.service.xbox.rta.XboxPresenceVariant.FRIEND);
         when(realtime.friendAccountConfigured()).thenReturn(false);
-        doReturn(presence(HALO), titlehub("Game", "9NP1P1WFS0LB")).when(responseSpec).body(Map.class);
+        doReturn(presence(HALO), titlehub("Game", "9R3F7V8SQ2XD")).when(responseSpec).body(Map.class);
 
         JsonNode entry = TraceProbe.entryAfter(user, () -> getter.getCurrentGame(user));
 
@@ -579,7 +657,7 @@ class XboxGameGetterTest {
         java.util.List<String> heard = new java.util.ArrayList<>();
         getter.setSourceListener((id, source) -> heard.add(id + ":" + source));
         when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
-        doReturn(presence(HALO), titlehub("Game", "9NP1P1WFS0LB")).when(responseSpec).body(Map.class);
+        doReturn(presence(HALO), titlehub("Game", "9R3F7V8SQ2XD")).when(responseSpec).body(Map.class);
 
         getter.getCurrentGame(user);
 
@@ -589,7 +667,7 @@ class XboxGameGetterTest {
     @Test
     void noRealtimeStateUsesRestEveryCycle() {
         when(realtime.stateFor(user.getId())).thenReturn(Optional.empty());
-        doReturn(presence(HALO), titlehub("Game", "9NP1P1WFS0LB"), presence(HALO)).when(responseSpec).body(Map.class);
+        doReturn(presence(HALO), titlehub("Game", "9R3F7V8SQ2XD"), presence(HALO)).when(responseSpec).body(Map.class);
 
         getter.getCurrentGame(user);
         getter.getCurrentGame(user);
@@ -643,8 +721,9 @@ class XboxGameGetterTest {
     @Test
     void expiredCacheTakesAnotherGameFromRest() {
         expiredState();
+        when(productIdLookup.productIdOf("5678")).thenReturn(Optional.of("9NKX70BBCDRN"));
         doReturn(presence(Map.of("id", "5678", "name", "Forza Horizon 5", "state", "Active")),
-            titlehub("Game", "9NKX70BBCDRN")).when(responseSpec).body(Map.class);
+            titlehub("Game", "9PB5CBGG4XQJ")).when(responseSpec).body(Map.class);
 
         Optional<DetectedGame> first = getter.getCurrentGame(user);
         Optional<DetectedGame> second = getter.getCurrentGame(user);

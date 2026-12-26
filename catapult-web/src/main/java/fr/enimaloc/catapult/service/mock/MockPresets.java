@@ -91,7 +91,8 @@ public final class MockPresets {
     );
 
     public static final List<BindingDto> BINDINGS = List.of(
-            binding("STUNTBOOST", "000001", "Stuntboost", Set.of(), Set.of()),
+            // An admin advises making it private on Steam (the dashboard's warning)
+            steamPrivateAdvised(binding("STUNTBOOST", "000001", "Stuntboost", Set.of(), Set.of())),
             binding("CONTROL Resonant", "1338428218", "Control Resonant",
                     Set.of("ProfanityVulgarity", "ViolentGraphic", "SexualThemes"),
                     Set.of("mature_content", "graphic_violence")),
@@ -126,6 +127,12 @@ public final class MockPresets {
     /** Stable id derived from a name, so the same preset always gets the same id. */
     static UUID uuidOf(String name) {
         return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static BindingDto steamPrivateAdvised(BindingDto b) {
+        return new BindingDto(b.id(), b.status(), b.sourceType(), b.sourceName(), b.twitchGameId(), b.twitchGameName(),
+                b.ignored(), b.cclEnabled(), b.ccls(), b.twEnabled(), b.twOverride(), b.tws(), b.boxArtUrl(),
+                b.extensions(), b.title(), b.parentName(), b.parentBindingId(), true);
     }
 
     private static BindingDto binding(String sourceName, String twitchGameId, String twitchGameName,

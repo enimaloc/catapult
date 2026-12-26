@@ -160,6 +160,26 @@
         </mdui-segmented-button-group>
     </div>
 
+    <!--/* The page's games an admin advises making private on Steam, until their streamer says it is done
+         (channel-bindings.js); Steam then stops reporting them as the game being played. */-->
+    <th:block th:with="advised=${ch.bindings().content().?[steamPrivateAdvice()]}">
+    <mdui-card id="steam-private-advice" class="steam-private-advice" variant="outlined"
+               th:unless="${advised.isEmpty()}">
+        <div class="steam-private-advice-title">
+            <mdui-icon name="warning"></mdui-icon>
+            <h3 th:text="#{channel.steam_private.title}">Jeux à passer en privé sur Steam</h3>
+        </div>
+        <p th:text="#{channel.steam_private.body}">Explication</p>
+        <ul>
+            <li class="steam-private-entry" th:each="b : ${advised}">
+                <strong th:text="${b.sourceName() ?: b.twitchGameName()}">Jeu</strong>
+                <mdui-button class="steam-private-ack" variant="text" icon="check" th:data-binding-id="${b.id()}"
+                             th:text="#{channel.steam_private.ack}">C'est fait</mdui-button>
+            </li>
+        </ul>
+    </mdui-card>
+    </th:block>
+
     <mdui-list id="channel-bindings-list" th:data-current-game="${ch.currentGame()?.bindingId() ?: ''}">
         <mdui-collapse accordion th:if="${!ch.bindings().content().isEmpty()}"
                        th:value="${ch.currentGame()?.bindingId()}">
@@ -194,6 +214,9 @@
                           spa:value="textContent:BindingUpdatedEvent.twitchGameName|—"
                           th:text="${b.sourceName() ?: b.twitchGameName() ?: '—'}"></span>
                     <span class="binding-platform-chips" th:text="${b.sourceType()}"></span>
+                    <mdui-icon th:if="${b.steamPrivateAdvice()}" name="warning" class="binding-steam-private-icon"
+                               th:title="#{channel.steam_private.tooltip}"
+                               th:attr="aria-label=#{channel.steam_private.tooltip}"></mdui-icon>
                     <!--/* MAPPED is an automatic binding whose category an admin mapping set. */-->
                     <span th:text="${b.status() == 'MAPPED' ? 'AUTO' : b.status()}"></span>
                     <!--/* The drops campaign running for the channel on its category, while the drops experiment is open to it. */-->

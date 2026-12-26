@@ -72,6 +72,7 @@ class AdminGameMappingServiceTest {
     @Mock UserSettingsRepository userSettingsRepository;
     @Mock RaidRestoreHold raidRestoreHold;
     @Mock PlatformTransactionManager transactionManager;
+    @Mock SteamPrivateAdviceService steamPrivateAdvice;
 
     BindingService bindingService;
     CategoryChain chain;
@@ -88,9 +89,9 @@ class AdminGameMappingServiceTest {
         chain = spy(new CategoryChain(activations, streamStateService, userSettingsRepository,
                 raidRestoreHold, gameStateService, mock(UserAccountRepository.class), new CategoryApplier(twitchService, streamStateService, org.mockito.Mockito.mock(fr.enimaloc.catapult.service.template.StreamTemplateStates.class)), mock(RaidRestoreGateService.class), mock(GameBindingLookup.class), mock(ExtensionLayoutApplier.class)));
         bindingService = spy(new BindingService(bindingRepo, igdbService, igdbGameDetailsService, twitchService,
-                twResolverService, mappingRepo, new GameBindingLookup(bindingRepo), chain, mock(ExtensionLayoutApplier.class), org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class)));
+                twResolverService, mappingRepo, new GameBindingLookup(bindingRepo), chain, mock(ExtensionLayoutApplier.class), org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class), org.mockito.Mockito.mock(fr.enimaloc.catapult.service.binding.SteamPrivateAdviceService.class)));
         service = new AdminGameMappingService(mappingRepo, bindingRepo, userRepo, bindingService, igdbService, gameStateService,
-                streamStateService, channelEventPublisher, chain, transactionManager);
+                streamStateService, channelEventPublisher, chain, transactionManager, steamPrivateAdvice);
 
         admin = user("admin");
         doAnswer(inv -> { committed.set(true); return null; }).when(transactionManager).commit(any());
@@ -1016,5 +1017,85 @@ class AdminGameMappingServiceTest {
         assertThat(old.getIgdbId()).isEqualTo("41");
         assertThat(mappings).hasSize(1);
         verify(mappingRepo, never()).saveAndFlush(any());
+    }
+
+    // ---- Advised private on Steam
+
+    private static GameMappingRequest advising(String sourceType, String sourceId, String twitchId) {
+        return new GameMappingRequest(sourceType, sourceId, twitchId, twitchId == null ? null : "Category " + twitchId,
+                null, null, false, false, null, null, true);
+    }
+
+    @Test
+    void create_steamAdvised_notifiesExistingBindings() {
+        GameMappingResult result = service.create(advising("STEAM", "730", "32399"), admin);
+
+        verify(steamPrivateAdvice).notifyExisting("730");
+        assertThat(result.mapping().steamPrivateAdvised()).isTrue();
+        assertThat(mappings.values()).singleElement().satisfies(m -> assertThat(m.isSteamPrivateAdvised()).isTrue());
+    }
+
+    @Test
+    void create_notAdvised_notifiesNoOne() {
+        service.create(request("730", "32399", false), admin);
+
+        verifyNoInteractions(steamPrivateAdvice);
+    }
+
+    @Test
+    void create_adviceOnly_needsNoCategory() {
+        GameMappingResult result = service.create(advising("STEAM", "730", null), admin);
+
+        assertThat(result.mapping().twitchGameId()).isNull();
+        assertThat(result.mapping().steamPrivateAdvised()).isTrue();
+        verify(steamPrivateAdvice).notifyExisting("730");
+    }
+
+    @Test
+    void create_nonSteamWithAdvice_isRejected() {
+        assertThatThrownBy(() -> service.create(advising("XBOX", "1234", "32399"), admin))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("Steam private advice applies to Steam games only");
+        verifyNoInteractions(steamPrivateAdvice);
+    }
+
+    @Test
+    void update_adviceTurnedOn_notifies() {
+        GameMappingResult created = service.create(request("730", "32399", false), admin);
+
+        service.update(created.mapping().id(), advising("STEAM", "730", "32399"), admin);
+
+        verify(steamPrivateAdvice).notifyExisting("730");
+    }
+
+    @Test
+    void update_adviceAlreadyOn_doesNotNotifyAgain() {
+        GameMappingResult created = service.create(advising("STEAM", "730", "32399"), admin);
+        clearInvocations(steamPrivateAdvice);
+
+        service.update(created.mapping().id(), advising("STEAM", "730", "32399"), admin);
+
+        verifyNoInteractions(steamPrivateAdvice);
+    }
+
+    @Test
+    void update_movedToAnotherAppIdWithAdvice_notifiesNewAppId() {
+        GameMappingResult created = service.create(advising("STEAM", "730", "32399"), admin);
+        clearInvocations(steamPrivateAdvice);
+
+        service.update(created.mapping().id(), advising("STEAM", "570", "32399"), admin);
+
+        verify(steamPrivateAdvice).notifyExisting("570");
+    }
+
+    @Test
+    void update_adviceTurnedOff_keepsTheMappingQuiet() {
+        GameMappingResult created = service.create(advising("STEAM", "730", "32399"), admin);
+        clearInvocations(steamPrivateAdvice);
+
+        GameMappingResult updated = service.update(created.mapping().id(), request("730", "32399", false), admin);
+
+        assertThat(updated.mapping().steamPrivateAdvised()).isFalse();
+        verifyNoInteractions(steamPrivateAdvice);
     }
 }

@@ -39,6 +39,9 @@ public interface GameBindingRepository extends JpaRepository<GameBinding, UUID> 
 
     List<GameBinding> findAllByStatusAndIgnoredFalse(GameBinding.Status status);
 
+    /** Every streamer's binding of one game, whatever its status. */
+    List<GameBinding> findAllBySourceTypeAndSourceId(GameBinding.SourceType sourceType, String sourceId);
+
     /** Every streamer's binding of one game in the given statuses — the ones an admin game mapping applies to. */
     List<GameBinding> findAllBySourceTypeAndSourceIdAndStatusIn(
         GameBinding.SourceType sourceType, String sourceId, java.util.Collection<GameBinding.Status> statuses
