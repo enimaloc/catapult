@@ -395,8 +395,11 @@ class MockApiServiceTest {
 
     @Test
     void steamPrivateAck_clearsThePresetsAdvice() {
-        // The first preset session draws STUNTBOOST, the advised preset
+        // A digit code draws its bindings at random: the session is given the advised preset itself
         loginAs("0");
+        data.setBindings(List.of(MockPresets.BINDINGS.stream()
+                .filter(b -> b.sourceName().equals("STUNTBOOST")).findFirst().orElseThrow()));
+        bindingId = binding().id();
         assertThat(binding().sourceName()).isEqualTo("STUNTBOOST");
         assertThat(binding().steamPrivateAdvice()).isTrue();
 
