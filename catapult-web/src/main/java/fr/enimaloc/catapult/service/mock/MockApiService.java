@@ -1853,7 +1853,7 @@ public class MockApiService implements ApiService {
     /** Three campaigns: one ending within the hour, one restricted to a mock member and one other channel. */
     private static AdminDropsDto mockDrops(Instant fetchedAt) {
         Instant now = Instant.now();
-        String ttv = "https://ttvdrops.lovinator.space/twitch/campaigns/";
+        String ttv = "https://ttvdrops.org/twitch/campaigns/";
         return new AdminDropsDto(List.of(
                 new fr.enimaloc.catapult.common.dto.admin.AdminDropCampaignDto("mock-soon", "Winter Rewards",
                         "21779", "League of Legends", now.minus(java.time.Duration.ofDays(6)),

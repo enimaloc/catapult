@@ -29,7 +29,7 @@ public class TtvDropsClient {
     private final String baseUrl;
 
     public TtvDropsClient(RestClient restClient, ExternalApiObservations observations,
-                          @Value("${drops.base-url:https://ttvdrops.lovinator.space/api/v1/twitch/}") String baseUrl) {
+                          @Value("${drops.base-url:https://ttvdrops.org/api/v1/twitch/}") String baseUrl) {
         this.restClient = restClient;
         this.observations = observations;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";
