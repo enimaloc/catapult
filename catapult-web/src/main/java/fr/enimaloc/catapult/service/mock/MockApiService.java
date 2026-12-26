@@ -1,5 +1,7 @@
 package fr.enimaloc.catapult.service.mock;
 
+import fr.enimaloc.catapult.common.dto.admin.AdminDropsDto;
+import fr.enimaloc.catapult.common.dto.admin.AdminDropsRefreshDto;
 import fr.enimaloc.catapult.common.dto.DegradedEffectDto;
 import fr.enimaloc.catapult.common.dto.DegradedStatusDto;
 import fr.enimaloc.catapult.common.dto.InvitePageData;
@@ -1833,6 +1835,37 @@ public class MockApiService implements ApiService {
     public int adminDeleteCacheEntry(String name, String key) {
         log.trace("adminDeleteCacheEntry({}, {})", name, key);
         return currentData().getAdminData().deleteCacheEntry(name, key);
+    }
+
+    @Override
+    public AdminDropsDto adminDrops() {
+        log.trace("adminDrops()");
+        return mockDrops(Instant.now().minusSeconds(600));
+    }
+
+    @Override
+    public AdminCall<AdminDropsRefreshDto> adminRefreshDrops() {
+        log.trace("adminRefreshDrops()");
+        AdminDropsDto state = mockDrops(Instant.now());
+        return new AdminCall<>(200, new AdminDropsRefreshDto(true, state.campaigns().size(), null, state), null);
+    }
+
+    /** Three campaigns: one ending within the hour, one restricted to a mock member and one other channel. */
+    private static AdminDropsDto mockDrops(Instant fetchedAt) {
+        Instant now = Instant.now();
+        String ttv = "https://ttvdrops.lovinator.space/twitch/campaigns/";
+        return new AdminDropsDto(List.of(
+                new fr.enimaloc.catapult.common.dto.admin.AdminDropCampaignDto("mock-soon", "Winter Rewards",
+                        "21779", "League of Legends", now.minus(java.time.Duration.ofDays(6)),
+                        now.plus(java.time.Duration.ofMinutes(40)), ttv + "mock-soon/", null, false, 0, List.of()),
+                new fr.enimaloc.catapult.common.dto.admin.AdminDropCampaignDto("mock-restricted", "Partner Drops",
+                        "27471", "Minecraft", now.minus(java.time.Duration.ofDays(1)),
+                        now.plus(java.time.Duration.ofDays(3)), ttv + "mock-restricted/", null, true, 2,
+                        List.of("mock_streamer")),
+                new fr.enimaloc.catapult.common.dto.admin.AdminDropCampaignDto("mock-long", "Season Pass Drops",
+                        "32982", "Grand Theft Auto V", now.minus(java.time.Duration.ofDays(2)),
+                        now.plus(java.time.Duration.ofDays(12)), ttv + "mock-long/", null, false, 0, List.of())),
+                fetchedAt, false, null, null);
     }
 
     @Override

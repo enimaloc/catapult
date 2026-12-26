@@ -1,5 +1,7 @@
 package fr.enimaloc.catapult.service;
 
+import fr.enimaloc.catapult.common.dto.admin.AdminDropsDto;
+import fr.enimaloc.catapult.common.dto.admin.AdminDropsRefreshDto;
 import fr.enimaloc.catapult.common.dto.InvitePageData;
 import fr.enimaloc.catapult.common.dto.UserInfoResponse;
 import java.util.List;
@@ -380,6 +382,11 @@ public interface ApiService {
     CacheEntryDetailDto adminCacheEntry(String name, String key);
     /** Evicts a cache entry: catapult-api's status (204; 400 read-only cache; 404), 502 when unreachable. */
     int adminDeleteCacheEntry(String name, String key);
+
+    /** The drops campaigns catapult-api last read from ttvdrops; null when catapult-api fails. */
+    AdminDropsDto adminDrops();
+    /** Refreshes the drops now: 200 with the outcome (a ttvdrops failure too), 409 while one runs, 502 unreachable. */
+    AdminCall<AdminDropsRefreshDto> adminRefreshDrops();
 
     /** The repositories the data tab can browse; null when catapult-api fails. */
     List<RepoSummaryDto> adminDataRepos();
