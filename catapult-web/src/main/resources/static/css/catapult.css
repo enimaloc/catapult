@@ -3293,3 +3293,15 @@ textarea.template-highlighted { position: relative; display: block; }
 @media (max-width: 600px) {
     .webhook-delivery { grid-template-columns: 1fr; }
 }
+
+/* The admin drops tab (admin-drops.js) */
+.admin-drops .section-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.admin-drops-status { padding: 12px 24px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 6px; }
+.admin-drops-freshness { font-weight: 600; margin-right: 8px; }
+.admin-drops-fresh { color: var(--catapult-text-secondary); }
+.admin-drops-late { color: rgb(var(--mdui-color-tertiary)); }
+.admin-drops-stale, .admin-drops-never, .admin-drops-error { color: rgb(var(--mdui-color-error)); }
+.admin-drops-error { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.admin-drops-filter { margin-bottom: 12px; width: 100%; max-width: 420px; }
+.admin-drops-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr); }
+@media (max-width: 720px) { .admin-drops-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }

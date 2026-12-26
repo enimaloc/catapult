@@ -578,6 +578,17 @@ public class AdminTabsFragmentController {
         });
     }
 
+    /** The drops campaigns catapult-api holds, how old they are and its last ttvdrops failure. */
+    @GetMapping("/drops")
+    String drops(Model model, HttpServletResponse response) {
+        return guarded(model, response, () -> {
+            fr.enimaloc.catapult.common.dto.admin.AdminDropsDto drops = apiService.adminDrops();
+            model.addAttribute("drops", drops);
+            model.addAttribute("freshness", drops == null ? null : AdminDropsFreshness.of(drops, Instant.now()));
+            return "pages/admin-tab/drops :: content";
+        });
+    }
+
     @GetMapping("/experiments")
     String experiments(Model model, HttpServletResponse response) {
         return guarded(model, response, () -> {
