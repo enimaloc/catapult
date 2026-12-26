@@ -49,6 +49,7 @@ PUT,/api/internal/users/{userId}/bindings/{bindingId}/tw-enabled,userId=self,"{"
 PUT,/api/internal/users/{userId}/bindings/{bindingId}/tws,userId=self,,401,401,PASS,PASS,PASS,PASS,401
 DELETE,/api/internal/users/{userId}/bindings/{bindingId}/tws,userId=self,,401,401,PASS,PASS,PASS,PASS,401
 POST,/api/internal/users/{userId}/bindings/{bindingId}/reset,userId=self,,401,401,PASS,PASS,PASS,PASS,401
+POST,/api/internal/users/{userId}/bindings/{bindingId}/steam-private-ack,userId=self,,401,401,PASS,PASS,PASS,PASS,401
 GET,/api/internal/users/{userId}/bindings/{bindingId}/tws/suggestions,userId=self,,401,401,PASS,PASS,PASS,PASS,401
 GET,/api/internal/users/{userId}/bindings/{bindingId}/tws/details,userId=self,,401,401,PASS,PASS,PASS,PASS,401
 GET,/api/internal/dtdd-mappings/{igdbId},igdbId=1,,401,PASS,PASS,PASS,PASS,PASS,401
