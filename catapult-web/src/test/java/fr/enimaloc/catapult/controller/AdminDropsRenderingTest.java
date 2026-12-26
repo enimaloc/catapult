@@ -87,6 +87,15 @@ class AdminDropsRenderingTest {
     }
 
     @Test
+    void restrictedWithNoChannel_saysZero() throws Exception {
+        drops(NOW.minusSeconds(60), false, null, campaign("Partner Drops", true, 0));
+
+        String html = render();
+
+        assertThat(html).contains("0 chaîne").doesNotContain("1 chaîne");
+    }
+
+    @Test
     void staleBadge() throws Exception {
         drops(NOW.minus(Duration.ofHours(3)), true, null, campaign("Winter Rewards", false, 0));
 
