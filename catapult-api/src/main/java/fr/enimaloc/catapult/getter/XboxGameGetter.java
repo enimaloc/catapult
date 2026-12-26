@@ -4,6 +4,7 @@ import fr.enimaloc.catapult.domain.account.OAuthToken;
 import fr.enimaloc.catapult.domain.account.UserAccount;
 import fr.enimaloc.catapult.domain.binding.GameBinding;
 import fr.enimaloc.catapult.repository.account.OAuthTokenRepository;
+import fr.enimaloc.catapult.service.binding.SourceIdMigration;
 import fr.enimaloc.catapult.service.debug.DetectionTrace;
 import fr.enimaloc.catapult.service.metrics.ExternalApiObservations;
 import fr.enimaloc.catapult.service.dryrun.DryRunRegistry;
@@ -53,7 +54,7 @@ public class XboxGameGetter implements GameGetter, fr.enimaloc.catapult.service.
     static final String PEOPLEHUB_URL =
         "https://peoplehub.xboxlive.com/users/me/people/xuids({xuid})/decoration/presencedetail";
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    /** Titlehub (not officially documented): the only source of the Store Product ID IGDB expects, since the presence's titleId is not that identifier. */
+    /** Titlehub (not officially documented): the title's type, which tells apps from games. */
     private static final String TITLE_DETAIL_URL = "https://titlehub.xboxlive.com/users/xuid({xuid})/titles/titleid({titleId})/decoration/detail";
     /**
      * Titles standing for the Xbox app/shell itself (not a game in progress): "Home" on console,
@@ -72,6 +73,8 @@ public class XboxGameGetter implements GameGetter, fr.enimaloc.catapult.service.
     private final Optional<XboxRealtimePresence> realtimePresence;
     private final DryRunRegistry dryRuns;
     private final MeterRegistry meterRegistry;
+    private final XboxProductIdLookup productIdLookup;
+    private final SourceIdMigration sourceIdMigration;
 
     @Value("${xbox.title-id-blacklist:1626579248}")
     private String titleIdBlacklistRaw;
@@ -140,6 +143,7 @@ public class XboxGameGetter implements GameGetter, fr.enimaloc.catapult.service.
                 throw DetectionTimeoutException.unidentified(name(), "title " + title.titleId());
             }
             String productId = detail.productId().orElse(title.titleId());
+            adoptLegacyBinding(user, productId, title.titleId(), detail);
             return Optional.of(new DetectedGame(productId, GameBinding.SourceType.XBOX, title.titleName()));
         }
         if (active.isEmpty()) {
@@ -321,9 +325,24 @@ public class XboxGameGetter implements GameGetter, fr.enimaloc.catapult.service.
     }
 
     /**
-     * A title's Titlehub detail: its type ("Game", "App"...) and its Store Product ID (the format IGDB expects),
-     * from {@link XboxTitleDetailCache} when a recent answer is known, else in one call. Falls back to an empty
-     * detail (not cached) if the call fails, except on a 503.
+     * Moves the member's binding stored under an id older versions used for this title (a Titlehub AvailabilityId,
+     * or the raw titleId) to {@code sourceId}, so the change of identifier keeps their settings.
+     */
+    private void adoptLegacyBinding(UserAccount user, String sourceId, String titleId, XboxTitleDetail detail) {
+        List<String> legacy = new ArrayList<>(detail.availabilityIds());
+        legacy.add(titleId);
+        try {
+            sourceIdMigration.adopt(user, GameBinding.SourceType.XBOX, sourceId, legacy);
+        } catch (RuntimeException e) {
+            log.warn("Could not move the legacy Xbox binding of user {} to {}: {}", user.getId(), sourceId,
+                e.getMessage());
+        }
+    }
+
+    /**
+     * A title's detail: its Titlehub type ("Game", "App"...) and its Store Product ID (the format IGDB expects),
+     * from {@link XboxTitleDetailCache} when a recent answer is known, else in one call each. Without a type (not
+     * cached) if Titlehub fails, except on a 503; skips the detection when the Store cannot answer.
      */
     private XboxTitleDetail resolveTitleDetail(XboxUserTokenService.XstsSession session, String titleId) {
         Optional<XboxTitleDetail> cached = titleDetailCache.get(titleId);
@@ -346,13 +365,20 @@ public class XboxGameGetter implements GameGetter, fr.enimaloc.catapult.service.
                     .header("Accept-Language", "en-US") // Required by Titlehub (400 without a valid locale); determines no displayed content.
                     .retrieve()
                     .body(Map.class);
-                return extractTitleDetail(response);
+                XboxTitleDetail titlehub = extractTitleDetail(response);
+                if (titlehub.isApp()) {
+                    return titlehub;
+                }
+                return new XboxTitleDetail(titlehub.type(), lookupProductId(titleId), titlehub.availabilityIds());
             } catch (HttpServerErrorException.ServiceUnavailable | HttpClientErrorException.TooManyRequests e) {
                 // Falling back to the titleId would read as a game change: the whole detection is skipped instead
                 throw DetectionTimeoutException.unavailable(name(), e);
+            } catch (DetectionTimeoutException e) {
+                throw e;
             } catch (Exception e) {
                 log.warn("Failed to fetch Xbox title detail for titleId {}: {}", titleId, e.getMessage());
-                return XboxTitleDetail.EMPTY;
+                // Not cached (no type): the Store still names the product, so the binding does not change
+                return new XboxTitleDetail(null, lookupProductId(titleId), List.of());
             }
         });
     }
@@ -365,15 +391,30 @@ public class XboxGameGetter implements GameGetter, fr.enimaloc.catapult.service.
         Map<String, Object> first = titles.getFirst();
         Object type = first.get("type");
         String typeName = type == null ? null : String.valueOf(type);
-        Optional<String> productId = Optional.empty();
+        List<String> availabilityIds = new ArrayList<>();
         Map<String, Object> detail = (Map<String, Object>) first.get("detail");
         if (detail != null) {
             List<Map<String, Object>> availabilities = (List<Map<String, Object>>) detail.get("availabilities");
-            if (availabilities != null && !availabilities.isEmpty()) {
-                Object availabilityId = availabilities.getFirst().get("AvailabilityId");
-                if (availabilityId != null) productId = Optional.of(String.valueOf(availabilityId));
+            if (availabilities != null) {
+                for (Map<String, Object> availability : availabilities) {
+                    Object availabilityId = availability.get("AvailabilityId");
+                    if (availabilityId != null) availabilityIds.add(String.valueOf(availabilityId));
+                }
             }
         }
-        return new XboxTitleDetail(typeName, productId);
+        return new XboxTitleDetail(typeName, Optional.empty(), List.copyOf(availabilityIds));
+    }
+
+    /**
+     * The title's Store Product ID, empty when the Store has none (its titleId then stands for it). A failed lookup
+     * skips the detection: falling back to the titleId for one pass would read as a change of game.
+     */
+    private Optional<String> lookupProductId(String titleId) {
+        try {
+            return productIdLookup.productIdOf(titleId);
+        } catch (RuntimeException e) {
+            log.warn("Xbox Store lookup failed for titleId {}: {}", titleId, e.getMessage());
+            throw DetectionTimeoutException.unavailable(name(), e);
+        }
     }
 }
