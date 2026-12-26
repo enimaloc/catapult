@@ -4,6 +4,43 @@ Toutes les versions publiées de Catapult, la plus récente en premier.
 
 Ce fichier est régénéré par le bot à chaque release à partir des notes des [GitHub Releases](https://github.com/enimaloc/catapult/releases) : pour corriger une entrée, modifie les notes de la release (ou le changelog de la PR de release avant sa publication), pas ce fichier.
 
+## [v1.15.0](https://github.com/enimaloc/catapult/releases/tag/v1.15.0) - 2026-12-26
+
+### Features
+- **binding:** store the Steam private advice of a game mapping (3a39c5e)
+- **binding:** notify streamers to make an advised game private on Steam (ed53935)
+- **admin:** let an admin advise making a Steam game private (e070789)
+- **channel:** expose and acknowledge the Steam private advice of a binding (5154480)
+- **admin:** add the Steam private advice switch to the game mappings (6c38907)
+- **channel:** warn the streamer about games to make private on Steam (7ea21c6)
+- merge Steam private advice into dev (702e257)
+- **binding:** move a binding to the new source id of its game (5c5bc31)
+- **api:** let the drops catalog be refreshed on demand and report its state (06d583c)
+- **api:** expose the drops campaigns and their refresh to the admin (f6d20cd)
+- **web:** read and refresh the admin drops through catapult-api (b6e54ee)
+- **web:** add the admin drops tab with an on-demand refresh (addd578)
+- merge the admin drops tab into dev (a845927)
+
+### Fixes
+- **channel:** read a binding sent without its Steam private advice (aed1b2a)
+- **binding:** send the Steam private advice apart from the detection (92ec3fc)
+- **xbox:** key Xbox bindings on the Store product id (185cfff)
+- merge Xbox stable product id into dev (2f3caaa)
+- **web:** say zero channels for a restricted drops campaign without any (b7110ce)
+- **api:** read the drops from ttvdrops.org, the old host only answers a redirect (5296bee)
+- **api:** keep the drops campaign images ttvdrops now serves from Twitch's CDN (2e1c7ef)
+
+### Refactoring
+- **api:** move the admin drops view into a service and answer a busy refresh with a problem (580d507)
+- **api:** add the admin drops service the controller now delegates to (5b6a0e7)
+
+### Other
+- **mock:** give the Steam private ack test its advised binding (4e48360)
+- **conventions:** keep the French Steam private advice notification (fca321f)
+- **binding:** cover the Steam private advice in the access and query guards (dac4af3)
+- **api:** pin the loopback caller as passing the admin drops refresh like the other admin posts (23c6177)
+- **web:** cover the admin drops reads and refresh of the real and mock api services (7a4b46d)
+
 ## [v1.14.0](https://github.com/enimaloc/catapult/releases/tag/v1.14.0) - 2026-12-21
 
 ### Features
