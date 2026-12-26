@@ -1743,6 +1743,21 @@ class MockApiServiceTest {
     }
 
     @Test
+    void adminDrops_listsTheSampleCampaigns_andRefreshReadsThemAgain() {
+        var drops = service.adminDrops();
+        assertThat(drops.campaigns()).hasSize(3);
+        assertThat(drops.stale()).isFalse();
+        assertThat(drops.campaigns()).filteredOn(c -> c.restricted()).singleElement()
+                .satisfies(c -> assertThat(c.memberLogins()).isNotEmpty());
+
+        var refreshed = service.adminRefreshDrops();
+        assertThat(refreshed.status()).isEqualTo(200);
+        assertThat(refreshed.body().ok()).isTrue();
+        assertThat(refreshed.body().count()).isEqualTo(3);
+        assertThat(refreshed.body().state().fetchedAt()).isAfterOrEqualTo(drops.fetchedAt());
+    }
+
+    @Test
     void battleNetGameVariants_goThroughTheStore() {
         var request = new fr.enimaloc.catapult.common.dto.admin.BattleNetGameVariantRequest("WoW", "Classic", "CONTAINS",
                 java.util.List.of("Classic"), "WoW Classic", false);
