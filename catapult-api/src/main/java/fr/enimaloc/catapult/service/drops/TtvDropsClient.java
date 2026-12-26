@@ -23,6 +23,8 @@ public class TtvDropsClient {
     private static final int MAX_PAGES = 20;
     // ttvdrops is a third party: a campaign id goes in a request path, its links in the dashboard's pages
     private static final java.util.regex.Pattern ID = java.util.regex.Pattern.compile("[A-Za-z0-9-]+");
+    /** Twitch's own image host, the only one besides ttvdrops a campaign image may come from. */
+    private static final String TWITCH_CDN = "static-cdn.jtvnw.net";
 
     private final RestClient restClient;
     private final ExternalApiObservations observations;
@@ -94,14 +96,20 @@ public class TtvDropsClient {
         }
     }
 
-    /** A campaign image, made absolute: only one served by ttvdrops itself, null otherwise. */
+    /**
+     * A campaign image, made absolute: only one served by ttvdrops itself or, over https, by Twitch's CDN (where
+     * ttvdrops now points its images); null otherwise.
+     */
     private String image(String path) {
         if (path == null || path.isBlank()) return null;
         try {
             URI base = URI.create(baseUrl);
             URI image = base.resolve(path.strip());
             String absolute = web(image.toString());
-            return absolute != null && base.getHost().equalsIgnoreCase(image.getHost()) ? absolute : null;
+            if (absolute == null) return null;
+            boolean ttvdrops = base.getHost().equalsIgnoreCase(image.getHost());
+            boolean twitchCdn = "https".equals(image.getScheme()) && TWITCH_CDN.equalsIgnoreCase(image.getHost());
+            return ttvdrops || twitchCdn ? absolute : null;
         } catch (IllegalArgumentException e) {
             return null;
         }
