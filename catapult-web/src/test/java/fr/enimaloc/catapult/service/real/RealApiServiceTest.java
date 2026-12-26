@@ -3001,6 +3001,35 @@ class RealApiServiceTest {
     }
 
     @Test
+    void adminDrops_readsTheState_andRefreshKeepsTheBusyStatus() {
+        respond(HttpMethod.GET, "/api/internal/admin/drops", """
+                {"campaigns":[{"id":"c1","name":"Winter","gameId":"1","gameName":"G","startAt":"2026-12-20T10:00:00Z",
+                 "endAt":"2026-12-30T10:00:00Z","detailsUrl":null,"imageUrl":null,"restricted":true,
+                 "allowedChannelCount":2,"memberLogins":["alice"]}],
+                 "fetchedAt":"2026-12-26T10:00:00Z","stale":false,"lastError":null,"lastErrorAt":null}""");
+        expect(HttpMethod.POST, "/api/internal/admin/drops/refresh").andRespond(withSuccess("""
+                {"ok":false,"count":0,"error":"boom","state":{"campaigns":[],"fetchedAt":null,"stale":true,
+                 "lastError":"boom","lastErrorAt":"2026-12-26T10:00:00Z"}}""", MediaType.APPLICATION_JSON));
+        expect(HttpMethod.POST, "/api/internal/admin/drops/refresh")
+                .andRespond(withStatus(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                        .body("{\"status\":409,\"title\":\"Conflict\",\"code\":\"conflict\",\"detail\":\"A drops refresh is already running\"}"));
+
+        var drops = service.adminDrops();
+        assertThat(drops.campaigns()).singleElement().satisfies(c -> {
+            assertThat(c.memberLogins()).containsExactly("alice");
+            assertThat(c.allowedChannelCount()).isEqualTo(2);
+        });
+        assertThat(drops.fetchedAt()).isEqualTo(java.time.Instant.parse("2026-12-26T10:00:00Z"));
+        var failed = service.adminRefreshDrops();
+        assertThat(failed.status()).isEqualTo(200);
+        assertThat(failed.body().error()).isEqualTo("boom");
+        var busy = service.adminRefreshDrops();
+        assertThat(busy.status()).isEqualTo(409);
+        assertThat(busy.body()).isNull();
+        assertThat(busy.error()).isEqualTo("A drops refresh is already running");
+    }
+
+    @Test
     void riotKeys_areReadAndManagedThroughTheirRoutes() {
         var provider = fr.enimaloc.catapult.common.dto.admin.ApiKeyProvider.RIOT;
         respond(HttpMethod.GET, "/api/internal/admin/riot-keys", "{\"keys\":[],\"riotEnabled\":true}");

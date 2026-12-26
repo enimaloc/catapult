@@ -1,0 +1,74 @@
+<!--/*@thymesVar id="drops" type="fr.enimaloc.catapult.common.dto.admin.AdminDropsDto"*/-->
+<!--/*@thymesVar id="freshness" type="fr.enimaloc.catapult.controller.AdminDropsFreshness"*/-->
+<!--/*
+  The Twitch drops campaigns catapult-api holds (read from ttvdrops every 15 minutes), how old the list is, its last
+  ttvdrops failure, and a refresh now (admin-drops.js). Only the instance that answered is shown and refreshed.
+  Names and errors come from a third party: only ever printed with th:text.
+*/-->
+<div th:fragment="content" class="admin-view admin-drops"
+     th:attr="data-error=#{admin.error.generic},data-error-409=#{admin.drops.busy},
+              data-refreshed=#{admin.drops.refreshed},data-failed=#{admin.drops.failed}">
+    <div class="section-header">
+        <h2 th:text="#{admin.tab.drops}">Drops</h2>
+        <mdui-button variant="tonal" icon="refresh" class="admin-drops-refresh"
+                     th:text="#{admin.drops.refresh}">Refresh</mdui-button>
+    </div>
+    <p class="admin-cell-muted" th:text="#{admin.drops.hint}">hint</p>
+
+    <th:block th:if="${drops == null}"><th:block th:replace="~{pages/admin-tab/common :: unavailable}"></th:block></th:block>
+    <th:block th:if="${drops != null}">
+        <mdui-card class="settings-card admin-drops-status" variant="outlined">
+            <div>
+                <span th:class="|admin-drops-freshness ${freshness.cssClass()}|"
+                      th:text="#{|admin.drops.freshness.${freshness.name().toLowerCase()}|}">Fresh</span>
+                <span class="admin-cell-muted" th:if="${drops.fetchedAt() != null}"
+                      th:text="#{admin.drops.fetchedAt(${#temporals.format(drops.fetchedAt(), #messages.msg('format.datetime'))})}">read at</span>
+            </div>
+            <div class="admin-drops-error" th:if="${drops.lastError() != null}">
+                <mdui-icon name="error_outline"></mdui-icon>
+                <span th:text="#{admin.drops.lastError(${#temporals.format(drops.lastErrorAt(), #messages.msg('format.datetime'))})}">failed at</span>
+                <code th:text="${drops.lastError()}">error</code>
+            </div>
+        </mdui-card>
+
+        <th:block th:if="${drops.campaigns().isEmpty()}">
+            <th:block th:replace="~{pages/admin-tab/common :: empty('redeem', #{admin.drops.none})}"></th:block>
+        </th:block>
+        <th:block th:if="${!drops.campaigns().isEmpty()}">
+            <mdui-text-field class="admin-search admin-drops-filter" variant="outlined" clearable icon="search"
+                             th:attr="label=#{admin.drops.filter}"></mdui-text-field>
+            <mdui-card class="admin-table" variant="outlined">
+                <div class="admin-row admin-drops-row admin-row-head" aria-hidden="true">
+                    <span th:text="#{admin.drops.column.game}">Game</span>
+                    <span th:text="#{admin.drops.column.campaign}">Campaign</span>
+                    <span th:text="#{admin.drops.column.start}">Start</span>
+                    <span th:text="#{admin.drops.column.end}">End</span>
+                    <span th:text="#{admin.drops.column.channels}">Channels</span>
+                </div>
+                <div class="admin-row admin-drops-row" th:each="c : ${drops.campaigns()}"
+                     th:attr="data-search=${#strings.toLowerCase((c.gameName() ?: '') + ' ' + (c.name() ?: ''))}">
+                    <span class="admin-cell" th:attr="data-label=#{admin.drops.column.game}" th:text="${c.gameName()}">Game</span>
+                    <span class="admin-cell" th:attr="data-label=#{admin.drops.column.campaign}">
+                        <a th:if="${c.detailsUrl() != null}" th:href="${c.detailsUrl()}" target="_blank"
+                           rel="noopener noreferrer" th:text="${c.name()}">Campaign</a>
+                        <th:block th:if="${c.detailsUrl() == null}" th:text="${c.name()}">Campaign</th:block>
+                    </span>
+                    <span class="admin-cell" th:attr="data-label=#{admin.drops.column.start}"
+                          th:text="${c.startAt() == null} ? '—' : ${#temporals.format(c.startAt(), #messages.msg('format.datetime'))}">start</span>
+                    <span class="admin-cell" th:attr="data-label=#{admin.drops.column.end}"
+                          th:text="${c.endAt() == null} ? '—' : ${#temporals.format(c.endAt(), #messages.msg('format.datetime'))}">end</span>
+                    <span class="admin-cell" th:attr="data-label=#{admin.drops.column.channels}">
+                        <th:block th:if="${!c.restricted()}" th:text="#{admin.drops.open}">all</th:block>
+                        <th:block th:if="${c.restricted()}">
+                            <th:block th:text="#{admin.drops.restricted(${c.allowedChannelCount()})}">n channels</th:block>
+                            <span class="admin-cell-muted" th:if="${c.memberLogins().isEmpty()}"
+                                  th:text="#{admin.drops.noMember}">no member</span>
+                            <span class="admin-cell-muted" th:if="${!c.memberLogins().isEmpty()}"
+                                  th:text="${#strings.listJoin(c.memberLogins(), ', ')}">members</span>
+                        </th:block>
+                    </span>
+                </div>
+            </mdui-card>
+        </th:block>
+    </th:block>
+</div>

@@ -1,5 +1,7 @@
 package fr.enimaloc.catapult.service.real;
 
+import fr.enimaloc.catapult.common.dto.admin.AdminDropsDto;
+import fr.enimaloc.catapult.common.dto.admin.AdminDropsRefreshDto;
 import fr.enimaloc.catapult.common.dto.DegradedStatusDto;
 import fr.enimaloc.catapult.common.dto.InvitePageData;
 import fr.enimaloc.catapult.common.dto.UserInfoResponse;
@@ -1038,6 +1040,19 @@ public class RealApiService implements ApiService {
     @Override
     public int adminDeleteCacheEntry(String name, String key) {
         return client.call(HttpMethod.DELETE, "/api/internal/admin/caches/{name}?key={key}", null, Void.class, name, key).status();
+    }
+
+    @Override
+    public AdminDropsDto adminDrops() {
+        return client.get("/api/internal/admin/drops", AdminDropsDto.class);
+    }
+
+    @Override
+    public AdminCall<AdminDropsRefreshDto> adminRefreshDrops() {
+        ApiClient.Result<AdminDropsRefreshDto> result = client.call(HttpMethod.POST, "/api/internal/admin/drops/refresh",
+                null, AdminDropsRefreshDto.class);
+        return new AdminCall<>(result.status(), result.ok() ? result.body() : null,
+                result.error() == null ? null : result.error().detail());
     }
 
     @Override
