@@ -63,6 +63,9 @@ class EnglishConventionsTest {
                     API + "service/webhook/WebhookSender.java LITERAL",
                     "French notification telling a member Catapult disabled their failing webhook"),
             Map.entry(
+                    API + "service/binding/SteamPrivateNotifier.java LITERAL",
+                    "French notification advising a streamer to make a game private on Steam"),
+            Map.entry(
                     API + "service/gameevents/MatchSummaries.java LITERAL",
                     "French one-line summaries of finished matches, sent in the match events (webhooks, Twitchat)"),
             Map.entry(
